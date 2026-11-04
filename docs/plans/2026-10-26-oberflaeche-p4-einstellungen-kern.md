@@ -24,7 +24,10 @@
 >
 > **Vor Schritt 7 (P4b) vom Nutzer zu entscheiden:** D6 (Standards nicht einfrieren, Abweichung
 > vom Wortlaut von F1; Ausgleich über Journaleinträge der Standards, keine Spalte). Siehe „Offene
-> Punkte“ 5. **D26 ist entschieden** (26.10.2026, wie vorgeschlagen): Ziel-Host-Felder sind K2;
+> Punkte“ 5. **D6 ist entschieden** (04.11.2026, Nutzer): „Nur Datei + Änderung“, wie
+> vorgeschlagen — Standards werden nicht eingefroren, der Ausgleich läuft über Journaleinträge
+> `einstellung_standards`. **D26 ist entschieden** (26.10.2026, wie vorgeschlagen; vom Nutzer
+> am 04.11.2026 bestätigt): Ziel-Host-Felder sind K2;
 > die Ergänzung von Anhang A der Spec steht als Doku-Baustein „Spec 10c, Anhang A“ und wird mit
 > P4b eingetragen.
 
@@ -111,6 +114,33 @@ gilt `main`; die Stellen stehen hier und an den Schritten.
   keinen kopfabhängigen Test mehr; die P1-Tests (`test_migration_web.py`,
   `test_db_upgrade.py`, `test_api_schema.py`) führen `VORLIEBEN` fest und lesen `VOR` aus
   dem `ScriptDirectory`. Umzustellen war nichts; nachgeprüft mit P4a als Kopf (Schritt 1).
+
+---
+
+## Umsetzung P4b — Stand und Abweichungen von `main`
+
+Abgezweigt am 04.11.2026 als `feat/oberflaeche-p4b-einstellungen-schreiben` von `main`
+0afcdc3 (P4a = #41 auf 10c P1 = #40). Wo `main` vom Plan abweicht, gilt `main`; die Stellen
+stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheinander.
+
+- **Entscheidungen des Nutzers (04.11.2026):** D6 „Nur Datei + Änderung“ (der Vorschlag;
+  Standards nicht eingefroren, Ausgleich über `einstellung_standards`, Offener Punkt 5);
+  D26 bestätigt (Ziel-Host-Felder K2).
+- **Kopf der Migrationen** unverändert `83dfa5750c7f` = `SCHEMA_STAND`; P4b bringt keine
+  Migration (wie geplant).
+- **Signaturen auf `main`** wie in P4a beschrieben; für den Schreibweg zusätzlich gelesen:
+  `repo_einstellungen.fuege_version_an` (Schreibsperre, Hash), `journal.schreibe`
+  (ohne Zeitparameter), `leser.Stand.binde(…, sofort=False)` im Web,
+  `BETRIEBSFELD_NAMEN` (P4a, sicher-2), `repo_elster.lade_freigaben`/`lade_uebermittlungen`,
+  `tabellen_abschluss.AbschlussRow`, `pruefung.perioden.schliesse`.
+- **Abschnitt A (Schritte 7 und 8, Offener Punkt 9):** Schreiben mit Versionen, Journal,
+  Gleichzeitigkeit und Validierung, Standards festhalten (D6), Teilstände im Journal (D27),
+  Sperren, Größengrenze, Betriebsfelder unter Alias und Feldname, Geheimnisse im Klartext und
+  eigene `${…}`, Konsistenz im Web (späterer Schnappschuss, D4). Abweichungen als
+  „Umgesetzt“ an den Schritten 7 und 8. Neues Modul `einstellungen/fehler.py`.
+  Offen für die Abschnitte B und C: Schritte 9 (Stufen, Anträge; dann `bestaetigung` und
+  `berechtigte` an `speichere`, Spec-Ergänzung Anhang A zu D26), 10, 12 (samt
+  `test_sperre_gilt_in_der_cli`), 13, 16 und der P4b-Teil von Schritt 17.
 
 ---
 
@@ -296,8 +326,8 @@ Stelle, an der der Plan von der Spec abweicht oder sie präzisiert.
    für b den Kontenrahmen aus der Datenbank von a. Außerhalb von CLI und Web (Unit-Tests,
    Werkzeuge) gibt es keinen Stand. Dann gilt nur die Datei, wie heute.
 6. **D6 — Die erste Version ist der Roh-Abschnitt der Datei plus Änderung, nicht `model_dump()`.**
-   **Abweichung vom Wortlaut von E2/F1** („Datei bzw. Standard plus Änderung“), **Freigabe durch
-   den Nutzer nötig vor Schritt 7** (Offener Punkt 5).
+   **Abweichung vom Wortlaut von E2/F1** („Datei bzw. Standard plus Änderung“), **vom Nutzer
+   entschieden am 04.11.2026: „Nur Datei + Änderung“** (Offener Punkt 5).
    „Vollständig“ (E2) heißt hier: Alles, was die Datei für den Abschnitt angibt, steht in der
    Version. Die Datei wird danach für diesen Abschnitt nicht mehr gelesen, außer Betriebs- und
    Platzhalterfeldern. Es gibt also keine stille Mischung aus Datei und Datenbank. Standards des
@@ -1632,13 +1662,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 7 — Schreiben: Versionen, Journal, Gleichzeitigkeit, Validierung · P4b
 
-- [ ] **`einstellungen/pruefung.py`**: `validiere` über die Lader unter Überlagerung, zweimal
+- [x] **`einstellungen/pruefung.py`**: `validiere` über die Lader unter Überlagerung, zweimal
   (ohne und mit Änderung) im Prüfmodus, mit der Zurechnung aus D16; `unbekannte_felder` (D16,
   M4); `querpruefungen(s, pfad, wirksam, gesetzt)` nur für gesetzte Werte (D16). Neu ist
   `Kontenrahmen.form_fehler(konto, sachkonten_laenge) -> str | None` (Form statt „in einer
   Spanne“, M10), dazu `mit_eingerichteten_konten` für Bankkonto-Sachkonten. `fehlend` kommt aus
   den Fehlerarten `missing` und `pflicht_fehlt` bei `unvollstaendig_erlaubt` (M5).
-- [ ] **`einstellungen/dienst.py::speichere`**:
+- [x] **`einstellungen/dienst.py::speichere`**:
   1. Unter `journal.schreibsperre` die aktuelle Version **frisch** lesen (nicht aus dem
      Schnappschuss). Weicht sie von `erwartete_version` ab → `KonfliktError` mit Person und
      Zeitpunkt der aktuellen Version (A45). Es wird nichts geschrieben.
@@ -1661,7 +1691,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   7. Journal: `schreibe(s, "einstellung_geaendert", "einstellung", abschnitt, vorher=<nur
      geänderte Felder als Punkt-Pfade>, nachher=<…>, grund=, bezug=f"einstellung:{abschnitt}:v{n}",
      person=)`. Das geschieht in derselben Transaktion (A40). Werte in Normalform (D9).
-- [ ] **`pruefung/journal.py`** (D27, H2): `TEILSTAENDE` und `_pruefe_verlauf` mit
+- [x] **`pruefung/journal.py`** (D27, H2): `TEILSTAENDE` und `_pruefe_verlauf` mit
   fortgeschriebenem Stand je Schlüssel für diese Objekttypen. *Tests zuerst* in
   `tests/test_pruefung_journal.py`:
   - `::test_einstellung_zwei_felder_nacheinander_kein_befund` (v2 ändert
@@ -1669,7 +1699,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_einstellung_falsches_vorher_ist_befund` (v3 nennt für `rechnung.zahlungsziel_tage`
     ein anderes Vorher als v2 Nachher → Befund „verlauf“)
   - `::test_andere_objekttypen_unveraendert` (bestehende Verlaufstests bleiben grün)
-- [ ] **Standards festhalten** (D6, G-M4; gehört zum Vorschlag D6): `pruefung.standards()` und
+- [x] **Standards festhalten** (D6, G-M4; gehört zum Vorschlag D6): `pruefung.standards()` und
   `dienst.halte_standards_fest(s)` mit dem Journal `einstellung_standards`. Aufrufe in `speichere`
   (Punkt 6 oben) und in `accounti db upgrade` nach der Migration, je Gesellschaftsdatenbank. Die
   Serialisierung `golden_lader.serialisiere` (D20) zieht dafür nach `einstellungen/pruefung.py`,
@@ -1744,9 +1774,101 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_journal_ohne_geheimnisse`
   - `::test_rollback_nimmt_version_und_journal_zurueck`
 
+  *Umgesetzt (Schritt 7, P4b Abschnitt A), Abweichungen und Ergänzungen:*
+  - **Fehler** in `einstellungen/fehler.py` (neu, im Plan nicht genannt; ohne Fachimporte wie
+    der Leser): `Einstellungsfehler(KonfigurationError)` mit `feld` und `meldung` als Basis von
+    `KonfliktError`, `FestgelegtError`, `BetriebsfeldError`, `PlatzhalterError`,
+    `GeheimnisImKlartextError`, `GesperrtError`, `ValidierungError`; dazu `Feldfehler`
+    (mit `stelle` im Abschnitt, damit der Dienst unbekannte Felder der Basis entfernen kann).
+    Meldungen nennen Pfade, nie Werte. `BestaetigungNoetig` und `AntragError` folgen mit
+    Schritt 9.
+  - **`speichere(s, pfad, aenderungen, *, person, grund, quelle, jetzt=None)`** — noch ohne
+    `bestaetigung` und `berechtigte`; beide kommen mit den Stufen (Schritt 9, Abschnitt B).
+    `grund` ist Pflicht, ein unbekannter Abschnitt ist ein Fehler, ein Betriebsabschnitt
+    `BetriebsfeldError`. **Reihenfolge:** Festlegung vor dem Konflikt (sonst meldete ein
+    festgelegter Abschnitt mit alten Versionen `KonfliktError` statt `FestgelegtError`).
+  - **Gleichzeitigkeit gegen den gelesenen Stand** (A45, D4; Prüfauftrag „Konsistenz im
+    Web“): Seit P4a entsteht der Schnappschuss im Web erst beim ersten Lesen. Gefunden: (1)
+    Schreibt eine Anfrage vor dem ersten Lesen, hinge es von der Reihenfolge ab, ob sie danach
+    den alten oder den neuen Stand liest, und ein später Schnappschuss nach `flush` stünde
+    unter SQLite hinter der eigenen Schreibsperre (D3 b). (2) Speichert ein Stand zweimal
+    denselben Abschnitt, läge die zweite Änderung mit der Version des Schnappschusses auf der
+    alten Basis — mit der neuen Version als `erwartete_version` ginge die erste Änderung still
+    verloren. Geregelt: `speichere` nimmt den Schnappschuss des Stands **vor** der
+    Schreibsperre (`_gelesener_stand`, der Stand muss zur Datenbank der Sitzung gehören, sonst
+    `EinstellungsquelleFehlt`); `setze_feld`, `setze_periodenwert`, `setze_abschnitt` und
+    `uebernehme_aus_datei` nehmen Basis **und** Version aus diesem Stand
+    (`leser.gespeichert`); unter der Sperre liest der Dienst die Versionen frisch
+    (`repo_einstellungen.aktuelle_zeilen`), vergleicht und prüft dann alles (Basis,
+    Validierung, Querprüfungen, Sperren) gegen genau diesen frischen Stand in der eigenen
+    Transaktion (`leser.mit_schnappschuss`, keine zweite Verbindung). Was die Anfrage danach
+    liest, ist der Stand vor dem Schreiben (A54); ein zweites Speichern im selben Stand ist
+    ein Konflikt (P5: speichern → Weiterleitung). Tests
+    `test_einstellungen_dienst.py::test_web_schreiben_vor_dem_lesen_sieht_danach_den_alten_stand`,
+    `::test_zweites_speichern_im_selben_stand_ist_ein_konflikt`,
+    `::test_fremde_version_nach_dem_lesen_ist_ein_konflikt`,
+    `::test_schnappschuss_vor_der_schreibsperre`, `::test_andere_datenbank_als_der_stand_fail_closed`,
+    `::test_web_ungebunden_fail_closed`.
+  - **Betriebsfelder beim Schreiben** unter Alias **und** Feldname (`leser.betriebsblaetter`
+    über `BETRIEBSFELD_NAMEN`, sicher-2; Grenze aus P4a erledigt). „Geändert“ heißt: anders
+    als das Blatt der Datei an derselben Stelle (`None` gilt wie „fehlt“); gleiche Blätter
+    gehen durch und werden nicht gespeichert (`leser.zum_speichern`).
+  - **Geheimfelder:** `None` gilt wie „fehlt“; ein `${…}` darin prüft die Platzhalterregel.
+  - **Unbekannte Felder:** Ein unbekanntes Feld, dessen Wert gleich der Basis (Version) oder
+    der Datei ist, gilt als Feld der Basis (Hinweis, entfernt) — so auch beim Übernehmen,
+    wenn eine Version das Feld nicht hat.
+  - **Umzug:** Ein anderer Wert unter `mandant.kontenrahmen` als in der Basis
+    (`setze_abschnitt`) ist `ValidierungError` „gehört nach buchhaltung.kontenrahmen“,
+    `setze_feld mandant.kontenrahmen` ein `Einstellungsfehler`.
+  - **Gleiche Daten:** verglichen mit der aktuellen Version; ohne Version entsteht immer eine
+    (`uebernehmen` soll die Datei gerade festhalten).
+  - **Journal der ersten Version:** `vorher` = Unterschiede zum Datei-Abschnitt, `nachher` =
+    der ganze Inhalt (D27: der fortgeschriebene Stand kennt so jedes Feld).
+  - **`validiere`:** führt alle Lader aus `inventar.LADER` aus, die einen geänderten Abschnitt
+    lesen, außer `pruefung.OHNE_PRUEFUNG` (je mit Grund: `_Doku.abschnitt`,
+    `gewinnermittlung_angegeben`, die drei Betriebslader); `lade_oss` fragt mit heute. Die
+    Feldfehler kommen aus dem `ValidationError` des Modells (`title` → Abschnitt über
+    `MODELL`), sonst aus dem Text; Listenelemente mit ihrem Namen. Doppelte Fehler mehrerer
+    Lader zählen einmal.
+  - **`querpruefungen(s, pfad, abschnitte)`** (statt `wirksam, gesetzt`): wirksam ist das
+    Ergebnis des Hauptladers (`pruefung.HAUPTLADER`), gesetzt, was im wirksamen Rohabschnitt
+    steht. Erfolgskonto über `Kontenrahmen.art(…, "bilanz")` (Steuerkonten zählen nicht);
+    eingerichtete Bankkonten (`lade_bankkonten`) gelten als Bankkonto; die Auftraggeber-IBAN
+    muss `mandant.bank` oder einem eingerichteten Konto gehören. Ein unpassender Standard ist
+    ein Hinweis (es gibt keine eigene Warnliste im `Pruefergebnis`).
+  - **Standards (D6):** `pruefung.standards()` je Abschnitt mit Hauptlader auf einem leeren
+    Stand (`mit_quelle(None)`, `os.devnull`), als Punkt-Pfade; `SKR04:<pfad>` nur, wo SKR04
+    anders ist; ohne Betriebs- und Geheimfelder (sonst hingen sie an
+    `ACCOUNTI_EVATR_URL`/`ACCOUNTI_FINTS_PRODUKT_ID`); `mandant` mit den Standards der
+    Modellfelder, weil `lade_firma` ohne Pflichtfelder nur einen Fehler liefert; je Prozess
+    einmal berechnet. `halte_standards_fest(s)` ohne `jetzt` (die Zeit setzt das Journal);
+    Abschnitte, deren Standards alle `None` sind, bekommen keinen Eintrag.
+    `accounti db upgrade` ruft danach `dienst.halte_standards_nach_upgrade` (nur mit
+    Versionen), meldet „Standards festgehalten: …“ und endet bei einem Fehler mit Exit 1.
+    `serialisiere` liegt jetzt in `einstellungen/pruefung.py`, `tests/werkzeuge/golden_lader.py`
+    importiert sie.
+  - `tests/test_lader_umbau.py::test_jeder_lader_ist_registriert` kennt `KEIN_LADER` (drei
+    Prüffunktionen und `dienst._umzug`, die Rohabschnitte lesen, je mit Grund).
+  - Neu im Leser (für den Schreibweg): `datei_abschnitt`, `festgelegt`, `gespeichert`,
+    `mit_schnappschuss`, `datenbank_schluessel`, `Stand.quellschluessel`, `pfadtext`,
+    `wert_an`, `platzhalterblaetter`, `betriebsblaetter`, `zum_speichern`, `FEHLT`.
+  - Tests: `tests/test_einstellungen_dienst.py` (41 Tests, 44 Fälle, davon einer
+    `@mit_postgresql`: Advisory-Lock, Kette, Journal, Konflikt), `tests/test_einstellungen_standards.py` (5),
+    `tests/test_pruefung_journal.py` (3 neue). Zusätzlich zur Liste oben
+    `::test_ohne_grund_abgewiesen`, `::test_listenindex_und_unbekannter_abschnitt_abgewiesen`,
+    `::test_periodenwert_ab_jahr`, `::test_ungueltiger_wert_abgewiesen`,
+    `::test_groesse_der_normalform_begrenzt` und die Tests zur Gleichzeitigkeit.
+    **TDD:** Die Journal-Tests (D27) und die Verdrahtung von `db upgrade` liefen zuerst rot;
+    Dienst und Prüfung entstanden in einem Entwurf vor ihren Tests. Dass die Tests das
+    Verhalten festhalten, ist mit 20 Mutationen nachgewiesen (jede rot: Platzhalter,
+    Betriebsfelder samt Feldname, Geheimnisse, Konflikt, Schnappschuss vor der Sperre, fremde
+    Datenbank, Speichern ohne Platzhalter/Betriebsfelder, Größe, Zurechnung in beide
+    Richtungen, Platzhalterfehler, Unvollständig, Standard als gesetzt, Kontoform,
+    Auftraggeber, Umzug, gleiche Daten, unbekannte Felder).
+
 ### Schritt 8 — Sperren (A46 Teil 2) · P4b
 
-- [ ] **`perioden.pruefe_sperren(s, pfad, alt, neu)`** über die wirksamen Lader-Ergebnisse vor und
+- [x] **`perioden.pruefe_sperren(s, pfad, alt, neu)`** über die wirksamen Lader-Ergebnisse vor und
   nach der Änderung (D15). Gesperrt sind:
   - `buchhaltung.kontenrahmen` (auch über den Fallback) und `datev.wirtschaftsjahr_beginn`, sobald
     es eine Buchung gibt (`exists(buchungssaetze)`)
@@ -1769,6 +1891,22 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_oss_quartal_mit_festgeschriebenem_monat`
   - `::test_gewinnermittlung_wj_mit_abschluss`
   - `::test_sperre_gilt_in_der_cli` (über `setzen`)
+
+  *Umgesetzt (Schritt 8, P4b Abschnitt A):* `perioden.pruefe_sperren(session, pfad, alt, neu)`
+  mit `alt`/`neu` als Überlagerungen (`speichere` übergibt `{}` und die geänderten Abschnitte)
+  und gibt die Liste zurück; `speichere` wirft den ersten `GesperrtError`. Gründe:
+  Freigaben jeder Art, nur **erfolgreiche Echt**-Übermittlungen, festgeschriebene Monate,
+  jeder Jahresabschluss (`abschluesse`, auch wieder geöffnet — „Jahresabschluss 2025
+  (gesperrt)“); ein Jahresabschluss sperrt auch die Kalenderjahre und Quartale seines
+  Wirtschaftsjahres. Ein Lader, der scheitert, vergleicht sein Feld nicht (den Fehler meldet
+  die Validierung). Die Meldung fasst gleiche Gründe zusammen („UStVA 2026-01 bis 2026-08
+  übermittelt“). **Abweichung Test:** die Übermittlung wird über
+  `repo_elster.speichere_uebermittlung` angelegt statt über einen Test-Übermittler.
+  `::test_sperre_gilt_in_der_cli` gehört zum CLI-Befehl (Schritt 12). Tests
+  `tests/test_einstellungen_sperren.py` (9; zusätzlich
+  `::test_freigabe_und_dauerfrist_sperren_das_jahr`,
+  `::test_ganzer_abschnitt_unterliegt_derselben_sperre`); acht Mutationen der Sperrgründe
+  und des Vergleichs über den wirksamen Wert sind rot.
 
 ### Schritt 9 — Bestätigungsstufen und Anträge (E6, A39 Anträge) · P4b
 
@@ -2173,6 +2311,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 | `src/accounti/einstellungen/stufen.py` | neu | K1/K2/K3 nach Anhang A, Ziel-Host-Felder (D26) |
 | `src/accounti/einstellungen/pruefung.py` | neu | Validierung über Lader mit Zurechnung, unbekannte Felder, Querprüfungen, `herkunft`, `pruefe_alles`, `abweichungen` |
 | `src/accounti/einstellungen/dienst.py` | neu | Schreiben, Anträge, Geheimnisse |
+| `src/accounti/einstellungen/fehler.py` | neu (P4b) | Fehler des Schreibwegs (`feld`, `meldung`), `Feldfehler` |
 | `src/accounti/einstellungen/verlauf.py` | neu | Versionsdiffs |
 | `src/accounti/einstellungen/export.py` | neu | YAML-Export |
 | `src/accounti/db/tabellen_einstellungen.py`, `db/repo_einstellungen.py`, `db/schutz.py` | neu | Tabellen, Repository, Trigger SQLite/PG |
@@ -2432,14 +2571,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Quellcode diese Wege nicht erreicht.
 - **Web, später Schnappschuss** (D4, sicher-3): Eine Anfrage, die selbst eine Version schreibt,
   bevor sie zum ersten Mal einen Datenbank-Abschnitt liest, sieht die neue Version (P4b:
-  speichern → Weiterleitung, oder vorher lesen, wenn der alte Stand gebraucht wird). Hält ein
+  speichern → Weiterleitung, oder vorher lesen, wenn der alte Stand gebraucht wird). **P4b
+  regelt das** (Schritt 7, „Gleichzeitigkeit gegen den gelesenen Stand“): `speichere` nimmt den
+  Schnappschuss vor der Schreibsperre, die Anfrage liest danach also den Stand vor dem
+  Schreiben, und ein zweites Speichern im selben Stand ist ein Konflikt. Hält ein
   anderer Prozess die SQLite-Datei gesperrt, scheitert das Lesen von Einstellungen nach 3 s
   (`QUELLE_WARTEN`) mit `EinstellungenNichtLesbar` (500), statt wie die Datenseiten bis zu 30 s
   zu warten (unter PostgreSQL begrenzt `connect_timeout` den Verbindungsaufbau, nicht eine
   hängende Abfrage).
 - **P4b, Schreibweg:** Die Abweisung von Betriebsfeldern beim Schreiben prüft auch
   `BETRIEBSFELD_NAMEN` (Feldname `rechtsstand_datei`), sonst landete der Pfad in der Version
-  (wirkungslos, denn der Leser entfernt ihn, sicher-2).
+  (wirkungslos, denn der Leser entfernt ihn, sicher-2). *Erledigt in P4b (Schritt 7).*
 - **Geheimfelder einer Version** (sicher-4, widerlegt): Der Leser entfernt Klartext in
   Geheimfeldern einer roh angefügten Version nicht; D8 weist Klartext beim Schreiben ab (P4b).
   In P4a gibt es keinen Schreibweg, und wer roh schreibt, setzt nur einen eigenen Wert.
@@ -2493,6 +2635,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
    Spec sagt „Datei bzw. Standard plus Änderung“. Der Ausgleich braucht keine Spalte, die
    Migration von P4a hängt also nicht an der Entscheidung. Den von der Gegenprüfung genannten
    `standard_hash` je Version empfiehlt der Plan nicht (D6).
+   *Erledigt (04.11.2026):* Der Nutzer hat „Nur Datei + Änderung“ entschieden (der Vorschlag).
+   Umgesetzt in Schritt 7: `pruefung.standards`, `dienst.halte_standards_fest`, Aufruf in
+   `speichere` und `db upgrade`; `inventar.ABGELEITET` entfällt.
 6. **D26 entschieden** (26.10.2026, wie vorgeschlagen): Ziel-Host-Felder sind K2. Mit P4b wird
    Anhang A der Spec um den Doku-Baustein „Spec 10c, Anhang A“ ergänzt (**Spec-Ergänzung**).
 7. Beim Abzweigen **von P4a**, P4b und P4c prüfen, ob P1 inzwischen gemergt ist und Berührungspunkte
@@ -2508,6 +2653,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 9. **(P4b, aus P4a)** Beim Übernehmen aus der Datei und bei `setze_abschnitt` die Größe
    der Normalform begrenzen (64 KB wie `parse_text`): `lies_datei` weist Anker und Aliase
    in der Datei des Betreibers nicht ab (Schritt 2, Abweichung).
+   *Erledigt (P4b, Schritt 7):* `dienst.GRENZE` = 64 KB; `speichere` prüft jede Änderung vor
+   der Schreibsperre und den Abschnitt, wie er gespeichert würde, `setze_abschnitt` schon
+   beim Aufruf (`test_einstellungen_dienst.py::test_groesse_der_normalform_begrenzt`, auch
+   mit Ankern in der Datei).
 
 ---
 
