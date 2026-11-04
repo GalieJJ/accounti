@@ -152,6 +152,17 @@ def test_kein_lies_yaml_mehr():
     assert funde == []
 
 
+# Funktionen, die ``lies_abschnitt`` rufen, ohne Lader zu sein — je mit Grund
+KEIN_LADER = {
+    "accounti.einstellungen.pruefung._lauf": "Prüfung (P4b): Rohabschnitte für die "
+    "Feldpfade der Fehler, unter der Überlagerung",
+    "accounti.einstellungen.pruefung.querpruefungen": "Prüfung (P4b): gesetzte Werte "
+    "der geänderten Abschnitte",
+    "accounti.einstellungen.pruefung._auftraggeber": "Prüfung (P4b): eigene IBAN aus "
+    "mandant.bank",
+}
+
+
 def test_jeder_lader_ist_registriert():
     """Jede Funktion, die ``lies_abschnitt`` aufruft, steht in ``inventar.LADER``."""
     rufer = {
@@ -161,7 +172,8 @@ def test_jeder_lader_ist_registriert():
         for name, knoten in _funktionen(baum)
         if _ruft(knoten, "lies_abschnitt")
     }
-    assert rufer == set(LADER)
+    assert rufer == set(LADER) | set(KEIN_LADER)
+    assert all(grund.strip() for grund in KEIN_LADER.values())
     for lader, abschnitte in LADER.items():
         assert callable(objekt(lader)), lader
         assert abschnitte <= set(ABSCHNITTE), lader

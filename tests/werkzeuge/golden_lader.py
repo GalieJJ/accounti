@@ -2,7 +2,8 @@
 Abschnittsleser.
 
 Jeder Lader aus ``GOLDEN_LADER`` läuft auf jeder Konfiguration aus ``KONFIGURATIONEN``;
-``serialisiere`` macht aus dem Ergebnis JSON (Modell → ``model_dump(mode="json",
+``serialisiere`` (``einstellungen/pruefung.py``, auch für die Standards, D6) macht
+aus dem Ergebnis JSON (Modell → ``model_dump(mode="json",
 by_alias=True)``, Dataclass → Felder, Datum → ISO-Text, Fehler → Klasse und Meldung),
 Pfade der Konfiguration werden zu ``<pfad>``/``<ordner>``. Die Daten unter
 ``tests/daten/lader_golden/<konfig>.json`` sind **einmal auf dem Code vor P4**
@@ -16,20 +17,14 @@ ohne P4 in einem eigenen Worktree, und der Unterschied steht im PR (Plan, Schrit
 
 from __future__ import annotations
 
-import dataclasses
-import enum
 import json
 import os
-import re
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import date
 from pathlib import Path
 from typing import Any
-
-from pydantic import BaseModel
 
 from accounti.abschluss.konfiguration import (
     gewinnermittlung_angegeben,
@@ -44,6 +39,7 @@ from accounti.auth.einstellungen import lade_auth
 from accounti.bank.einstellungen import lade_bank_einstellungen
 from accounti.belege.kanaele.einstellungen import lade_belegkanaele
 from accounti.betrieb.gesellschaften import lade_gesellschaften
+from accounti.einstellungen.pruefung import serialisiere
 from accounti.elster.konfiguration import (
     lade_elster,
     lade_elster_konten,
@@ -124,7 +120,6 @@ UMGEBUNG = {
     "ANTHROPIC_API_KEY": "golden-llm-schluessel",
 }
 OHNE = ("ACCOUNTI_EVATR_URL", "ACCOUNTI_AUFGABEN_WEBHOOK", "ACCOUNTI_SYSTEM_DB")
-_PYDANTIC_HINWEIS = re.compile(r"\n?\s*For further information visit \S+")
 
 
 @contextmanager
@@ -143,40 +138,6 @@ def feste_umgebung() -> Iterator[None]:
                 os.environ.pop(name, None)
             else:
                 os.environ[name] = wert
-
-
-def serialisiere(wert: Any) -> Any:
-    """Ergebnis eines Laders als JSON-Wert; ein unbekannter Typ ist ein
-    ``TypeError`` (``test_serialisierer_kennt_jeden_rueckgabetyp``)."""
-    if isinstance(wert, BaseException):
-        text = _PYDANTIC_HINWEIS.sub("", str(wert))
-        return {"fehler": type(wert).__name__, "text": text}
-    if isinstance(wert, BaseModel):
-        return serialisiere(wert.model_dump(mode="json", by_alias=True))
-    if dataclasses.is_dataclass(wert) and not isinstance(wert, type):
-        # wie ``by_alias``: ein umbenanntes Rohfeld (D14) unter seinem früheren Namen
-        return {
-            f.metadata.get("alias", f.name): serialisiere(getattr(wert, f.name))
-            for f in dataclasses.fields(wert)
-        }
-    if wert is None or isinstance(wert, bool | int | float | str):
-        return wert
-    if isinstance(wert, datetime | date):
-        return wert.isoformat()
-    if isinstance(wert, Decimal):
-        return str(wert)
-    if isinstance(wert, enum.Enum):
-        return serialisiere(wert.value)
-    if isinstance(wert, Path):
-        return str(wert)
-    if isinstance(wert, dict):
-        return {str(k): serialisiere(v) for k, v in wert.items()}
-    if isinstance(wert, list | tuple):
-        return [serialisiere(v) for v in wert]
-    if isinstance(wert, set | frozenset):
-        return sorted(serialisiere(v) for v in wert)
-    msg = f"kein Golden-Wert für {type(wert).__name__}"
-    raise TypeError(msg)
 
 
 def ohne_pfad(wert: Any, pfad: Path) -> Any:

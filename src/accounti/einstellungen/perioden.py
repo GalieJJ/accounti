@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated, Any, Literal, Self, TypeVar
 
@@ -198,3 +199,198 @@ WirtschaftsjahrGewinnermittlung = Annotated[
     Gewinnermittlung | dict[int, Gewinnermittlung],
     BeforeValidator(pruefe("wirtschaftsjahr", Gewinnermittlung)),
 ]
+
+
+# ---------------------------------------------------------------------------
+# Sperren (A46 Teil 2, D15): was schon auf einen Zeitraum gewirkt hat, bleibt
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Sperrgruende:
+    """Gesperrte Zeiträume mit Grund (je Zeitraum eine Liste)."""
+
+    buchungen: bool = False
+    jahre: dict[int, list[str]] = field(default_factory=dict)  # Kalenderjahre
+    quartale: dict[str, list[str]] = field(default_factory=dict)  # „JJJJ-Qn“
+    wj: dict[int, list[str]] = field(default_factory=dict)  # Wirtschaftsjahre
+
+
+def _sperrgruende(session: Any) -> _Sperrgruende:
+    """Buchungen überhaupt; Jahre mit Freigabe bzw. Echt-Übermittlung (USt-VA,
+    Dauerfrist); Quartale mit festgeschriebenem Monat bzw. übermittelter USt-VA;
+    Wirtschaftsjahre mit Jahresabschluss (auch wieder geöffnet)."""
+    from sqlalchemy import select
+
+    from accounti.db.repo_elster import lade_freigaben, lade_uebermittlungen
+    from accounti.db.tabellen import BuchungssatzRow
+    from accounti.db.tabellen_abschluss import AbschlussRow
+    from accounti.db.tabellen_pruefung import PeriodenabschlussRow
+    from accounti.models.elster import Modus
+
+    g = _Sperrgruende()
+    for f in lade_freigaben(session):
+        g.jahre.setdefault(int(f.zeitraum[:4]), []).append(
+            f"{f.art.value} {f.zeitraum} freigegeben"
+        )
+    for u in lade_uebermittlungen(session, modus=Modus.ECHT):
+        if not u.erfolgreich:
+            continue
+        grund = f"{u.art.value} {u.zeitraum} übermittelt"
+        g.jahre.setdefault(int(u.zeitraum[:4]), []).append(grund)
+        if _QUARTAL.match(u.zeitraum):
+            g.quartale.setdefault(u.zeitraum, []).append(grund)
+        elif re.match(r"^\d{4}-\d{2}$", u.zeitraum):  # Monat einer USt-VA
+            tag = date(int(u.zeitraum[:4]), int(u.zeitraum[5:]), 1)
+            g.quartale.setdefault(quartal_von(tag), []).append(grund)
+    for monat, gesperrt in session.execute(
+        select(PeriodenabschlussRow.monat, PeriodenabschlussRow.gesperrt)
+    ):
+        if gesperrt:
+            tag = date(int(monat[:4]), int(monat[5:7]), 1)
+            g.quartale.setdefault(quartal_von(tag), []).append(
+                f"Monat {monat} festgeschrieben"
+            )
+    for jahr, gesperrt in session.execute(
+        select(AbschlussRow.jahr, AbschlussRow.gesperrt)
+    ):
+        g.wj.setdefault(jahr, []).append(
+            f"Jahresabschluss {jahr}{' (gesperrt)' if gesperrt else ''}"
+        )
+    g.buchungen = (
+        session.execute(select(BuchungssatzRow.id).limit(1)).first() is not None
+    )
+    return g
+
+
+def _kurz(gruende: list[str]) -> str:
+    """„UStVA 2026-01 bis 2026-08 übermittelt“ statt acht Einträgen."""
+    gruppen: dict[tuple[str, str], list[str]] = {}
+    einzeln: list[str] = []
+    for grund in dict.fromkeys(gruende):
+        teile = grund.split(" ")
+        if len(teile) == 3 and teile[2] in ("freigegeben", "übermittelt"):
+            gruppen.setdefault((teile[0], teile[2]), []).append(teile[1])
+        else:
+            einzeln.append(grund)
+    texte = []
+    for (art, was), zeitraeume in gruppen.items():
+        z = sorted(zeitraeume)
+        texte.append(f"{art} {z[0]}{f' bis {z[-1]}' if len(z) > 1 else ''} {was}")
+    return "; ".join([*texte, *einzeln])
+
+
+def pruefe_sperren(
+    session: Any,
+    pfad: Any,
+    alt: Mapping[str, Mapping[str, Any]],
+    neu: Mapping[str, Mapping[str, Any]],
+) -> list[Any]:
+    """``GesperrtError`` je Feld und Zeitraum, dessen **wirksamer** Wert sich zwischen
+    den Überlagerungen ``alt`` und ``neu`` ändert (D15; ``alt`` meist ``{}``: der
+    Stand jetzt). Verglichen werden die Ergebnisse der echten Lader — auch ein Wechsel
+    des Kontenrahmens über ``mandant.kontenrahmen`` fällt darunter. Gesperrt sind:
+
+    * ``buchhaltung.kontenrahmen`` und ``datev.wirtschaftsjahr_beginn``, sobald es
+      eine Buchung gibt;
+    * ``elster.voranmeldungszeitraum`` und ``elster.dauerfristverlaengerung`` für ein
+      Jahr mit Freigabe oder erfolgreicher Echt-Übermittlung (USt-VA, Dauerfrist)
+      oder mit Jahresabschluss;
+    * ``mandant.oss`` für ein Quartal mit festgeschriebenem Monat, übermittelter
+      USt-VA darin oder im Jahresabschluss;
+    * ``abschluss.gewinnermittlung`` für ein Wirtschaftsjahr mit Jahresabschluss.
+
+    Scheitert ein Lader (ungültiger Abschnitt), vergleicht die Sperre dieses Feld
+    nicht — den Fehler meldet die Validierung."""
+    from pathlib import Path
+
+    from accounti.abschluss.konfiguration import (
+        lade_abschluss,
+        lade_wirtschaftsjahr_beginn,
+        wirtschaftsjahr,
+    )
+    from accounti.einstellungen.fehler import GesperrtError
+    from accounti.einstellungen.leser import (
+        FEHLT,
+        KonfigurationError,
+        pruefmodus,
+        ueberlagert,
+    )
+    from accounti.elster.konfiguration import lade_elster, lade_oss
+    from accounti.konfiguration import lade_buchhaltung
+
+    pfad = Path(pfad)
+    g = _sperrgruende(session)
+
+    def versuch(lader: Callable[[], Any]) -> Any:
+        try:
+            return lader()
+        except KonfigurationError:
+            return FEHLT
+
+    # ein Jahresabschluss sperrt auch die Kalenderjahre und Quartale seines WJ
+    with pruefmodus(), ueberlagert(alt):
+        beginn = versuch(lambda: lade_wirtschaftsjahr_beginn(pfad))
+    for jahr, liste in g.wj.items():
+        w = wirtschaftsjahr(jahr, None if beginn is FEHLT else beginn)
+        monat = date(w.von.year, w.von.month, 1)
+        while monat <= w.bis:
+            g.jahre.setdefault(monat.year, []).extend(liste)
+            g.quartale.setdefault(quartal_von(monat), []).extend(liste)
+            naechster = monat.month % 12 + 1
+            monat = date(monat.year + (naechster == 1), naechster, 1)
+
+    def wirksam(ueberlagerung: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+        with pruefmodus(), ueberlagert(ueberlagerung):
+            elster = versuch(lambda: lade_elster(pfad))
+            abschluss = versuch(lambda: lade_abschluss(pfad))
+            werte: dict[str, Any] = {
+                "buchhaltung.kontenrahmen": versuch(
+                    lambda: lade_buchhaltung(pfad).kontenrahmen
+                ),
+                "datev.wirtschaftsjahr_beginn": versuch(
+                    lambda: lade_wirtschaftsjahr_beginn(pfad)
+                ),
+            }
+            for jahr in g.jahre:
+                if elster is FEHLT:
+                    break
+                werte[f"elster.voranmeldungszeitraum@{jahr}"] = (
+                    elster.voranmeldungszeitraum_fuer(jahr)
+                )
+                werte[f"elster.dauerfristverlaengerung@{jahr}"] = (
+                    elster.dauerfrist_fuer(jahr)
+                )
+            for q in g.quartale:
+                j, n = _ordnung(q)
+                beginn_q = date(j, 3 * n - 2, 1)
+                werte[f"mandant.oss@{q}"] = versuch(
+                    lambda tag=beginn_q: lade_oss(pfad, tag)  # type: ignore[misc]
+                )
+            for jahr in g.wj:
+                if abschluss is not FEHLT:
+                    werte[f"abschluss.gewinnermittlung@{jahr}"] = (
+                        abschluss.gewinnermittlung_fuer(jahr)
+                    )
+        return werte
+
+    vorher, nachher = wirksam(alt), wirksam(neu)
+    gesperrt: list[Any] = []
+    for schluessel, wert in nachher.items():
+        alt_wert = vorher.get(schluessel, FEHLT)
+        if wert is FEHLT or alt_wert is FEHLT or wert == alt_wert:
+            continue
+        feld, _, zeitraum = schluessel.partition("@")
+        if not zeitraum:
+            if g.buchungen:
+                gesperrt.append(GesperrtError(feld, None, "es gibt schon Buchungen"))
+            continue
+        if feld == "mandant.oss":
+            liste = g.quartale.get(zeitraum, [])
+        elif feld == "abschluss.gewinnermittlung":
+            liste = g.wj.get(int(zeitraum), [])
+        else:
+            liste = g.jahre.get(int(zeitraum), [])
+        if liste:
+            gesperrt.append(GesperrtError(feld, zeitraum, _kurz(liste)))
+    return gesperrt

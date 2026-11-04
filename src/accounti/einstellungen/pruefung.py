@@ -1,0 +1,691 @@
+"""Prüfung von Einstellungen über die echten Lader (Baustein 10c, Paket P4b, D16).
+
+* ``validiere`` führt jeden Lader, der einen geänderten Abschnitt liest (auch
+  mittelbar, ``inventar.LADER``), zweimal aus — ohne und mit der Änderung, beide im
+  Prüfmodus (ein fehlender ``${VAR}`` bleibt Text). Es gelten dieselben Modelle,
+  Querbezüge und Fehlertexte wie beim Lesen (A44). **Zurechnung** (M3): In einem
+  geänderten Abschnitt zählt jeder Fehler, in einem nicht geänderten nur einer, der
+  erst mit der Änderung entsteht; schon vorhandene werden Hinweise. Fehler an einem
+  Platzhalterblatt der Datei zählen nie (ohne Umgebungsvariable nicht prüfbar).
+  Fehlerarten aus ``AbschnittInfo.unvollstaendig_erlaubt`` machen die Version
+  unvollständig statt ungültig (M5).
+* ``unbekannte_felder`` meldet Schlüssel, die das Modell nicht kennt (M4).
+* ``querpruefungen``: Form und Kontoart der Kontofelder (M10) und die eigene IBAN des
+  Auftraggebers — Fehler nur für gesetzte Werte, ein unpassender Standard ist ein
+  Hinweis.
+* ``standards`` hält fest, was die Lader ohne jede Angabe liefern (D6).
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import difflib
+import enum
+import importlib
+import os
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from functools import cache
+from pathlib import Path
+from types import UnionType
+from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+
+from pydantic import BaseModel, ValidationError
+
+from accounti.einstellungen.fehler import Feldfehler
+from accounti.einstellungen.inventar import (
+    ABSCHNITTE,
+    BETRIEBSFELD_NAMEN,
+    BETRIEBSFELDER,
+    GEHEIMFELDER,
+    KONTOFELDER,
+    LADER,
+    MODELL,
+    info,
+)
+from accounti.einstellungen.leser import (
+    FEHLT,
+    KonfigurationError,
+    lies_abschnitt,
+    mit_quelle,
+    normalform,
+    pfadtext,
+    platzhalterblaetter,
+    pruefmodus,
+    ueberlagert,
+)
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+# ---------------------------------------------------------------------------
+# Auflösen und Serialisieren
+# ---------------------------------------------------------------------------
+
+
+def aufloesen(punktname: str) -> Any:
+    """Punktname → Objekt (auch eine Methode: ``…verfahrensdoku._Doku.abschnitt``)."""
+    teile = punktname.split(".")
+    for i in range(len(teile) - 1, 0, -1):
+        try:
+            ziel: Any = importlib.import_module(".".join(teile[:i]))
+        except ModuleNotFoundError:
+            continue
+        for name in teile[i:]:
+            ziel = getattr(ziel, name)
+        return ziel
+    msg = f"{punktname} lässt sich nicht auflösen"
+    raise ImportError(msg)
+
+
+_PYDANTIC_HINWEIS = re.compile(r"\n?\s*For further information visit \S+")
+
+
+def serialisiere(wert: Any) -> Any:
+    """Ergebnis eines Laders als JSON-Wert (D20; Golden-Test und ``standards``):
+    Modell → ``model_dump(mode="json", by_alias=True)``, Dataclass → Felder (ein
+    umbenanntes Rohfeld unter seinem Alias), Datum → ISO-Text, Fehler → Klasse und
+    Meldung; ein unbekannter Typ ist ein ``TypeError``."""
+    if isinstance(wert, BaseException):
+        text = _PYDANTIC_HINWEIS.sub("", str(wert))
+        return {"fehler": type(wert).__name__, "text": text}
+    if isinstance(wert, BaseModel):
+        return serialisiere(wert.model_dump(mode="json", by_alias=True))
+    if dataclasses.is_dataclass(wert) and not isinstance(wert, type):
+        return {
+            f.metadata.get("alias", f.name): serialisiere(getattr(wert, f.name))
+            for f in dataclasses.fields(wert)
+        }
+    if wert is None or isinstance(wert, bool | int | float | str):
+        return wert
+    if isinstance(wert, datetime | date):
+        return wert.isoformat()
+    if isinstance(wert, Decimal):
+        return str(wert)
+    if isinstance(wert, enum.Enum):
+        return serialisiere(wert.value)
+    if isinstance(wert, Path):
+        return str(wert)
+    if isinstance(wert, dict):
+        return {str(k): serialisiere(v) for k, v in wert.items()}
+    if isinstance(wert, list | tuple):
+        return [serialisiere(v) for v in wert]
+    if isinstance(wert, set | frozenset):
+        return sorted(serialisiere(v) for v in wert)
+    msg = f"kein Golden-Wert für {type(wert).__name__}"
+    raise TypeError(msg)
+
+
+def flach(daten: Mapping[str, Any], vor: str = "") -> dict[str, Any]:
+    """Punkt-Pfade → Werte (Normalform); Listen und leere Zuordnungen sind Blätter —
+    so stehen Änderungen im Journal (A40, D27)."""
+    ergebnis: dict[str, Any] = {}
+    for schluessel, wert in daten.items():
+        pfad = f"{vor}{schluessel}"
+        if isinstance(wert, Mapping) and wert:
+            ergebnis.update(flach(wert, f"{pfad}."))
+        else:
+            ergebnis[pfad] = normalform(wert)
+    return ergebnis
+
+
+@cache
+def modell(abschnitt: str) -> type[BaseModel] | None:
+    """Das Modell des Abschnitts (``inventar.MODELL``) — ``None`` ohne eines."""
+    name = MODELL.get(abschnitt)
+    return aufloesen(name) if name is not None else None
+
+
+@cache
+def _abschnitt_der_modelle() -> dict[str, str]:
+    """Klassenname des Modells → Abschnitt (die ``title`` eines ValidationError)."""
+    return {
+        aufloesen(name).__name__: abschnitt.split(".")[0]
+        for abschnitt, name in MODELL.items()
+    }
+
+
+# ---------------------------------------------------------------------------
+# Unbekannte Felder (M4)
+# ---------------------------------------------------------------------------
+
+
+def _modelle_in(typ: Any) -> list[type[BaseModel]]:
+    """Modelle in einem Typ (``X | None``, ``list[X]`` …)."""
+    if isinstance(typ, type) and issubclass(typ, BaseModel):
+        return [typ]
+    if get_origin(typ) in (Union, UnionType):
+        return [m for a in get_args(typ) for m in _modelle_in(a)]
+    return []
+
+
+def _elementmodelle(typ: Any) -> tuple[str, list[type[BaseModel]]] | None:
+    """(„list“ bzw. „dict“, Modelle der Elemente) — ``None`` für andere Typen."""
+    vereinigung = get_origin(typ) in (Union, UnionType)
+    for kandidat in [typ, *get_args(typ)] if vereinigung else [typ]:
+        herkunft = get_origin(kandidat)
+        if herkunft is list:
+            return "list", _modelle_in(get_args(kandidat)[0])
+        if herkunft is dict:
+            return "dict", _modelle_in(get_args(kandidat)[1])
+    return None
+
+
+def _felder_von(m: type[BaseModel]) -> dict[str, Any]:
+    """Schlüssel, die das Modell annimmt (Alias, mit ``populate_by_name`` auch der
+    Feldname) → Typ."""
+    namen: dict[str, Any] = {}
+    nach_name = bool(m.model_config.get("populate_by_name"))
+    for name, f in m.model_fields.items():
+        if f.alias is not None:
+            namen[f.alias] = f.annotation
+            if nach_name:
+                namen[name] = f.annotation
+        else:
+            namen[name] = f.annotation
+    return namen
+
+
+def _unbekannt(
+    m: type[BaseModel],
+    daten: Mapping[str, Any],
+    vor: str,
+    stelle: tuple[Any, ...],
+    abschnitt: str,
+) -> list[Feldfehler]:
+    if m.model_config.get("extra") == "allow":
+        return []
+    felder = _felder_von(m)
+    fehler: list[Feldfehler] = []
+    for schluessel, wert in daten.items():
+        pfad, hier = f"{vor}.{schluessel}", (*stelle, schluessel)
+        if schluessel not in felder:
+            text = "unbekanntes Feld"
+            vorschlag = difflib.get_close_matches(str(schluessel), list(felder), n=1)
+            if vorschlag:
+                ziel = f"{vor}.{vorschlag[0]}".removeprefix(f"{abschnitt}.")
+                text += f" — meinten Sie {ziel}?"
+            fehler.append(Feldfehler(pfad, text, "unbekannt", stelle=hier))
+            continue
+        typ = felder[schluessel]
+        if isinstance(wert, Mapping):
+            for unter in _modelle_in(typ)[:1]:
+                fehler += _unbekannt(unter, wert, pfad, hier, abschnitt)
+        art = _elementmodelle(typ)
+        if art is not None and art[1] and art[0] == "list" and isinstance(wert, list):
+            for i, element in enumerate(wert):
+                if isinstance(element, Mapping):
+                    name = element.get("name")
+                    segment = ("name", name) if isinstance(name, str) else i
+                    text = f"{pfad}[{name if isinstance(name, str) else i}]"
+                    fehler += _unbekannt(
+                        art[1][0], element, text, (*hier, segment), abschnitt
+                    )
+        elif art is not None and art[1] and isinstance(wert, Mapping):
+            for k, element in wert.items():
+                if isinstance(element, Mapping):
+                    fehler += _unbekannt(
+                        art[1][0], element, f"{pfad}.{k}", (*hier, k), abschnitt
+                    )
+        if pfad == "belegkanaele.connectoren":
+            fehler += _connectoren(wert)
+    return fehler
+
+
+def _connectoren(wert: Any) -> list[Feldfehler]:
+    """Ein Connector nimmt die Felder seines Typs (``connectoren[<typ>]``)."""
+    fehler: list[Feldfehler] = []
+    for i, element in enumerate(wert if isinstance(wert, list) else []):
+        if not isinstance(element, Mapping):
+            continue
+        m = modell(f"belegkanaele.connectoren[{element.get('typ')}]")
+        if m is None:
+            continue
+        name = element.get("name")
+        segment = ("name", name) if isinstance(name, str) else i
+        rest = {k: v for k, v in element.items() if k not in ("name", "typ")}
+        fehler += _unbekannt(
+            m,
+            rest,
+            f"belegkanaele.connectoren[{name if isinstance(name, str) else i}]",
+            ("connectoren", segment),
+            "belegkanaele",
+        )
+    return fehler
+
+
+def unbekannte_felder(abschnitt: str, daten: Mapping[str, Any]) -> list[Feldfehler]:
+    """Schlüssel in ``daten``, die das Modell des Abschnitts nicht kennt — mit
+    Vorschlag (``difflib``). Zuordnungen mit freien Schlüsseln sind offen."""
+    m = modell(abschnitt)
+    if m is None:
+        return []
+    return _unbekannt(m, daten, abschnitt, (), abschnitt)
+
+
+# ---------------------------------------------------------------------------
+# Validierung über die Lader (D16)
+# ---------------------------------------------------------------------------
+
+# Lader aus inventar.LADER, die die Validierung nicht ausführt — je mit Grund
+OHNE_PRUEFUNG: dict[str, str] = {
+    "accounti.pruefung.verfahrensdoku._Doku.abschnitt": "liest nur Rohwerte für die "
+    "Verfahrensdokumentation",
+    "accounti.abschluss.konfiguration.gewinnermittlung_angegeben": "nachsichtig, "
+    "einen ungültigen Wert meldet lade_abschluss",
+    "accounti.auth.einstellungen.lade_auth": "Betriebsabschnitt",
+    "accounti.api.einstellungen.lade_server": "Betriebsabschnitt",
+    "accounti.betrieb.gesellschaften.lade_gesellschaften": "Betriebsabschnitt",
+}
+# Lader mit Zeitraum: gefragt wird mit heute (die Periodenwerte prüft das Modell)
+_MIT_ZEITRAUM = frozenset({"accounti.elster.konfiguration.lade_oss"})
+
+
+def prueflader() -> dict[str, Callable[[Path], Any]]:
+    """Lader → Aufruf mit dem Pfad (``inventar.LADER`` ohne ``OHNE_PRUEFUNG``)."""
+    lader: dict[str, Callable[[Path], Any]] = {}
+    for name in LADER:
+        if name in OHNE_PRUEFUNG:
+            continue
+        funktion: Callable[..., Any] = aufloesen(name)
+        lader[name] = _heute(funktion) if name in _MIT_ZEITRAUM else funktion
+    return lader
+
+
+def _heute(funktion: Callable[[Path, date], Any]) -> Callable[[Path], Any]:
+    return lambda pfad: funktion(pfad, date.today())
+
+
+@dataclass
+class Pruefergebnis:
+    """``fehler`` verhindern das Speichern; ``fehlend`` je Abschnitt macht die Version
+    unvollständig (``vollstaendig=false``)."""
+
+    fehler: list[Feldfehler] = field(default_factory=list)
+    hinweise: list[str] = field(default_factory=list)
+    fehlend: dict[str, list[str]] = field(default_factory=dict)
+
+    def vollstaendig(self, abschnitt: str) -> bool:
+        return not self.fehlend.get(abschnitt)
+
+
+def _abschnitt_von(feld: str) -> str:
+    return re.split(r"[.\[]", feld, maxsplit=1)[0]
+
+
+_ABSCHNITT_IM_TEXT = re.compile(
+    r"(?<![\w.])("
+    + "|".join(sorted(map(re.escape, ABSCHNITTE), key=len, reverse=True))
+    + r")(?=\.\w|')"
+)
+
+
+def _feld(abschnitt: str, loc: tuple[Any, ...], roh: Any) -> str:
+    """``loc`` eines Pydantic-Fehlers als Feldpfad; Listenelemente mit Namen."""
+    pfad: list[Any] = []
+    knoten = roh
+    for teil in loc:
+        if isinstance(teil, int) and isinstance(knoten, list) and teil < len(knoten):
+            element = knoten[teil]
+            name = element.get("name") if isinstance(element, Mapping) else None
+            pfad.append(("name", name) if isinstance(name, str) else str(teil))
+            knoten = element
+        else:
+            pfad.append(str(teil))
+            knoten = knoten.get(teil) if isinstance(knoten, Mapping) else None
+    return pfadtext(abschnitt, tuple(pfad))
+
+
+def _fehler_des_laders(
+    lader: str, fehler: Exception, pfad: Path, roh: Mapping[str, Any]
+) -> list[Feldfehler]:
+    """Ein Ladefehler als Feldfehler — aus dem ValidationError des Modells, sonst aus
+    dem Text (ohne den Pfad der Datei)."""
+    ursache = fehler.__cause__
+    abschnitte = _abschnitt_der_modelle()
+    if isinstance(ursache, ValidationError) and ursache.title in abschnitte:
+        abschnitt = abschnitte[ursache.title]
+        ergebnis = []
+        for f in ursache.errors():
+            stelle = _feld(abschnitt, tuple(f["loc"]), roh.get(abschnitt, {}))
+            text = (
+                "fehlt"
+                if f["type"] == "missing"
+                else str(f["msg"]).removeprefix("Value error, ")
+            )
+            felder = (f.get("ctx") or {}).get("felder")
+            if f["type"] == "pflicht_fehlt" and isinstance(felder, list):
+                stelle = " oder ".join(f"{abschnitt}.{n}" for n in felder)
+            ergebnis.append(Feldfehler(stelle, text, str(f["type"]), lader))
+        return ergebnis
+    text = str(fehler).replace(f"{pfad}: ", "").replace(str(pfad), "<Datei>")
+    treffer = _ABSCHNITT_IM_TEXT.search(text)
+    abschnitt = treffer[1] if treffer else sorted(LADER.get(lader, {"?"}))[0]
+    return [Feldfehler(abschnitt, text, "fehler", lader)]
+
+
+def _lauf(
+    lader: Mapping[str, Callable[[Path], Any]], pfad: Path, abschnitte: set[str]
+) -> dict[str, list[Feldfehler]]:
+    roh = {a: lies_abschnitt(pfad, a) for a in abschnitte}
+    ergebnis: dict[str, list[Feldfehler]] = {}
+    for name, funktion in lader.items():
+        try:
+            funktion(pfad)
+        except KonfigurationError as fehler:
+            ergebnis[name] = _fehler_des_laders(name, fehler, pfad, roh)
+        else:
+            ergebnis[name] = []
+    return ergebnis
+
+
+def _platzhalterstellen(pfad: Path, abschnitte: set[str]) -> list[str]:
+    from accounti.einstellungen.leser import datei_abschnitt
+
+    stellen = []
+    for a in abschnitte:
+        for stelle, _ in platzhalterblaetter(datei_abschnitt(pfad, a) or {}):
+            stellen.append(pfadtext(a, stelle))
+    return stellen
+
+
+def validiere(
+    s: Session | None, pfad: str | Path, abschnitte: Mapping[str, Mapping[str, Any]]
+) -> Pruefergebnis:
+    """Die Abschnitte (in der Form, die gespeichert würde) über alle Lader, die sie
+    lesen — mit der Zurechnung aus D16. Unbekannte Felder prüft der Dienst vorher
+    (Änderung gegen Basis, G-M2)."""
+    pfad = Path(pfad)
+    geaendert = set(abschnitte)
+    alle = prueflader()
+    lader = {n: f for n, f in alle.items() if LADER[n] & geaendert}
+    gelesen = (
+        set().union(*(LADER[n] for n in lader)) | geaendert if lader else geaendert
+    )
+    with pruefmodus():
+        ohne = _lauf(lader, pfad, gelesen)
+        with ueberlagert(abschnitte):
+            mit = _lauf(lader, pfad, gelesen)
+    platzhalter = _platzhalterstellen(pfad, gelesen)
+    ergebnis = Pruefergebnis()
+    gesehen: set[tuple[str, str]] = set()
+    for name, liste in mit.items():
+        vorher = {(f.feld, f.text) for f in ohne.get(name, [])}
+        for f in liste:
+            if (f.feld, f.text) in gesehen:
+                continue
+            gesehen.add((f.feld, f.text))
+            abschnitt = _abschnitt_von(f.feld)
+            if any(f.feld == p or f.feld.startswith(f"{p}.") for p in platzhalter):
+                ergebnis.hinweise.append(
+                    f"{f.feld}: nicht prüfbar ohne Umgebungsvariable ({f.text})"
+                )
+            elif abschnitt in geaendert:
+                if f.art in info(abschnitt).unvollstaendig_erlaubt:
+                    ergebnis.fehlend.setdefault(abschnitt, []).append(f.feld)
+                else:
+                    ergebnis.fehler.append(f)
+            elif (f.feld, f.text) in vorher:
+                ergebnis.hinweise.append(
+                    f"{f} — besteht schon, betrifft diese Änderung nicht"
+                )
+            else:
+                ergebnis.fehler.append(f)
+    return ergebnis
+
+
+# ---------------------------------------------------------------------------
+# Querprüfungen (A44, D16)
+# ---------------------------------------------------------------------------
+
+# Hauptlader je Abschnitt: sein Ergebnis gilt als „wirksamer Abschnitt“ (Querprüfungen,
+# Standards); mandant ohne Pflichtfelder liefert lade_firma nur einen Fehler
+HAUPTLADER: dict[str, str] = {
+    "mandant": "accounti.konfiguration.lade_firma",
+    "buchhaltung": "accounti.konfiguration.lade_buchhaltung",
+    "datev": "accounti.abschluss.konfiguration.lade_datev",
+    "abschluss": "accounti.abschluss.konfiguration.lade_abschluss",
+    "kasse": "accounti.abschluss.konfiguration.lade_kasse",
+    "anlagen": "accounti.anlagen.konfiguration.lade_anlagen",
+    "elster": "accounti.elster.konfiguration.lade_elster",
+    "ustid_pruefung": "accounti.konfiguration.lade_ustid_pruefung",
+    "bank": "accounti.bank.einstellungen.lade_bank_einstellungen",
+    "import": "accounti.importers.einstellungen.lade_import",
+    "zahlung": "accounti.zahlung.konfiguration.lade_zahlung",
+    "mahnwesen": "accounti.mahnwesen.konfiguration.lade_mahnwesen",
+    "belegkanaele": "accounti.belege.kanaele.einstellungen.lade_belegkanaele",
+    "integrationen": "accounti.integrationen.einstellungen.lade_integrationen",
+    "llm": "accounti.klassifikation.einstellungen.lade_llm",
+    "pruefung": "accounti.pruefung.einstellungen.lade_pruefung",
+    "aufgaben": "accounti.aufgaben.einstellungen.lade_aufgaben_einstellungen",
+    "versand": "accounti.erechnung.versand.lade_versand",
+    "einrichtung": "accounti.einstellungen.einrichtung.lade_einrichtung",
+}
+
+
+def _konten(knoten: Any, muster: list[str], pfad: str) -> list[tuple[str, Any]]:
+    """Werte zu einem Kontofeld-Muster (``*``: jeder Wert, ``[]``: jedes Element)."""
+    if not muster:
+        return [(pfad, knoten)]
+    kopf, rest = muster[0], muster[1:]
+    if kopf == "*" and isinstance(knoten, Mapping):
+        return [w for k, v in knoten.items() for w in _konten(v, rest, f"{pfad}.{k}")]
+    if kopf.endswith("[]"):
+        liste = knoten.get(kopf[:-2]) if isinstance(knoten, Mapping) else None
+        return [
+            w
+            for i, v in enumerate(liste if isinstance(liste, list) else [])
+            for w in _konten(v, rest, f"{pfad}.{kopf[:-2]}[{i}]")
+        ]
+    if isinstance(knoten, Mapping) and kopf in knoten:
+        return _konten(knoten[kopf], rest, f"{pfad}.{kopf}")
+    return []
+
+
+def _gesetzt(roh: Mapping[str, Any], feld: str) -> bool:
+    """Steht der Wert ausdrücklich da (neue Daten, Version oder Datei)?"""
+    knoten: Any = roh
+    for teil in re.split(r"\.|(?=\[)", feld.split(".", 1)[1]):
+        if teil.startswith("["):
+            index = int(teil[1:-1])
+            if not isinstance(knoten, list) or index >= len(knoten):
+                return False
+            knoten = knoten[index]
+        elif isinstance(knoten, Mapping) and teil in knoten:
+            knoten = knoten[teil]
+        else:
+            return False
+    return knoten is not None
+
+
+def querpruefungen(
+    s: Session | None, pfad: str | Path, abschnitte: Mapping[str, Mapping[str, Any]]
+) -> Pruefergebnis:
+    """Kontofelder (Form, Sachkontenlänge, Kontoart je Feld) und die IBAN des
+    Auftraggebers in den geänderten Abschnitten — unter der Überlagerung. Fehler für
+    gesetzte Werte, Hinweise für unpassende Standards."""
+    from accounti.abschluss.kontenrahmen import (
+        Kontenart,
+        KontenrahmenError,
+        lade_kontenrahmen,
+    )
+    from accounti.konfiguration import lade_buchhaltung, pruefe_sachkonten_laenge
+
+    pfad = Path(pfad)
+    ergebnis = Pruefergebnis()
+    with pruefmodus(), ueberlagert(abschnitte):
+        try:
+            kr = lade_kontenrahmen(lade_buchhaltung(pfad).kontenrahmen)
+        except (KonfigurationError, KontenrahmenError):
+            return ergebnis  # den Fehler meldet validiere
+        try:
+            laenge = pruefe_sachkonten_laenge(
+                lies_abschnitt(pfad, "mandant").get("sachkonten_laenge")
+            )
+        except ValueError:
+            laenge = 4
+        eingerichtet: dict[str, str | None] = {}
+        if s is not None:
+            from accounti.db.repository import lade_bankkonten
+
+            eingerichtet = {k.sachkonto: k.iban for k in lade_bankkonten(s)}
+        for abschnitt in abschnitte:
+            name = HAUPTLADER.get(abschnitt)
+            try:
+                wirksam = serialisiere(aufloesen(name)(pfad)) if name else None
+            except KonfigurationError:
+                continue
+            if not isinstance(wirksam, Mapping):
+                continue
+            roh = lies_abschnitt(pfad, abschnitt)
+            for muster, art in KONTOFELDER.items():
+                kopf, _, rest = muster.partition(".")
+                if kopf != abschnitt:
+                    continue
+                for feld, konto in _konten(wirksam, rest.split("."), abschnitt):
+                    if not isinstance(konto, str):
+                        continue
+                    text = kr.form_fehler(konto, laenge)
+                    if text is None and art == "bankkonto":
+                        if not kr.ist_bankkonto(konto) and konto not in eingerichtet:
+                            text = f"kein Bankkonto im {kr.name}"
+                    elif text is None and art == "erfolgskonto":
+                        kontoart = kr.art(konto, "bilanz")
+                        if kontoart is not Kontenart.ERFOLG:
+                            text = (
+                                f"kein Erfolgskonto im {kr.name} "
+                                f"(Kontoart {kontoart.value})"
+                            )
+                    if text is None:
+                        continue
+                    if _gesetzt(roh, feld):
+                        ergebnis.fehler.append(Feldfehler(feld, text, "konto"))
+                    else:
+                        ergebnis.hinweise.append(
+                            f"{feld}: Standard {konto} — {text} (würde als eigener "
+                            "Wert abgewiesen)"
+                        )
+            if abschnitt == "zahlung":
+                ergebnis.fehler += _auftraggeber(pfad, roh, eingerichtet)
+    return ergebnis
+
+
+def _auftraggeber(
+    pfad: Path, roh: Mapping[str, Any], eingerichtet: Mapping[str, str | None]
+) -> list[Feldfehler]:
+    """Eine ausdrücklich gesetzte ``zahlung.auftraggeber.iban`` gehört zu einem eigenen
+    Bankkonto (``mandant.bank`` oder ein eingerichtetes Konto)."""
+    auftraggeber = roh.get("auftraggeber")
+    iban = auftraggeber.get("iban") if isinstance(auftraggeber, Mapping) else None
+    if not isinstance(iban, str) or not iban.strip():
+        return []
+
+    def form(wert: object) -> str:
+        return str(wert or "").replace(" ", "").upper()
+
+    bank = lies_abschnitt(pfad, "mandant").get("bank")
+    eigene = {form(bank.get("iban"))} if isinstance(bank, Mapping) else set()
+    eigene |= {form(i) for i in eingerichtet.values() if i}
+    if form(iban) in eigene:
+        return []
+    return [
+        Feldfehler(
+            "zahlung.auftraggeber.iban",
+            "kein eigenes Bankkonto (mandant.bank oder accounti bank verbinde)",
+            "konto",
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Standards (D6): was die Lader ohne jede Angabe liefern
+# ---------------------------------------------------------------------------
+
+
+def _ohne_betrieb_und_geheimnis(
+    abschnitt: str, werte: dict[str, Any]
+) -> dict[str, Any]:
+    weg = [
+        e.partition(".")[2]
+        for e in (*BETRIEBSFELDER, *BETRIEBSFELD_NAMEN.values(), *GEHEIMFELDER)
+        if e.partition(".")[0] == abschnitt and "[]" not in e
+    ]
+    return {
+        k: v
+        for k, v in werte.items()
+        if not any(k == w or k.startswith(f"{w}.") for w in weg)
+    }
+
+
+def _modellstandards(m: type[BaseModel]) -> dict[str, Any]:
+    """Die Standards der Felder eines Modells (Pflichtfelder fehlen)."""
+    werte: dict[str, Any] = {}
+    for name, f in m.model_fields.items():
+        if f.is_required():
+            continue
+        wert = f.get_default(call_default_factory=True)
+        werte[f.alias or name] = serialisiere(wert)
+    return werte
+
+
+def _standard(abschnitt: str, pfad: Path) -> dict[str, Any]:
+    name = HAUPTLADER[abschnitt]
+    try:
+        wert = serialisiere(aufloesen(name)(pfad))
+    except KonfigurationError:
+        m = modell(abschnitt)
+        wert = _modellstandards(m) if m is not None else {}
+    if not isinstance(wert, Mapping):
+        wert = {"": wert}
+    return _ohne_betrieb_und_geheimnis(abschnitt, flach(wert))
+
+
+def _berechne_standards() -> dict[str, dict[str, Any]]:
+    leer = Path(os.devnull)  # keine Datei: jeder Abschnitt fehlt
+    ergebnis: dict[str, dict[str, Any]] = {}
+    with mit_quelle(None):
+        skr03 = {a: _standard(a, leer) for a in HAUPTLADER}
+        with ueberlagert({"buchhaltung": {"kontenrahmen": "SKR04"}}):
+            skr04 = {a: _standard(a, leer) for a in HAUPTLADER}
+    for abschnitt, werte in skr03.items():
+        anders = {
+            f"SKR04:{k}": v
+            for k, v in skr04[abschnitt].items()
+            if werte.get(k, FEHLT) != v
+        }
+        ergebnis[abschnitt] = {**werte, **anders}
+    return ergebnis
+
+
+@cache
+def _standards_einmal() -> dict[str, dict[str, Any]]:
+    return _berechne_standards()
+
+
+def standards() -> dict[str, dict[str, Any]]:
+    """Je Abschnitt die Ergebnisse seines Hauptladers auf einem leeren Stand (ohne
+    Datei, ohne Datenbank), als Punkt-Pfade in Normalform; mit ``SKR04:`` die Werte,
+    die unter ``buchhaltung.kontenrahmen: SKR04`` anders sind (D6, G-M4). Ohne
+    Betriebs- und Geheimfelder; liefert ein Lader ohne Angaben nur einen Fehler
+    (``mandant``), gelten die Standards der Felder seines Modells."""
+    return copy.deepcopy(_standards_einmal())
+
+
+__all__ = [
+    "HAUPTLADER",
+    "OHNE_PRUEFUNG",
+    "Pruefergebnis",
+    "aufloesen",
+    "flach",
+    "modell",
+    "prueflader",
+    "querpruefungen",
+    "serialisiere",
+    "standards",
+    "unbekannte_felder",
+    "validiere",
+]

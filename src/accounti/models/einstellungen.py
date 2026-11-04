@@ -4,6 +4,7 @@
   Abschnitt). ``daten`` steht in Normalform (``einstellungen.normalform``).
 * **Antrag** — eine Änderung, die eine zweite Person bestätigt (K3).
 * **GeheimnisInfo** — Name und Herkunft eines Geheimnisses, nie das Chiffrat.
+* **Ergebnis** — was ``einstellungen.dienst.speichere`` geschrieben hat (P4b).
 """
 
 from __future__ import annotations
@@ -65,3 +66,14 @@ class GeheimnisInfo(BaseModel):
     name: str
     gesetzt_am: datetime
     gesetzt_von: str
+
+
+class Ergebnis(BaseModel):
+    """Ergebnis eines Speichervorgangs: neue Versionen je Abschnitt, ein Antrag statt
+    Versionen (K3, Schritt 9), Felder, die alle Verwalter erfahren (A60, P5), und
+    Hinweise (z. B. unbekannte Felder der Datei, nicht übernommen)."""
+
+    versionen: dict[str, int] = Field(default_factory=dict)
+    antrag: int | None = None
+    meldepflichtig: list[str] = Field(default_factory=list)
+    hinweise: list[str] = Field(default_factory=list)

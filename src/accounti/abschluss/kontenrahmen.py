@@ -125,6 +125,22 @@ class Kontenrahmen(BaseModel):
         return int(konto[:4]) if len(konto) > 5 else int(konto)
 
     @staticmethod
+    def form_fehler(konto: str, sachkonten_laenge: int = 4) -> str | None:
+        """Was an der Form eines Sachkontos nicht stimmt (``None``: nichts) — nur
+        Ziffern, genau die Sachkontenlänge, nicht 0; eine Stelle mehr ist ein
+        Personenkonto (Baustein 10c P4b, M10). Ob das Konto im Rahmen vorkommt, sagt
+        das nicht: Die Spannen von ``arten`` decken 0000–9999 ab."""
+        if not (konto.isascii() and konto.isdigit()):
+            return "nur Ziffern"
+        if len(konto) == sachkonten_laenge + 1:
+            return f"Personenkonto statt Sachkonto ({sachkonten_laenge} Stellen)"
+        if len(konto) != sachkonten_laenge:
+            return f"{sachkonten_laenge} Stellen erwartet (mandant.sachkonten_laenge)"
+        if int(konto) == 0:
+            return "unbekanntes Konto"
+        return None
+
+    @staticmethod
     def ist_personenkonto(konto: str) -> bool:
         """5 Stellen, bei DATEV-Sachkontenlänge 8 auch 9
         (``buchung.konten.ist_personenkontonummer``)."""

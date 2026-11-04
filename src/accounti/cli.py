@@ -3521,11 +3521,41 @@ def db_upgrade(
         f"[green]{escape(ohne_passwort(db))}: Stand {e.nachher}[/green] "
         f"({len(e.revisionen)} Migration(en))"
     )
+    _halte_standards_fest(db)
     if "ddc9a184ddb4" in e.revisionen:
         console.print(
             "Jetzt einmal 'accounti journal uebernehmen' — bevor accounti selbst "
             "schreibt (docs/betrieb.md, Upgrades)."
         )
+
+
+def _halte_standards_fest(db: str) -> None:
+    """Nach dem Upgrade die Standards der Einstellungen festhalten (Baustein 10c P4b,
+    D6): Ein Update, das einen Standard ändert, steht so im Journal — auch zwischen
+    zwei Versionen. Ohne Versionen in der Datenbank geschieht nichts."""
+    from rich.markup import escape
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from accounti.db import session_factory
+    from accounti.einstellungen.dienst import halte_standards_nach_upgrade
+    from accounti.konfiguration import KonfigurationError
+
+    engine, fabrik = session_factory(db)
+    try:
+        with fabrik() as s:
+            geaendert = halte_standards_nach_upgrade(s)
+            s.commit()
+    except (SQLAlchemyError, KonfigurationError) as fehler:
+        console.print(
+            f"[red]Standards der Einstellungen nicht festgehalten: "
+            f"{escape(type(fehler).__name__)}[/red] — accounti db upgrade wiederholen",
+            soft_wrap=True,
+        )
+        raise typer.Exit(1) from fehler
+    finally:
+        engine.dispose()
+    if geaendert:
+        console.print(f"Standards festgehalten: {', '.join(geaendert)}")
 
 
 # ---------------------------------------------------------------------------

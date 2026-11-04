@@ -28,7 +28,7 @@ from accounti.db.tabellen_einstellungen import (
     EinstellungsantragRow,
     GeheimnisRow,
 )
-from accounti.einstellungen.leser import normalform
+from accounti.einstellungen.leser import Zeile, normalform
 from accounti.models.einstellungen import Antrag, Einstellungsversion, GeheimnisInfo
 from accounti.pruefung.journal import (
     GENESIS,
@@ -132,6 +132,35 @@ def neueste_versionen(session: Session) -> dict[str, int]:
         )
     )
     return {abschnitt: int(nummer) for abschnitt, nummer in zeilen}
+
+
+def aktuelle_zeilen(session: Session) -> dict[str, Zeile]:
+    """Je Abschnitt die neueste Version (in der Transaktion der Sitzung) — der Stand,
+    gegen den ``einstellungen.dienst`` unter der Schreibsperre prüft."""
+    neueste = (
+        select(EinstellungRow.abschnitt, func.max(EinstellungRow.version).label("v"))
+        .group_by(EinstellungRow.abschnitt)
+        .subquery()
+    )
+    zeilen = session.scalars(
+        select(EinstellungRow).join(
+            neueste,
+            (EinstellungRow.abschnitt == neueste.c.abschnitt)
+            & (EinstellungRow.version == neueste.c.v),
+        )
+    )
+    return {
+        z.abschnitt: Zeile(
+            abschnitt=z.abschnitt,
+            version=z.version,
+            hash=z.hash,
+            daten=json.loads(z.daten),
+            erstellt_am=z.erstellt_am,
+            person=z.person,
+            datei_hash=z.datei_hash,
+        )
+        for z in zeilen
+    }
 
 
 def lade_version(
