@@ -1,0 +1,259 @@
+"""Sperren (Baustein 10c P4b, Schritt 8; A46 Teil 2, AK31, D15).
+
+Was schon auf einen abgeschlossenen Zeitraum gewirkt hat, lässt sich nicht mehr
+rückwirkend ändern. Verglichen werden die wirksamen Werte der echten Lader vor und
+nach der Änderung — je Zeitraum, nicht der Pfad.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from accounti.db import init_db, session_factory
+from accounti.db.repo_einstellungen import lade_versionen
+from accounti.db.repo_elster import speichere_freigabe, speichere_uebermittlung
+from accounti.db.tabellen_abschluss import AbschlussRow
+from accounti.einstellungen.dienst import (
+    setze_abschnitt,
+    setze_feld,
+    setze_periodenwert,
+)
+from accounti.einstellungen.fehler import GesperrtError
+from accounti.einstellungen.leser import DatenbankQuelle, lies_abschnitt, mit_quelle
+from accounti.einstellungen.perioden import pruefe_sperren
+from accounti.models.elster import Freigabe, Meldeart, Modus, Uebermittlung
+from accounti.pruefung.perioden import schliesse
+from tests.pruefung_hilfe import anlegen, buchung
+
+KW = {"person": "erika", "grund": "Probe", "quelle": "cli"}
+
+
+@pytest.fixture
+def db(tmp_path):
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    yield url, fabrik
+    engine.dispose()
+
+
+def _konfig(tmp_path: Path, text: str) -> Path:
+    pfad = tmp_path / "accounti.yaml"
+    pfad.write_text(text, encoding="utf-8")
+    return pfad
+
+
+def _setze(db, pfad, ziel, wert, ab=None):
+    url, fabrik = db
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        if ab is None:
+            ergebnis = setze_feld(s, pfad, ziel, wert, **KW)
+        else:
+            ergebnis = setze_periodenwert(s, pfad, ziel, ab, wert, **KW)
+        s.commit()
+    return ergebnis
+
+
+_NR = iter(range(1, 1000))
+
+
+def _uebermittelt(fabrik, zeitraum: str, art=Meldeart.USTVA, erfolgreich=True):
+    with fabrik() as s:
+        speichere_uebermittlung(
+            s,
+            Uebermittlung(
+                nr=next(_NR),
+                art=art,
+                zeitraum=zeitraum,
+                modus=Modus.ECHT,
+                weg="attrappe",
+                datensatz="<x/>",
+                datensatz_hash="1" * 64,
+                erfolgreich=erfolgreich,
+                ergebnis="ok",
+                pruefbericht="",
+                aufbewahren_bis=date(2036, 12, 31),
+                vorgaenger_hash="0" * 64,
+                hash=f"{zeitraum}".ljust(64, "2"),
+            ),
+        )
+        s.commit()
+
+
+def _versionen(fabrik):
+    with fabrik() as s:
+        return lade_versionen(s)
+
+
+def test_voranmeldungszeitraum_2026_gesperrt_nach_uebermittlung(db, tmp_path):
+    """AK31 (erster Punkt): USt-VA Januar bis August 2026 übermittelt → 2026 bleibt
+    „monat“; die Meldung nennt Feld, Zeitraum und Grund."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "elster:\n  voranmeldungszeitraum: monat\n")
+    for monat in range(1, 9):
+        _uebermittelt(fabrik, f"2026-{monat:02d}")
+    _uebermittelt(fabrik, "2026-09", erfolgreich=False)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "elster.voranmeldungszeitraum",
+        "2026",
+    )
+    assert str(fehler.value) == (
+        "elster.voranmeldungszeitraum: gesperrt für 2026 – UStVA 2026-01 bis 2026-08 "
+        "übermittelt"
+    )
+    assert _versionen(fabrik) == []
+
+
+def test_ab_2027_noch_aenderbar(db, tmp_path):
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "elster:\n  voranmeldungszeitraum: monat\n")
+    _uebermittelt(fabrik, "2026-08")
+    ergebnis = _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal", ab=2027)
+    assert ergebnis.versionen == {"elster": 1}
+
+
+def test_freigabe_und_dauerfrist_sperren_das_jahr(db, tmp_path):
+    """Schon eine Freigabe sperrt; ebenso ein übermittelter Dauerfristantrag die
+    Dauerfristverlängerung seines Jahres."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "elster:\n  voranmeldungszeitraum: monat\n")
+    with fabrik() as s:
+        speichere_freigabe(
+            s,
+            Freigabe(
+                art=Meldeart.USTVA,
+                zeitraum="2026-01",
+                inhalt_hash="0" * 64,
+                werte="{}",
+                freigegeben_von="chef",
+            ),
+        )
+        s.commit()
+    with pytest.raises(GesperrtError, match="UStVA 2026-01 freigegeben"):
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+    _uebermittelt(fabrik, "2025", art=Meldeart.DAUERFRIST)
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        gesperrt = pruefe_sperren(
+            s, pfad, {}, {"elster": {"dauerfristverlaengerung": True}}
+        )
+    gruende = {(g.feld, g.zeitraum): g.grund for g in gesperrt}
+    assert set(gruende) == {
+        ("elster.dauerfristverlaengerung", "2025"),
+        ("elster.dauerfristverlaengerung", "2026"),
+    }
+    assert gruende[("elster.dauerfristverlaengerung", "2025")] == (
+        "Dauerfrist 2025 übermittelt"
+    )
+
+
+def test_kontenrahmen_gesperrt_nach_erster_buchung(db, tmp_path):
+    """AK31 (zweiter Punkt)."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "buchhaltung:\n  skonto_karenz_tage: 3\n")
+    _setze(db, pfad, "buchhaltung.kontenrahmen", "SKR04")  # ohne Buchung: frei
+    anlegen(fabrik, buchung())
+    with pytest.raises(GesperrtError, match="es gibt schon Buchungen") as fehler:
+        _setze(db, pfad, "buchhaltung.kontenrahmen", "SKR03")
+    assert fehler.value.feld == "buchhaltung.kontenrahmen"
+    _setze(db, pfad, "buchhaltung.skonto_karenz_tage", 5)  # anderes Feld geht
+
+
+def test_kontenrahmen_ueber_mandant_fallback_gesperrt(db, tmp_path):
+    """D15: Verglichen wird der wirksame Kontenrahmen — fiele ``mandant.kontenrahmen``
+    (Rückfall aus Paket A) ohne Umzug weg, wechselte er von SKR04 auf SKR03."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "mandant:\n  name: X\n  kontenrahmen: SKR04\n")
+    anlegen(fabrik, buchung())
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        ohne = {
+            k: v
+            for k, v in lies_abschnitt(pfad, "mandant").items()
+            if k != "kontenrahmen"
+        }
+        gesperrt = pruefe_sperren(s, pfad, {}, {"mandant": ohne})
+        assert [g.feld for g in gesperrt] == ["buchhaltung.kontenrahmen"]
+        assert (
+            pruefe_sperren(s, pfad, {}, {"buchhaltung": {"kontenrahmen": "SKR04"}})
+            == []
+        )
+
+
+def test_wirtschaftsjahr_gesperrt_nach_erster_buchung(db, tmp_path):
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "datev:\n  berater_nummer: '1234'\n")
+    anlegen(fabrik, buchung())
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "datev.wirtschaftsjahr_beginn", "07-01")
+    assert fehler.value.feld == "datev.wirtschaftsjahr_beginn"
+    _setze(db, pfad, "datev.berater_nummer", "5678")
+
+
+def test_oss_quartal_mit_festgeschriebenem_monat(db, tmp_path):
+    """``mandant.oss`` für ein Quartal mit festgeschriebenem Monat ist gesperrt, ab
+    dem nächsten Quartal nicht."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path,
+        "mandant:\n  name: Muster GmbH\n  anschrift: {strasse: W 1, plz: '1', ort: O}\n"
+        "  ust_id: DE123456789\n  email: r@m.example\n"
+        "  kontakt: {name: E, telefon: '1', email: e@m.example}\n"
+        "  bank: {iban: DE89370400440532013000}\n  oss: false\n",
+    )
+    with fabrik() as s:
+        schliesse(s, "2026-08", "erika", trotzdem=True)
+        s.commit()
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "mandant.oss", True)
+    assert (fehler.value.feld, fehler.value.zeitraum) == ("mandant.oss", "2026-Q3")
+    assert "Monat 2026-08 festgeschrieben" in fehler.value.grund
+    ergebnis = _setze(db, pfad, "mandant.oss", True, ab="2026-Q4")
+    assert ergebnis.versionen == {"mandant": 1}
+
+
+def test_gewinnermittlung_wj_mit_abschluss(db, tmp_path):
+    """Ein Jahresabschluss sperrt die Gewinnermittlung seines Wirtschaftsjahres — und
+    die Steuerwerte seiner Kalenderjahre."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "abschluss:\n  gewinnermittlung: euer\n")
+    with fabrik() as s:
+        s.add(
+            AbschlussRow(
+                jahr=2025,
+                gesperrt=True,
+                gewinnermittlung="euer",
+                ergebnis=Decimal("0"),
+                abgeschlossen_am=datetime(2026, 3, 1),
+                von="erika",
+            )
+        )
+        s.commit()
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "abschluss.gewinnermittlung", "bilanz")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "abschluss.gewinnermittlung",
+        "2025",
+    )
+    assert "Jahresabschluss 2025 (gesperrt)" in str(fehler.value)
+    ergebnis = _setze(db, pfad, "abschluss.gewinnermittlung", "bilanz", ab=2026)
+    assert ergebnis.versionen == {"abschluss": 1}
+    with pytest.raises(GesperrtError, match="elster.voranmeldungszeitraum.*2025"):
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+
+
+def test_ganzer_abschnitt_unterliegt_derselben_sperre(db, tmp_path):
+    """Auch ``setze_abschnitt`` (``--datei``) läuft durch die Sperre."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "elster:\n  voranmeldungszeitraum: monat\n")
+    _uebermittelt(fabrik, "2026-Q1")
+    with (
+        mit_quelle(DatenbankQuelle(url)),
+        fabrik() as s,
+        pytest.raises(GesperrtError, match="UStVA 2026-Q1 übermittelt"),
+    ):
+        setze_abschnitt(s, pfad, "elster", {"voranmeldungszeitraum": "quartal"}, **KW)
