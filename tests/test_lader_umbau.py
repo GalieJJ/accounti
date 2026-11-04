@@ -160,6 +160,8 @@ KEIN_LADER = {
     "der geänderten Abschnitte",
     "accounti.einstellungen.pruefung._auftraggeber": "Prüfung (P4b): eigene IBAN aus "
     "mandant.bank",
+    "accounti.einstellungen.dienst._umzug": "Schreiben (P4b): wirksamer "
+    "mandant.kontenrahmen für den Umzug nach buchhaltung",
 }
 
 

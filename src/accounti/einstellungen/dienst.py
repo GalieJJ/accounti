@@ -73,6 +73,7 @@ from accounti.einstellungen.leser import (
     datenbank_schluessel,
     festgelegt,
     gespeichert,
+    lies_abschnitt,
     lies_datei,
     mit_schnappschuss,
     normalform,
@@ -271,8 +272,8 @@ def _umzug(
                 raise ValidierungError(
                     [Feldfehler(von, f"gehört nach {nach}", "umzug")]
                 )
-        elif ziel in neu:
-            wert = gespeichert(pfad, quelle)[0].get(feld, FEHLT)
+        elif ziel in neu:  # wirksam, auch aus einer festgelegten Datei
+            wert = lies_abschnitt(pfad, quelle).get(feld, FEHLT)
         if wert is FEHLT or wert is None:
             continue
         stand_ziel = neu.get(ziel) or gespeichert(pfad, ziel)[0]

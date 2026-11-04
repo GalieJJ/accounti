@@ -47,6 +47,7 @@ from accounti.einstellungen.leser import (
 )
 from accounti.konfiguration import lade_buchhaltung, lade_firma
 from accounti.pruefung.journal import lade_journal, pruefe_journal
+from tests.pg_hilfe import mit_postgresql
 from tests.pruefung_hilfe import anlegen, buchung
 
 MANDANT = """mandant:
@@ -752,3 +753,37 @@ def test_web_ungebunden_fail_closed(u):
     ):
         setze_feld(s, pfad, "mandant.name", "X", **KW)
     assert u.versionen() == []
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL: Schreibsperre (Advisory-Lock), Versionen, Journal, Konflikt
+# ---------------------------------------------------------------------------
+
+
+@mit_postgresql
+def test_speichern_unter_postgresql(tmp_path, pg_datenbank):
+    """Derselbe Weg unter PostgreSQL: Version mit Kette, Journal ohne Befund,
+    Konflikt gegen den gelesenen Stand, Rollback bei einem Fehler."""
+    from accounti.db.repo_einstellungen import pruefe_kette
+
+    url = pg_datenbank()
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    u = Umgebung(url, fabrik, tmp_path)
+    pfad = u.konfig(MANDANT)
+    setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21)
+    setze(u, pfad, "mandant.name", "Muster AG")
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        daten = lies_abschnitt(pfad, "mandant") | {"name": "C"}
+        with pytest.raises(KonfliktError, match="Version 2 von erika"):
+            speichere(s, pfad, [Aenderung("mandant", daten, 1)], **KW)
+    with pytest.raises(ValidierungError):
+        setze(u, pfad, "mandant.bank.bic", "FALSCH")
+    assert [v.version for v in u.versionen("mandant")] == [1, 2]
+    with fabrik() as s:
+        assert pruefe_kette(s) == []
+        p = pruefe_journal(s)
+    assert p.in_ordnung, [b.text for b in p.befunde]
+    with mit_quelle(DatenbankQuelle(url)):
+        assert lade_firma(pfad).name == "Muster AG"
+    engine.dispose()
