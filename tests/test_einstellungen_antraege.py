@@ -1,0 +1,803 @@
+"""Bestätigungsstufen und Anträge im Dienst (Baustein 10c P4b, Schritt 9; Spec E6,
+A39, A59, A125; Plan D11, D12, D13, N7, N8, N14; AK30 Fachkern).
+
+K2 braucht eine Bestätigung (Einmalcode bzw. ab P5 Verwaltungsmodus). Eine Lockerung
+bei aktiver Kontrolle (K3) wird mit der ganzen Änderung ein Antrag — erst die
+Bestätigung durch eine zweite Person mit dem Recht der Kontrolle und eigenem Code
+schreibt die Versionen. Ohne Benutzer zählt der Anmeldename über die UID (D13).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+from sqlalchemy import text
+from sqlalchemy.orm import Session, sessionmaker
+
+from accounti.db import init_db, session_factory
+from accounti.db.repo_einstellungen import lade_antraege, lade_versionen
+from accounti.db.repo_elster import speichere_uebermittlung
+from accounti.einstellungen import dienst, stufen
+from accounti.einstellungen.dienst import (
+    Aenderung,
+    Bestaetigung,
+    bestaetige_antrag,
+    lehne_antrag_ab,
+    recht_zum_ablehnen,
+    setze_feld,
+    speichere,
+    uebernehme_aus_datei,
+    verfalle_antraege,
+)
+from accounti.einstellungen.fehler import (
+    AntragError,
+    AntragVerfallenError,
+    BestaetigungNoetig,
+    Einstellungsfehler,
+    GesperrtError,
+    ValidierungError,
+)
+from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+from accounti.models.auth import Recht
+from accounti.models.elster import Meldeart, Modus, Uebermittlung
+from accounti.pruefung.journal import lade_journal, pruefe_journal
+from accounti.zahlung.konfiguration import lade_zahlung
+from tests.test_einstellungen_dienst import MANDANT
+
+ZAHLUNG = """zahlung:
+  vier_augen: true
+  freigeber: [anna, bert]
+  hoechstbetrag: 1000
+"""
+ELSTER = "elster:\n  voranmeldungszeitraum: monat\n"
+MANDANT_DATEN = yaml.safe_load(MANDANT)["mandant"]
+JETZT = datetime(2026, 11, 4, 10, 0, 0)
+
+ANNA = Bestaetigung(
+    k2=True, verfahren="einmalcode", rechte=frozenset({Recht.VERWALTEN})
+)
+BERT = Bestaetigung(
+    k2=True, verfahren="einmalcode", rechte=frozenset({Recht.ZAHLUNG_FREIGEBEN})
+)
+SITZUNG = Bestaetigung(k2=False, verfahren="sitzung")
+OHNE = Bestaetigung(k2=True, verfahren="ohne_benutzer")
+
+
+def mit_benutzern(recht: Recht) -> int | None:
+    return 2
+
+
+def ohne_benutzer(recht: Recht) -> int | None:
+    return None
+
+
+@dataclass
+class Umgebung:
+    url: str
+    fabrik: sessionmaker[Session]
+    ordner: Path
+
+    def konfig(self, text: str) -> Path:
+        pfad = self.ordner / "accounti.yaml"
+        pfad.write_text(text, encoding="utf-8")
+        return pfad
+
+    def versionen(self, abschnitt: str | None = None) -> list:
+        with self.fabrik() as s:
+            return lade_versionen(s, abschnitt)
+
+    def antraege(self) -> list:
+        with self.fabrik() as s:
+            return lade_antraege(s)
+
+    def journal(self, vorgang: str) -> list:
+        with self.fabrik() as s:
+            return lade_journal(s, vorgang=vorgang)
+
+
+@pytest.fixture
+def u(tmp_path) -> Umgebung:
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    yield Umgebung(url, fabrik, tmp_path)
+    engine.dispose()
+
+
+def setze(
+    u: Umgebung,
+    pfad: Path,
+    ziel: str,
+    wert,
+    *,
+    person: str = "anna",
+    bestaetigung: Bestaetigung = ANNA,
+    berechtigte=mit_benutzern,
+    jetzt: datetime | None = JETZT,
+):
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = setze_feld(
+            s,
+            pfad,
+            ziel,
+            wert,
+            person=person,
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=bestaetigung,
+            berechtigte=berechtigte,
+            jetzt=jetzt,
+        )
+        s.commit()
+    return ergebnis
+
+
+def bestaetige(
+    u: Umgebung,
+    pfad: Path,
+    nr: int,
+    *,
+    person: str = "bert",
+    bestaetigung: Bestaetigung = BERT,
+    berechtigte=mit_benutzern,
+    jetzt: datetime | None = JETZT,
+    inhalt_hash: str | None = None,
+):
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        try:
+            ergebnis = bestaetige_antrag(
+                s,
+                pfad,
+                nr,
+                person=person,
+                bestaetigung=bestaetigung,
+                berechtigte=berechtigte,
+                inhalt_hash=inhalt_hash,
+                jetzt=jetzt,
+            )
+        except AntragVerfallenError:
+            s.commit()  # der neue Status bleibt
+            raise
+        s.commit()
+    return ergebnis
+
+
+def lehne_ab(u: Umgebung, nr: int, *, person: str, bestaetigung: Bestaetigung):
+    with u.fabrik() as s:
+        antrag = lehne_antrag_ab(
+            s,
+            nr,
+            person=person,
+            grund="nicht nötig",
+            bestaetigung=bestaetigung,
+            berechtigte=mit_benutzern,
+            jetzt=JETZT,
+        )
+        s.commit()
+    return antrag
+
+
+def zahlung(u: Umgebung, pfad: Path):
+    with mit_quelle(DatenbankQuelle(u.url)):
+        return lade_zahlung(pfad)
+
+
+def antrag_zur_lockerung(u: Umgebung) -> tuple[Path, int]:
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    ergebnis = setze(u, pfad, "zahlung.vier_augen", False)
+    assert ergebnis.antrag is not None
+    return pfad, ergebnis.antrag
+
+
+# ---------------------------------------------------------------------------
+# K2
+# ---------------------------------------------------------------------------
+
+
+def test_k2_ohne_bestaetigung_scheitert(u):
+    pfad = u.konfig(MANDANT)
+    with pytest.raises(BestaetigungNoetig) as fehler:
+        setze(u, pfad, "mandant.ust_id", "DE987654321", bestaetigung=SITZUNG)
+    assert fehler.value.stufe == "K2"
+    assert fehler.value.felder == ["mandant.ust_id"]
+    assert "DE987654321" not in str(fehler.value)
+    assert u.versionen() == []
+    # K1 geht ohne Bestätigung, K2 mit
+    assert setze(
+        u, pfad, "mandant.rechnung.zahlungsziel_tage", 21, bestaetigung=SITZUNG
+    ).versionen == {"mandant": 1}
+    assert setze(u, pfad, "mandant.ust_id", "DE987654321").versionen == {"mandant": 2}
+
+
+def test_bestaetigung_muss_zusammenpassen():
+    """``k2`` folgt aus dem Verfahren: nur die Sitzung ohne Code ist ohne K2."""
+    with pytest.raises(ValueError, match="k2"):
+        Bestaetigung(k2=True, verfahren="sitzung")
+    with pytest.raises(ValueError, match="k2"):
+        Bestaetigung(k2=False, verfahren="einmalcode")
+    with pytest.raises(ValueError, match="verfahren"):
+        Bestaetigung(k2=True, verfahren="irgendwie")  # type: ignore[arg-type]
+
+
+def test_ohne_benutzer_nur_wenn_keine_eingerichtet_sind(u):
+    """fail-closed: „ohne Benutzer“ bei eingerichteten Benutzern ist ein Fehler, keine
+    Bestätigung."""
+    pfad = u.konfig(MANDANT)
+    with pytest.raises(Einstellungsfehler, match="Benutzer"):
+        setze(u, pfad, "mandant.ust_id", "DE987654321", bestaetigung=OHNE)
+    assert u.versionen() == []
+    assert setze(
+        u,
+        pfad,
+        "mandant.ust_id",
+        "DE987654321",
+        bestaetigung=OHNE,
+        berechtigte=ohne_benutzer,
+    ).versionen == {"mandant": 1}
+
+
+def test_quelle_antrag_nur_ueber_die_bestaetigung(u):
+    pfad = u.konfig(MANDANT)
+    with (
+        mit_quelle(DatenbankQuelle(u.url)),
+        u.fabrik() as s,
+        pytest.raises(Einstellungsfehler, match="antrag"),
+    ):
+        speichere(
+            s,
+            pfad,
+            [Aenderung("mandant", {"name": "X"}, 0)],
+            person="anna",
+            grund="Probe",
+            quelle="antrag",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+
+
+# ---------------------------------------------------------------------------
+# K3: Antrag statt Version
+# ---------------------------------------------------------------------------
+
+
+def test_zahlung_vier_augen_aus_wird_antrag(u):
+    """AK30 (Fachkern): keine Version, ein offener Antrag; das Vier-Augen-Prinzip
+    gilt weiter."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    ergebnis = setze(u, pfad, "zahlung.vier_augen", False)
+    assert ergebnis.versionen == {} and ergebnis.antrag is not None
+    assert u.versionen() == []
+    (antrag,) = u.antraege()
+    assert antrag.id == ergebnis.antrag and antrag.status == "offen"
+    assert antrag.antragsteller == "anna" and antrag.grund == "Probe"
+    assert (antrag.kontrolle, antrag.recht) == (
+        "zahlung.vier_augen",
+        "zahlung_freigeben",
+    )
+    assert antrag.felder == ["zahlung.vier_augen"]
+    assert antrag.erstellt_am == JETZT
+    assert antrag.gueltig_bis == JETZT + timedelta(days=7)
+    ((abschnitt, basis, daten),) = [
+        (a["abschnitt"], a["basis"], a["daten"]) for a in antrag.aenderungen
+    ]
+    assert (abschnitt, basis) == ("zahlung", 0)
+    assert daten["vier_augen"] is False and daten["freigeber"] == ["anna", "bert"]
+    kanonisch = json.dumps(
+        antrag.aenderungen, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    )
+    assert antrag.inhalt_hash == hashlib.sha256(kanonisch.encode()).hexdigest()
+    assert zahlung(u, pfad).vier_augen is True
+    assert any("Antrag" in h for h in ergebnis.hinweise)
+
+
+def test_ohne_kontrolle_keine_antraege(u):
+    pfad = u.konfig(MANDANT + ZAHLUNG.replace("vier_augen: true", "vier_augen: false"))
+    assert setze(u, pfad, "zahlung.hoechstbetrag", 5000).versionen == {"zahlung": 1}
+    assert u.antraege() == []
+
+
+def test_antrag_auch_ohne_k2_bestaetigung(u):
+    """Den Antrag stellen darf auch eine Sitzung ohne Code — bestätigen nicht."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    ergebnis = setze(u, pfad, "zahlung.vier_augen", False, bestaetigung=SITZUNG)
+    assert ergebnis.antrag is not None
+
+
+@pytest.mark.parametrize(
+    ("ziel", "wert", "antrag"),
+    [
+        ("zahlung.freigeber", ["anna", "bert", "carl"], True),
+        ("zahlung.freigeber", [], True),  # leer = alle
+        ("zahlung.freigeber", ["anna"], False),
+        ("zahlung.hoechstbetrag", 5000, True),
+        ("zahlung.hoechstbetrag", None, True),
+        ("zahlung.hoechstbetrag", 500, False),
+        ("zahlung.ersteller_darf_freigeben", True, True),
+        ("zahlung.hoechstbetrag_zahlung", 200, False),
+    ],
+)
+def test_freigeber_erweitern_hoechstbetrag_anheben_ersteller_an(u, ziel, wert, antrag):
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    ergebnis = setze(u, pfad, ziel, wert)
+    if antrag:
+        assert ergebnis.antrag is not None and ergebnis.versionen == {}
+    else:
+        assert ergebnis.antrag is None and ergebnis.versionen == {"zahlung": 1}
+
+
+def test_ganze_aenderung_wird_ein_antrag(u):
+    """D11: Ist ein Abschnitt K3, wird die ganze Änderung ein Antrag — auch der
+    K1-Abschnitt wird erst mit der Bestätigung gespeichert."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = speichere(
+            s,
+            pfad,
+            [
+                Aenderung("mandant", {**MANDANT_DATEN, "name": "Muster AG"}, 0),
+                Aenderung("zahlung", {"vier_augen": False}, 0),
+            ],
+            person="anna",
+            grund="Umbau",
+            quelle="cli",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+            jetzt=JETZT,
+        )
+        s.commit()
+    assert ergebnis.antrag is not None and u.versionen() == []
+    (antrag,) = u.antraege()
+    assert [a["abschnitt"] for a in antrag.aenderungen] == ["mandant", "zahlung"]
+    bestaetigt = bestaetige(u, pfad, ergebnis.antrag)
+    assert bestaetigt.versionen == {"mandant": 1, "zahlung": 1}
+
+
+def test_uebernahme_aus_datei_mit_lockerung_wird_antrag(u):
+    """N8: Die Datenbank hat ``zahlung.vier_augen: true``, die Datei inzwischen
+    ``false`` — übernehmen ist dann ein Antrag, keine Version."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        uebernehme_aus_datei(
+            s,
+            pfad,
+            ["zahlung"],
+            person="anna",
+            grund="Ausgangsstand",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+        s.commit()
+    assert [v.version for v in u.versionen("zahlung")] == [1]
+    pfad = u.konfig(MANDANT + ZAHLUNG.replace("vier_augen: true", "vier_augen: false"))
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = uebernehme_aus_datei(
+            s,
+            pfad,
+            ["zahlung"],
+            person="anna",
+            grund="Datei",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+        s.commit()
+    assert ergebnis.antrag is not None and ergebnis.versionen == {}
+    assert [v.version for v in u.versionen("zahlung")] == [1]
+    assert zahlung(u, pfad).vier_augen is True
+
+
+def test_zwei_kontrollen_in_einer_aenderung_abgewiesen(u, monkeypatch):
+    """Wer bestätigt, hängt an der Kontrolle — zwei in einer Änderung sind getrennt zu
+    beantragen (``elster.vier_augen`` ist hier erzwungen an)."""
+    monkeypatch.setattr(stufen, "kontrolle_an", lambda feld, werte, typisiert: True)
+    pfad = u.konfig(MANDANT + ZAHLUNG + "llm:\n  auto_buchen_schwelle: 0.95\n")
+    with (
+        mit_quelle(DatenbankQuelle(u.url)),
+        u.fabrik() as s,
+        pytest.raises(Einstellungsfehler, match="getrennt"),
+    ):
+        speichere(
+            s,
+            pfad,
+            [
+                Aenderung("zahlung", {"vier_augen": False}, 0),
+                Aenderung("llm", {"auto_buchen_schwelle": 0.8}, 0),
+            ],
+            person="anna",
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+    assert u.antraege() == []
+
+
+# ---------------------------------------------------------------------------
+# Bestätigen
+# ---------------------------------------------------------------------------
+
+
+def test_bestaetigung_durch_zweite_person_mit_zahlung_freigeben(u):
+    pfad, nr = antrag_zur_lockerung(u)
+    ergebnis = bestaetige(u, pfad, nr)
+    assert ergebnis.versionen == {"zahlung": 1} and ergebnis.antrag == nr
+    (version,) = u.versionen("zahlung")
+    assert version.quelle == "antrag" and version.antrag_id == nr
+    assert version.person == "anna" and version.grund == "Probe"
+    (antrag,) = u.antraege()
+    assert antrag.status == "bestaetigt" and antrag.entschieden_von == "bert"
+    assert antrag.versionen == {"zahlung": 1}
+    assert zahlung(u, pfad).vier_augen is False
+    # ein zweites Mal geht nicht
+    with pytest.raises(AntragError, match="bestaetigt"):
+        bestaetige(u, pfad, nr)
+
+
+def test_selbe_person_kann_nicht_bestaetigen(u):
+    pfad, nr = antrag_zur_lockerung(u)
+    eigene = Bestaetigung(
+        k2=True,
+        verfahren="einmalcode",
+        rechte=frozenset({Recht.VERWALTEN, Recht.ZAHLUNG_FREIGEBEN}),
+    )
+    with pytest.raises(AntragError, match="zweite Person"):
+        bestaetige(u, pfad, nr, person="anna", bestaetigung=eigene)
+    assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+@pytest.mark.parametrize(
+    "bestaetigung",
+    [
+        Bestaetigung(k2=True, verfahren="einmalcode", rechte=frozenset()),
+        Bestaetigung(
+            k2=True, verfahren="einmalcode", rechte=frozenset({Recht.STEUER_FREIGEBEN})
+        ),
+        Bestaetigung(
+            k2=True,
+            verfahren="verwaltungsmodus",
+            rechte=frozenset({Recht.ZAHLUNG_FREIGEBEN}),
+        ),
+        SITZUNG,
+        OHNE,  # „ohne Benutzer“, obwohl Benutzer eingerichtet sind (fail-closed)
+    ],
+)
+def test_bestaetigen_braucht_recht_der_kontrolle_und_eigenen_code(u, bestaetigung):
+    pfad, nr = antrag_zur_lockerung(u)
+    with pytest.raises(AntragError):
+        bestaetige(u, pfad, nr, bestaetigung=bestaetigung)
+    assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+def test_ohne_benutzer_zaehlt_der_anmeldename(u, monkeypatch):
+    """D13: Ohne Benutzer bestimmt die UID Antragsteller und Bestätiger —
+    ``ACCOUNTI_BENUTZER``/``--von`` (hier ``person``) zählen nicht."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "anna")
+    ergebnis = setze(
+        u,
+        pfad,
+        "zahlung.vier_augen",
+        False,
+        person="jemand",
+        bestaetigung=OHNE,
+        berechtigte=ohne_benutzer,
+    )
+    (antrag,) = u.antraege()
+    assert antrag.antragsteller == "anna"
+    (eintrag,) = u.journal("einstellung_beantragt")
+    assert eintrag.person == "anna"
+    with pytest.raises(AntragError, match="zweite Person"):
+        bestaetige(
+            u,
+            pfad,
+            ergebnis.antrag,
+            person="bert",
+            bestaetigung=OHNE,
+            berechtigte=ohne_benutzer,
+        )
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "bert")
+    bestaetige(
+        u,
+        pfad,
+        ergebnis.antrag,
+        person="jemand",
+        bestaetigung=OHNE,
+        berechtigte=ohne_benutzer,
+    )
+    (antrag,) = u.antraege()
+    assert antrag.status == "bestaetigt" and antrag.entschieden_von == "bert"
+
+
+def _ohne_antragsschutz(u: Umgebung) -> None:
+    """Wer die Datenbank selbst besitzt, kann die Trigger entfernen (Plan,
+    Sicherheit) — dann bleibt der Inhalts-Hash."""
+    with u.fabrik() as s:
+        for (name,) in s.execute(
+            text(
+                "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                "AND tbl_name = 'einstellungsantraege'"
+            )
+        ).all():
+            s.execute(text(f'DROP TRIGGER "{name}"'))
+        s.commit()
+
+
+def test_antrag_inhalt_geaendert_wird_abgewiesen(u):
+    """N14: Ein an der ORM-Sperre (und an den Triggern) vorbei geänderter Inhalt passt
+    nicht mehr zu ``inhalt_hash``; ebenso nicht der Hash, den die bestätigende Person
+    gesehen hat."""
+    pfad, nr = antrag_zur_lockerung(u)
+    (antrag,) = u.antraege()
+    with pytest.raises(AntragError, match="angezeigt"):
+        bestaetige(u, pfad, nr, inhalt_hash="0" * 64)
+    _ohne_antragsschutz(u)
+    geaendert = json.dumps(
+        [{**antrag.aenderungen[0], "daten": {"vier_augen": False, "freigeber": []}}]
+    )
+    with u.fabrik() as s:
+        s.execute(
+            text("UPDATE einstellungsantraege SET aenderungen = :a WHERE id = :i"),
+            {"a": geaendert, "i": nr},
+        )
+        s.commit()
+    with pytest.raises(AntragError, match="an accounti vorbei"):
+        bestaetige(u, pfad, nr, inhalt_hash=antrag.inhalt_hash)
+    assert u.versionen() == []
+
+
+def test_angezeigter_hash_bestaetigt(u):
+    pfad, nr = antrag_zur_lockerung(u)
+    (antrag,) = u.antraege()
+    ergebnis = bestaetige(u, pfad, nr, inhalt_hash=antrag.inhalt_hash)
+    assert ergebnis.versionen == {"zahlung": 1}
+
+
+def test_antrag_laeuft_nach_7_tagen_ab(u):
+    pfad, nr = antrag_zur_lockerung(u)
+    with pytest.raises(AntragVerfallenError, match="abgelaufen") as fehler:
+        bestaetige(u, pfad, nr, jetzt=JETZT + timedelta(days=7, seconds=1))
+    assert fehler.value.status == "abgelaufen"
+    (antrag,) = u.antraege()
+    assert antrag.status == "abgelaufen" and u.versionen() == []
+    (eintrag,) = u.journal("einstellungsantrag_abgelaufen")
+    assert eintrag.objekt_id == str(nr)
+    # knapp vor dem Ablauf geht es noch
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    nr = setze(u, pfad, "zahlung.vier_augen", False).antrag
+    assert nr is not None
+    bestaetige(u, pfad, nr, jetzt=JETZT + timedelta(days=7) - timedelta(seconds=1))
+    assert [v.version for v in u.versionen("zahlung")] == [1]
+
+
+def test_veralteter_antrag_wird_abgewiesen(u):
+    """Bestätigt wird nur gegen den Stand, auf dem der Antrag beruht."""
+    pfad, nr = antrag_zur_lockerung(u)
+    assert setze(u, pfad, "zahlung.vorlauf_tage", 5).versionen == {"zahlung": 1}
+    with pytest.raises(AntragVerfallenError, match="veraltet") as fehler:
+        bestaetige(u, pfad, nr)
+    assert fehler.value.status == "veraltet"
+    assert u.antraege()[0].status == "veraltet"
+    assert [v.version for v in u.versionen("zahlung")] == [1]
+    assert zahlung(u, pfad).vier_augen is True
+
+
+def test_verfalle_antraege(u):
+    pfad, alt = antrag_zur_lockerung(u)
+    frisch = setze(
+        u, pfad, "zahlung.hoechstbetrag", 5000, jetzt=JETZT + timedelta(days=6)
+    ).antrag
+    with u.fabrik() as s:
+        assert verfalle_antraege(s, jetzt=JETZT + timedelta(days=8)) == [alt]
+        s.commit()
+    assert [a.status for a in u.antraege()] == ["abgelaufen", "offen"]
+    setze(u, pfad, "zahlung.vorlauf_tage", 5)
+    with u.fabrik() as s:
+        assert verfalle_antraege(s, jetzt=JETZT + timedelta(days=8)) == [frisch]
+        s.commit()
+    assert [a.status for a in u.antraege()] == ["abgelaufen", "veraltet"]
+
+
+def test_bestaetigung_prueft_sperren_erneut(u):
+    """Zwischen Antrag und Bestätigung wird eine USt-VA übermittelt: Der Antrag ändert
+    auch den Voranmeldungszeitraum 2026 — jetzt gesperrt, nichts geschrieben."""
+    pfad = u.konfig(MANDANT + ZAHLUNG + ELSTER)
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        nr = speichere(
+            s,
+            pfad,
+            [
+                Aenderung("zahlung", {"vier_augen": False}, 0),
+                Aenderung("elster", {"voranmeldungszeitraum": "quartal"}, 0),
+            ],
+            person="anna",
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+            jetzt=JETZT,
+        ).antrag
+        s.commit()
+    assert nr is not None
+    with u.fabrik() as s:
+        speichere_uebermittlung(
+            s,
+            Uebermittlung(
+                nr=1,
+                art=Meldeart.USTVA,
+                zeitraum="2026-01",
+                modus=Modus.ECHT,
+                weg="attrappe",
+                datensatz="<x/>",
+                datensatz_hash="1" * 64,
+                erfolgreich=True,
+                ergebnis="ok",
+                pruefbericht="",
+                aufbewahren_bis=date(2036, 12, 31),
+                vorgaenger_hash="0" * 64,
+                hash="2" * 64,
+            ),
+        )
+        s.commit()
+    with pytest.raises(GesperrtError):
+        bestaetige(u, pfad, nr)
+    assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+# ---------------------------------------------------------------------------
+# Ablehnen
+# ---------------------------------------------------------------------------
+
+
+def test_ablehnen_antragsteller_oder_recht_der_kontrolle(u):
+    """N7: Die antragstellende Person zieht mit VERWALTEN zurück; eine andere braucht
+    das Recht der Kontrolle — es steht vor der Code-Abfrage fest."""
+    pfad, nr = antrag_zur_lockerung(u)
+    (antrag,) = u.antraege()
+    assert recht_zum_ablehnen(antrag, "anna") is Recht.VERWALTEN
+    assert recht_zum_ablehnen(antrag, "carl") is Recht.ZAHLUNG_FREIGEBEN
+    abgelehnt = lehne_ab(u, nr, person="anna", bestaetigung=ANNA)
+    assert abgelehnt.status == "abgelehnt" and abgelehnt.entschieden_von == "anna"
+    with pytest.raises(AntragError):
+        bestaetige(u, pfad, nr)
+
+    nr = setze(u, pfad, "zahlung.vier_augen", False).antrag
+    assert nr is not None
+    with u.fabrik() as s, pytest.raises(Einstellungsfehler, match="Grund"):
+        lehne_antrag_ab(
+            s,
+            nr,
+            person="carl",
+            grund=" ",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+        )
+    with pytest.raises(AntragError, match="Zahlungsläufe freigeben"):
+        lehne_ab(u, nr, person="carl", bestaetigung=ANNA)
+    with pytest.raises(AntragError, match="Code"):
+        lehne_ab(
+            u,
+            nr,
+            person="carl",
+            bestaetigung=Bestaetigung(
+                k2=True,
+                verfahren="verwaltungsmodus",
+                rechte=frozenset({Recht.ZAHLUNG_FREIGEBEN}),
+            ),
+        )
+    assert u.antraege()[1].status == "offen"
+    abgelehnt = lehne_ab(u, nr, person="carl", bestaetigung=BERT)
+    assert abgelehnt.status == "abgelehnt" and abgelehnt.entscheidungsgrund
+    assert abgelehnt.entschieden_von == "carl"
+    assert u.versionen() == []
+
+
+# ---------------------------------------------------------------------------
+# Journal
+# ---------------------------------------------------------------------------
+
+
+def test_journal_fuer_antrag_bestaetigung_ablehnung(u):
+    pfad, nr = antrag_zur_lockerung(u)
+    (antrag,) = u.antraege()
+    (beantragt,) = u.journal("einstellung_beantragt")
+    assert beantragt.objekt_typ == "einstellungsantrag"
+    assert beantragt.objekt_id == str(nr) and beantragt.person == "anna"
+    nachher = json.loads(beantragt.nachher)
+    assert nachher["status"] == "offen"
+    assert nachher["inhalt_hash"] == antrag.inhalt_hash
+    assert nachher["felder"] == ["zahlung.vier_augen"]
+    bestaetige(u, pfad, nr)
+    (bestaetigt,) = u.journal("einstellungsantrag_bestaetigt")
+    assert bestaetigt.person == "bert"
+    nachher = json.loads(bestaetigt.nachher)
+    assert nachher["antragsteller"] == "anna" and nachher["entschieden_von"] == "bert"
+    assert nachher["versionen"] == {"zahlung": 1}
+    (geaendert,) = u.journal("einstellung_geaendert")
+    assert geaendert.bezug == "einstellung:zahlung:v1"
+
+    nr = setze(u, pfad, "zahlung.vier_augen", True).antrag  # anschalten: K1
+    assert nr is None
+    nr = setze(u, pfad, "zahlung.hoechstbetrag", 9000).antrag
+    assert nr is not None
+    lehne_ab(u, nr, person="bert", bestaetigung=BERT)
+    (abgelehnt,) = u.journal("einstellungsantrag_abgelehnt")
+    assert abgelehnt.person == "bert" and abgelehnt.grund == "nicht nötig"
+    with u.fabrik() as s:
+        p = pruefe_journal(s)
+    assert p.in_ordnung, [b.text for b in p.befunde]
+
+
+# ---------------------------------------------------------------------------
+# Kein Aussperren (A125, R13)
+# ---------------------------------------------------------------------------
+
+
+def test_kein_aussperren_ohne_zweite_berechtigte_person(u, monkeypatch):
+    """Die Regel für ``elster.vier_augen`` (das Feld kommt mit P4c) — hier an
+    ``zahlung.vier_augen`` erprobt: Einschalten mit eingerichteten Benutzern nur, wenn
+    mindestens zwei das Recht haben; ohne Benutzer ist es erlaubt."""
+    monkeypatch.setattr(
+        stufen,
+        "NUR_MIT_ZWEITER_PERSON",
+        {"zahlung.vier_augen": Recht.ZAHLUNG_FREIGEBEN},
+    )
+    gefragt: list[Recht] = []
+
+    def einer(recht: Recht) -> int | None:
+        gefragt.append(recht)
+        return 1
+
+    pfad = u.konfig(MANDANT + ZAHLUNG.replace("vier_augen: true", "vier_augen: false"))
+    with pytest.raises(ValidierungError) as fehler:
+        setze(u, pfad, "zahlung.vier_augen", True, berechtigte=einer)
+    assert fehler.value.feld == "zahlung.vier_augen"
+    assert "zweite Person mit dem Recht ‚Zahlungsläufe freigeben‘" in str(fehler.value)
+    assert Recht.ZAHLUNG_FREIGEBEN in gefragt and u.versionen() == []
+    assert setze(
+        u,
+        pfad,
+        "zahlung.vier_augen",
+        True,
+        bestaetigung=OHNE,
+        berechtigte=ohne_benutzer,
+    ).versionen == {"zahlung": 1}
+    pfad = u.konfig(MANDANT + ZAHLUNG.replace("vier_augen: true", "vier_augen: false"))
+    assert setze(u, pfad, "zahlung.vorlauf_tage", 4, berechtigte=einer).versionen
+
+
+def test_kein_aussperren_gilt_fuer_elster_vier_augen():
+    assert stufen.NUR_MIT_ZWEITER_PERSON == {
+        "elster.vier_augen": Recht.STEUER_FREIGEBEN
+    }
+
+
+# ---------------------------------------------------------------------------
+# berechtigte aus der Systemdatenbank
+# ---------------------------------------------------------------------------
+
+
+def test_berechtigte_zaehlt_aktive_benutzer_mit_dem_recht(tmp_path, monkeypatch):
+    from accounti.auth.dienst import berechtigte, setze_aktiv
+    from accounti.models.auth import Rolle
+    from tests.auth_hilfe import billige_hashes, lege_person_an, systemdatenbank
+
+    billige_hashes(monkeypatch)
+    with systemdatenbank(tmp_path) as s:
+        zaehle = berechtigte(s, "standard")
+        assert zaehle(Recht.STEUER_FREIGEBEN) is None  # keine Benutzer
+        lege_person_an(s, "anna", Rolle.VERWALTER, Rolle.FREIGEBER)
+        lege_person_an(s, "bert", Rolle.FREIGEBER)
+        carl = lege_person_an(s, "carl", Rolle.FREIGEBER)
+        lege_person_an(s, "dora", Rolle.FREIGEBER, gesellschaft="b")
+        lege_person_an(s, "emil", Rolle.BUCHHALTER)
+        setze_aktiv(s, carl.benutzer, False, None, "anna")
+        s.commit()
+        assert zaehle(Recht.STEUER_FREIGEBEN) == 2  # anna, bert
+        assert zaehle(Recht.VERWALTEN) == 1
+        assert berechtigte(s, "b")(Recht.ZAHLUNG_FREIGEBEN) == 1
+        assert berechtigte(s, "c")(Recht.ZAHLUNG_FREIGEBEN) == 0

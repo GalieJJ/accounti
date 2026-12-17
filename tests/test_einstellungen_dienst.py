@@ -22,6 +22,7 @@ from accounti.db.repo_einstellungen import lade_versionen
 from accounti.db.tabellen_einstellungen import EinstellungRow
 from accounti.einstellungen.dienst import (
     Aenderung,
+    Bestaetigung,
     setze_abschnitt,
     setze_feld,
     setze_periodenwert,
@@ -98,7 +99,15 @@ def u(tmp_path) -> Umgebung:
     engine.dispose()
 
 
-KW = {"person": "erika", "grund": "Probe", "quelle": "cli"}
+# ohne Benutzer, mit K2-Bestätigung (Schritt 9: Stufen und Anträge prüft
+# test_einstellungen_antraege)
+KW = {
+    "person": "erika",
+    "grund": "Probe",
+    "quelle": "cli",
+    "bestaetigung": Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+    "berechtigte": lambda recht: None,
+}
 
 
 def setze(u: Umgebung, pfad: Path, ziel: str, wert, **kw):
@@ -118,7 +127,13 @@ def abschnitt_setzen(u: Umgebung, pfad: Path, name: str, daten: dict):
 def uebernehmen(u: Umgebung, pfad: Path, abschnitte=None):
     with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
         ergebnis = uebernehme_aus_datei(
-            s, pfad, abschnitte, person="erika", grund="Ausgangsstand"
+            s,
+            pfad,
+            abschnitte,
+            person="erika",
+            grund="Ausgangsstand",
+            bestaetigung=KW["bestaetigung"],
+            berechtigte=KW["berechtigte"],
         )
         s.commit()
     return ergebnis

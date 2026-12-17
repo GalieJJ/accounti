@@ -20,30 +20,48 @@ nicht (A45):
    ``mandant.kontenrahmen`` zieht nach ``buchhaltung.kontenrahmen`` um (G-M2).
 4. Gespeichert wird ohne Platzhalterblätter und Betriebsfelder (G-N3), höchstens 64 KB
    je Abschnitt; gleiche Daten ergeben keine Version.
-5. Validierung über die Lader (D16), Querprüfungen, Sperren (D15).
-6. Standards festhalten (D6), dann je Abschnitt Version und Journaleintrag.
+5. Validierung über die Lader (D16), Querprüfungen, kein Aussperren (A125, R13),
+   Sperren (D15).
+6. Bestätigungsstufen (``stufen``, Spec E6, Anhang A mit D26): K2 braucht eine
+   Bestätigung (``BestaetigungNoetig``); eine Lockerung bei aktiver Kontrolle (K3)
+   macht die **ganze** Änderung zu einem Antrag, und es wird nichts gespeichert (D11).
+7. Standards festhalten (D6), dann je Abschnitt Version und Journaleintrag.
 
-Bestätigungsstufen und Anträge (K2/K3) kommen mit Schritt 9 dazu.
+**Anträge** (D11, D12, D13, N7, N14): Erst ``bestaetige_antrag`` schreibt die
+Versionen (``quelle="antrag"``, ``antrag_id``) — durch eine zweite Person mit dem Recht
+der Kontrolle und eigenem Einmalcode, solange der Antrag offen, nicht abgelaufen
+(7 Tage) und seine Basis noch aktuell ist; Inhalt und angezeigter ``inhalt_hash``
+müssen passen. Ohne Benutzer zählt bei K3 der Anmeldename über die UID, nicht
+``person`` (``betriebssystem_benutzer``, wie ``zahlung.vier_augen``).
 """
 
 from __future__ import annotations
 
 import copy
 import json
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from accounti.db.repo_einstellungen import (
     aktuelle_zeilen,
+    entscheide_antrag,
     fuege_version_an,
+    inhalt_unveraendert,
+    lade_antraege,
+    lade_antrag,
     lade_chiffrate,
+    lege_antrag_an,
     neueste_versionen,
 )
 from accounti.db.tabellen_einstellungen import QUELLEN
+from accounti.einstellungen import stufen
 from accounti.einstellungen.fehler import (
+    AntragError,
+    AntragVerfallenError,
+    BestaetigungNoetig,
     BetriebsfeldError,
     Einstellungsfehler,
     Feldfehler,
@@ -79,20 +97,27 @@ from accounti.einstellungen.leser import (
     normalform,
     pfadtext,
     platzhalterblaetter,
+    pruefmodus,
+    ueberlagert,
     wert_an,
     zum_speichern,
 )
 from accounti.einstellungen.perioden import _schluessel, pruefe_sperren, setze_ab
 from accounti.einstellungen.pruefung import (
+    HAUPTLADER,
+    aufloesen,
     flach,
     modell,
     querpruefungen,
+    serialisiere,
     standards,
     unbekannte_felder,
     validiere,
 )
-from accounti.models.einstellungen import Ergebnis
+from accounti.models.auth import RECHT_TEXT, Recht
+from accounti.models.einstellungen import Antrag, Ergebnis
 from accounti.pruefung.journal import lade_journal, schreibe, schreibsperre
+from accounti.zahlung.freigabe import betriebssystem_benutzer
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -100,6 +125,59 @@ if TYPE_CHECKING:
 GRENZE = 64 * 1024  # Bytes je Abschnitt in Normalform (wie leser.parse_text)
 VORGANG = "einstellung_geaendert"
 VORGANG_STANDARDS = "einstellung_standards"
+VORGANG_BEANTRAGT = "einstellung_beantragt"
+GUELTIG = timedelta(days=7)  # ein Antrag läuft nach 7 Tagen ab (Spec E6)
+
+# Wie die handelnde Person bestätigt ist (E6, A59, D12): mit Einmalcode, im
+# Verwaltungsmodus (P5), ohne eingerichtete Benutzer — oder nur angemeldet (Sitzung
+# ohne Code, P5: K1 und Anträge, keine K2-Felder)
+Verfahren = Literal["einmalcode", "verwaltungsmodus", "ohne_benutzer", "sitzung"]
+_K2_JE_VERFAHREN: dict[str, bool] = {
+    "einmalcode": True,
+    "verwaltungsmodus": True,
+    "ohne_benutzer": True,
+    "sitzung": False,
+}
+# Zählt aktive Benutzer mit dem Recht in der Gesellschaft — ``None``: keine Benutzer
+# eingerichtet (``auth.dienst.berechtigte``)
+Berechtigte = Callable[[Recht], int | None]
+
+
+@dataclass(frozen=True)
+class Bestaetigung:
+    """Wie die Person bestätigt ist, die speichert, bestätigt oder ablehnt.
+
+    ``k2`` folgt aus dem Verfahren (nur die Sitzung ohne Code ist ohne K2) — beides
+    muss zusammenpassen. ``rechte``: die Rechte der per Code bestätigten Person in der
+    Gesellschaft; der Dienst prüft beim Bestätigen und Ablehnen eines Antrags selbst,
+    ob das Recht der Kontrolle dabei ist (fail-closed, auch für P5)."""
+
+    k2: bool
+    verfahren: Verfahren
+    rechte: frozenset[Recht] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        if self.verfahren not in _K2_JE_VERFAHREN:
+            msg = f"unbekanntes verfahren {self.verfahren!r}"
+            raise ValueError(msg)
+        if self.k2 is not _K2_JE_VERFAHREN[self.verfahren]:
+            msg = f"k2={self.k2} passt nicht zum Verfahren {self.verfahren!r}"
+            raise ValueError(msg)
+
+
+def _ohne_benutzer(bestaetigung: Bestaetigung, berechtigte: Berechtigte) -> bool:
+    """Sind keine Benutzer eingerichtet? Das Verfahren muss dazu passen — „ohne
+    Benutzer“ bestätigt nichts, sobald es Benutzer gibt (fail-closed)."""
+    ohne = berechtigte(Recht.VERWALTEN) is None
+    if ohne != (bestaetigung.verfahren == "ohne_benutzer"):
+        msg = (
+            "Bestätigung „ohne Benutzer“, obwohl Benutzer eingerichtet sind — Rolle "
+            "und Einmalcode nötig"
+            if not ohne
+            else "keine Benutzer eingerichtet — Bestätigung „ohne Benutzer“ erwartet"
+        )
+        raise Einstellungsfehler("", msg)
+    return ohne
 
 
 @dataclass(frozen=True)
@@ -341,10 +419,214 @@ def speichere(
     person: str,
     grund: str,
     quelle: str,
+    bestaetigung: Bestaetigung,
+    berechtigte: Berechtigte,
     jetzt: datetime | None = None,
 ) -> Ergebnis:
-    """Die Änderungen speichern — alle oder keine (A45); siehe Modul."""
-    pfad = Path(pfad)
+    """Die Änderungen speichern — alle oder keine (A45); siehe Modul. Lockert die
+    Änderung eine aktive Kontrolle (K3), entsteht statt der Versionen ein Antrag
+    (``Ergebnis.antrag``)."""
+    if quelle == "antrag":
+        raise Einstellungsfehler(
+            "", "Quelle „antrag“ nur über die Bestätigung eines Antrags"
+        )
+    ohne_benutzer = _ohne_benutzer(bestaetigung, berechtigte)
+    return _speichere(
+        s,
+        Path(pfad),
+        aenderungen,
+        person=person,
+        grund=grund,
+        quelle=quelle,
+        berechtigte=berechtigte,
+        bestaetigung=bestaetigung,
+        ohne_benutzer=ohne_benutzer,
+        jetzt=jetzt,
+    )
+
+
+def _kopf(feld: str) -> str:
+    return feld.partition(".")[0]
+
+
+@dataclass
+class _Vergleich:
+    """Der wirksame Abschnitt vor der Änderung (Stand jetzt) und danach — als Ergebnis
+    des Hauptladers (Werte wie im Modell, Standards eingesetzt), sonst roh (die Stufen
+    deuten Rohwerte fail-closed). Je Abschnitt und Seite einmal, erst bei Bedarf."""
+
+    pfad: Path
+    neu: Mapping[str, Mapping[str, Any]]
+    _werte: dict[tuple[str, bool], tuple[dict[str, Any] | None, dict[str, Any]]] = (
+        field(default_factory=dict)
+    )
+
+    def _lies(
+        self, abschnitt: str, nachher: bool
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        schluessel = (abschnitt, nachher)
+        if schluessel not in self._werte:
+            name = HAUPTLADER.get(abschnitt)
+            typisiert: dict[str, Any] | None = None
+            with pruefmodus(), ueberlagert(self.neu if nachher else {}):
+                if name is not None:
+                    try:
+                        ergebnis = serialisiere(aufloesen(name)(self.pfad))
+                    except (KonfigurationError, TypeError):
+                        ergebnis = None
+                    if isinstance(ergebnis, Mapping):
+                        typisiert = dict(ergebnis)
+                roh = copy.deepcopy(dict(lies_abschnitt(self.pfad, abschnitt)))
+            self._werte[schluessel] = (typisiert, roh)
+        return self._werte[schluessel]
+
+    def paar(self, abschnitt: str) -> tuple[dict[str, Any], dict[str, Any], bool]:
+        """(vorher, nachher, typisiert) — beide typisiert oder beide roh."""
+        (ta, ra), (tn, rn) = self._lies(abschnitt, False), self._lies(abschnitt, True)
+        if ta is not None and tn is not None:
+            return ta, tn, True
+        return ra, rn, False
+
+    def vorher(self, abschnitt: str) -> tuple[dict[str, Any], bool]:
+        typisiert, roh = self._lies(abschnitt, False)
+        return (typisiert, True) if typisiert is not None else (roh, False)
+
+
+def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
+    """Die höchste Stufe über alle geänderten Abschnitte (E6, Anhang A). Ob eine
+    Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``)."""
+    kontrollen: dict[str, bool] = {}
+    for regel in stufen.LOCKERUNGEN:
+        if _kopf(regel.feld) not in vergleich.neu or regel.kontrolle in kontrollen:
+            continue
+        werte, typisiert = vergleich.vorher(_kopf(regel.kontrolle))
+        kontrollen[regel.kontrolle] = stufen.kontrolle_an(
+            regel.kontrolle, werte, typisiert=typisiert
+        )
+    bewertung = stufen.Bewertung()
+    for abschnitt in vergleich.neu:
+        alt, neu, typisiert = vergleich.paar(abschnitt)
+        bewertung |= stufen.stufe(abschnitt, alt, neu, kontrollen, typisiert=typisiert)
+    return bewertung
+
+
+def _pruefe_aussperren(vergleich: _Vergleich, berechtigte: Berechtigte) -> None:
+    """Kein Aussperren (A125, R13): Eine Kontrolle aus ``NUR_MIT_ZWEITER_PERSON``
+    lässt sich mit eingerichteten Benutzern nur einschalten, wenn mindestens zwei
+    aktive Personen das Recht haben — sonst wartete jede Meldung auf eine Person, die
+    es nicht gibt. Ohne Benutzer ist Einschalten erlaubt (Anmeldename, D13)."""
+    fehler: list[Feldfehler] = []
+    for feld, recht in stufen.NUR_MIT_ZWEITER_PERSON.items():
+        if _kopf(feld) not in vergleich.neu:
+            continue
+        alt, neu, typisiert = vergleich.paar(_kopf(feld))
+        if stufen.kontrolle_an(
+            feld, alt, typisiert=typisiert
+        ) or not stufen.kontrolle_an(feld, neu, typisiert=typisiert):
+            continue  # nicht eingeschaltet
+        anzahl = berechtigte(recht)
+        if anzahl is not None and anzahl < 2:
+            text = (
+                f"Vier-Augen braucht eine zweite Person mit dem Recht "
+                f"‚{RECHT_TEXT[recht]}‘ – zuerst einladen (Einstellungen › Benutzer & "
+                "Rollen)"
+            )
+            fehler.append(Feldfehler(feld, text, "aussperren"))
+    if fehler:
+        raise ValidierungError(fehler)
+
+
+def _bezug_antrag(antrag_id: int) -> str:
+    return f"einstellungsantrag:{antrag_id}"
+
+
+def _beantrage(
+    s: Session,
+    geaendert: Mapping[str, dict[str, Any]],
+    frisch: Mapping[str, Any],
+    bewertung: stufen.Bewertung,
+    *,
+    person: str,
+    grund: str,
+    ohne_benutzer: bool,
+    jetzt: datetime | None,
+    hinweise: list[str],
+) -> Ergebnis:
+    """Die ganze Änderung als Antrag (D11) — keine Version. Wer bestätigt, hängt an
+    der Kontrolle: Lockert eine Änderung zwei, ist sie getrennt zu beantragen."""
+    recht = bewertung.recht
+    if recht is None:
+        kontrollen = ", ".join(sorted(bewertung.kontrollen))
+        raise Einstellungsfehler(
+            "",
+            f"lockert mehrere Kontrollen ({kontrollen}) — je Kontrolle getrennt "
+            "beantragen",
+        )
+    (kontrolle,) = bewertung.kontrollen
+    antragsteller = betriebssystem_benutzer() if ohne_benutzer else person
+    erstellt = jetzt or datetime.now()
+    antrag = lege_antrag_an(
+        s,
+        [
+            {
+                "abschnitt": abschnitt,
+                "basis": frisch[abschnitt].version if abschnitt in frisch else 0,
+                "daten": normalform(daten),
+            }
+            for abschnitt, daten in geaendert.items()
+        ],
+        grund=grund,
+        antragsteller=antragsteller,
+        kontrolle=kontrolle,
+        recht=recht.value,
+        felder=bewertung.k3,
+        erstellt_am=erstellt,
+        gueltig_bis=erstellt + GUELTIG,
+    )
+    schreibe(
+        s,
+        VORGANG_BEANTRAGT,
+        "einstellungsantrag",
+        str(antrag.id),
+        nachher={
+            "status": antrag.status,
+            "antragsteller": antrag.antragsteller,
+            "abschnitte": [a["abschnitt"] for a in antrag.aenderungen],
+            "felder": antrag.felder,
+            "kontrolle": antrag.kontrolle,
+            "recht": antrag.recht,
+            "inhalt_hash": antrag.inhalt_hash,
+            "gueltig_bis": antrag.gueltig_bis.isoformat(),
+        },
+        grund=grund,
+        bezug=_bezug_antrag(antrag.id),
+        person=antragsteller,
+    )
+    hinweis = (
+        f"Antrag {antrag.id} angelegt ({', '.join(antrag.felder)} lockert "
+        f"{kontrolle}) — eine zweite Person mit dem Recht ‚{RECHT_TEXT[recht]}‘ "
+        "bestätigt ihn innerhalb von 7 Tagen; bis dahin gilt der bisherige Stand"
+    )
+    return Ergebnis(antrag=antrag.id, hinweise=[*hinweise, hinweis])
+
+
+def _speichere(
+    s: Session,
+    pfad: Path,
+    aenderungen: Sequence[Aenderung],
+    *,
+    person: str,
+    grund: str,
+    quelle: str,
+    berechtigte: Berechtigte,
+    bestaetigung: Bestaetigung | None,
+    ohne_benutzer: bool,
+    jetzt: datetime | None,
+    antrag: Antrag | None = None,
+) -> Ergebnis:
+    """Der gemeinsame Weg von ``speichere`` und ``bestaetige_antrag`` (``antrag``:
+    die Stufen sind dann schon entschieden; Validierung, Aussperren und Sperren
+    gelten erneut)."""
     if not grund.strip():
         raise Einstellungsfehler("", "Grund fehlt — jede Änderung braucht einen Grund")
     if quelle not in QUELLEN:
@@ -416,8 +698,11 @@ def speichere(
         if pruefung.fehler or quer.fehler:
             raise ValidierungError([*pruefung.fehler, *quer.fehler])
         hinweise += [*pruefung.hinweise, *quer.hinweise]
+        vergleich = _Vergleich(pfad, geaendert)
+        _pruefe_aussperren(vergleich, berechtigte)
         if gesperrt := pruefe_sperren(s, pfad, {}, geaendert):
             raise gesperrt[0]
+        bewertung = _bewerte(vergleich) if bestaetigung is not None else None
         vorher_stand = {
             ab: frisch[ab].daten
             if ab in frisch
@@ -427,6 +712,26 @@ def speichere(
         datei_hashes = {
             ab: abschnitt_hash(datei_abschnitt(pfad, ab)) for ab in geaendert
         }
+
+    if bewertung is not None and bewertung.stufe == "K3":
+        return _beantrage(
+            s,
+            geaendert,
+            frisch,
+            bewertung,
+            person=person,
+            grund=grund,
+            ohne_benutzer=ohne_benutzer,
+            jetzt=jetzt,
+            hinweise=hinweise,
+        )
+    if (
+        bewertung is not None
+        and bestaetigung is not None
+        and bewertung.stufe == "K2"
+        and not bestaetigung.k2
+    ):
+        raise BestaetigungNoetig("K2", list(bewertung.k2))
 
     halte_standards_fest(s)  # vor der ersten Version der Transaktion (D6)
     ergebnis = Ergebnis(hinweise=hinweise)
@@ -442,6 +747,7 @@ def speichere(
             schema_version=info(abschnitt).schema_version,
             vollstaendig=pruefung.vollstaendig(abschnitt),
             fehlend=pruefung.fehlend.get(abschnitt, []),
+            antrag_id=antrag.id if antrag is not None else None,
             datei_hash=datei_hashes[abschnitt],
             jetzt=jetzt,
         )
@@ -571,6 +877,8 @@ def uebernehme_aus_datei(
     *,
     person: str,
     grund: str,
+    bestaetigung: Bestaetigung,
+    berechtigte: Berechtigte,
     jetzt: datetime | None = None,
 ) -> Ergebnis:
     """Den Stand der Datei als Version übernehmen (A43) — nur Abschnitte, die in der
@@ -608,10 +916,238 @@ def uebernehme_aus_datei(
         person=person,
         grund=grund,
         quelle="datei_uebernahme",
+        bestaetigung=bestaetigung,
+        berechtigte=berechtigte,
         jetzt=jetzt,
     )
     ergebnis.hinweise = [*hinweise, *ergebnis.hinweise]
     return ergebnis
+
+
+# ---------------------------------------------------------------------------
+# Anträge (K3, D11, D12, D13, N7, N14)
+# ---------------------------------------------------------------------------
+
+
+def recht_zum_ablehnen(antrag: Antrag, person: str) -> Recht:
+    """Das Recht, mit dem ``person`` den Antrag ablehnt (D12, N7) — fest, bevor der
+    Code abgefragt wird: Die antragstellende Person zieht mit ``VERWALTEN`` zurück,
+    jede andere braucht das Recht der Kontrolle."""
+    return Recht.VERWALTEN if person == antrag.antragsteller else Recht(antrag.recht)
+
+
+def _entscheidende_person(
+    antrag: Antrag,
+    person: str,
+    bestaetigung: Bestaetigung,
+    berechtigte: Berechtigte,
+    recht: Callable[[str], Recht],
+) -> str:
+    """Wer bestätigt bzw. ablehnt: ohne Benutzer der Anmeldename über die UID (D13),
+    sonst die per **eigenem Einmalcode** bestätigte Person mit dem nötigen Recht."""
+    try:
+        ohne = _ohne_benutzer(bestaetigung, berechtigte)
+    except Einstellungsfehler as fehler:
+        raise AntragError(antrag.id, fehler.meldung) from None
+    if ohne:
+        return betriebssystem_benutzer()
+    if bestaetigung.verfahren != "einmalcode":
+        raise AntragError(
+            antrag.id, "nur mit eigenem Code (Einmalcode, nicht im Verwaltungsmodus)"
+        )
+    noetig = recht(person)
+    if noetig not in bestaetigung.rechte:
+        raise AntragError(antrag.id, f"braucht das Recht ‚{RECHT_TEXT[noetig]}‘")
+    return person
+
+
+def _offen(s: Session, antrag_id: int) -> Antrag:
+    antrag = lade_antrag(s, antrag_id)
+    if antrag is None:
+        raise AntragError(antrag_id, "gibt es nicht")
+    if antrag.status != "offen":
+        raise AntragError(antrag_id, f"ist nicht mehr offen ({antrag.status})")
+    return antrag
+
+
+def _verfall(
+    antrag: Antrag, jetzt: datetime, frisch: Mapping[str, Any]
+) -> tuple[str, str] | None:
+    """(Status, Meldung), wenn der Antrag abgelaufen (7 Tage) oder veraltet ist (eine
+    Basisversion ist nicht mehr die aktuelle), sonst ``None``."""
+    if jetzt > antrag.gueltig_bis:
+        return (
+            "abgelaufen",
+            f"abgelaufen am {antrag.gueltig_bis:%d.%m.%Y %H:%M} (7 Tage) — neu "
+            "beantragen",
+        )
+    veraltet = [
+        a["abschnitt"]
+        for a in antrag.aenderungen
+        if (frisch[a["abschnitt"]].version if a["abschnitt"] in frisch else 0)
+        != a["basis"]
+    ]
+    if veraltet:
+        return (
+            "veraltet",
+            f"veraltet — {', '.join(veraltet)} inzwischen geändert; neu beantragen",
+        )
+    return None
+
+
+def _setze_verfallen(
+    s: Session, antrag: Antrag, status: str, meldung: str, jetzt: datetime
+) -> None:
+    entscheide_antrag(s, antrag.id, status, am=jetzt)
+    schreibe(
+        s,
+        f"einstellungsantrag_{status}",
+        "einstellungsantrag",
+        str(antrag.id),
+        vorher={"status": "offen"},
+        nachher={"status": status},
+        grund=meldung,
+        bezug=_bezug_antrag(antrag.id),
+        person="accounti",
+    )
+
+
+def bestaetige_antrag(
+    s: Session,
+    pfad: str | Path,
+    antrag_id: int,
+    *,
+    person: str,
+    bestaetigung: Bestaetigung,
+    berechtigte: Berechtigte,
+    inhalt_hash: str | None = None,
+    jetzt: datetime | None = None,
+) -> Ergebnis:
+    """Den Antrag bestätigen und seine Versionen schreiben (``quelle="antrag"``,
+    ``antrag_id``; Person und Grund der antragstellenden Person).
+
+    Bestätigt nur eine **zweite** Person mit dem Recht der Kontrolle und eigenem
+    Einmalcode (ohne Benutzer: ein anderer Anmeldename). Der gespeicherte Inhalt muss
+    zu ``inhalt_hash`` passen, und — wenn angegeben — ``inhalt_hash`` zu dem, was die
+    Person gesehen hat (N14). Abgelaufen bzw. veraltet → ``AntragVerfallenError`` (der
+    Status ist dann geschrieben, der Aufrufer committet). Validierung, Aussperren und
+    Sperren gelten erneut (``GesperrtError`` lässt den Antrag offen)."""
+    pfad = Path(pfad)
+    _gelesener_stand(s)
+    schreibsperre(s.connection())  # erst sperren, dann den Antrag frisch lesen
+    antrag = _offen(s, antrag_id)
+    wer = _entscheidende_person(
+        antrag, person, bestaetigung, berechtigte, lambda _: Recht(antrag.recht)
+    )
+    if wer == antrag.antragsteller:
+        raise AntragError(
+            antrag_id,
+            f"von {wer} selbst gestellt — eine zweite Person muss bestätigen",
+        )
+    if not inhalt_unveraendert(s, antrag_id):
+        raise AntragError(
+            antrag_id,
+            "Inhalt passt nicht zum Hash — an accounti vorbei geändert; ablehnen und "
+            "neu beantragen",
+        )
+    if inhalt_hash is not None and inhalt_hash != antrag.inhalt_hash:
+        raise AntragError(
+            antrag_id,
+            "nicht der angezeigte Antrag (Hash weicht ab) — neu anzeigen und prüfen",
+        )
+    zeit = jetzt or datetime.now()
+    if verfallen := _verfall(antrag, zeit, aktuelle_zeilen(s)):
+        status, meldung = verfallen
+        _setze_verfallen(s, antrag, status, meldung, zeit)
+        raise AntragVerfallenError(antrag_id, status, meldung)
+    ergebnis = _speichere(
+        s,
+        pfad,
+        [Aenderung(a["abschnitt"], a["daten"], a["basis"]) for a in antrag.aenderungen],
+        person=antrag.antragsteller,
+        grund=antrag.grund,
+        quelle="antrag",
+        berechtigte=berechtigte,
+        bestaetigung=None,
+        ohne_benutzer=False,
+        jetzt=jetzt,
+        antrag=antrag,
+    )
+    entschieden = entscheide_antrag(
+        s, antrag_id, "bestaetigt", am=zeit, von=wer, versionen=ergebnis.versionen
+    )
+    schreibe(
+        s,
+        "einstellungsantrag_bestaetigt",
+        "einstellungsantrag",
+        str(antrag_id),
+        vorher={"status": "offen"},
+        nachher={
+            "status": entschieden.status,
+            "antragsteller": entschieden.antragsteller,
+            "entschieden_von": entschieden.entschieden_von,
+            "versionen": entschieden.versionen,
+        },
+        grund=antrag.grund,
+        bezug=_bezug_antrag(antrag_id),
+        person=wer,
+    )
+    ergebnis.antrag = antrag_id
+    return ergebnis
+
+
+def lehne_antrag_ab(
+    s: Session,
+    antrag_id: int,
+    *,
+    person: str,
+    grund: str,
+    bestaetigung: Bestaetigung,
+    berechtigte: Berechtigte,
+    jetzt: datetime | None = None,
+) -> Antrag:
+    """Den Antrag ablehnen bzw. zurückziehen (D12, N7) — mit Grund; Recht nach
+    ``recht_zum_ablehnen``, mit eigenem Einmalcode (ohne Benutzer: Anmeldename)."""
+    if not grund.strip():
+        raise Einstellungsfehler("", "Grund fehlt — eine Ablehnung braucht einen Grund")
+    schreibsperre(s.connection())
+    antrag = _offen(s, antrag_id)
+    wer = _entscheidende_person(
+        antrag,
+        person,
+        bestaetigung,
+        berechtigte,
+        lambda p: recht_zum_ablehnen(antrag, p),
+    )
+    entschieden = entscheide_antrag(
+        s, antrag_id, "abgelehnt", am=jetzt or datetime.now(), von=wer, grund=grund
+    )
+    schreibe(
+        s,
+        "einstellungsantrag_abgelehnt",
+        "einstellungsantrag",
+        str(antrag_id),
+        vorher={"status": "offen"},
+        nachher={"status": entschieden.status, "entschieden_von": wer},
+        grund=grund,
+        bezug=_bezug_antrag(antrag_id),
+        person=wer,
+    )
+    return entschieden
+
+
+def verfalle_antraege(s: Session, *, jetzt: datetime | None = None) -> list[int]:
+    """Offene Anträge, die abgelaufen oder veraltet sind, so kennzeichnen (Journal) —
+    für die Liste der Anträge; liefert ihre Nummern."""
+    schreibsperre(s.connection())
+    zeit = jetzt or datetime.now()
+    frisch = aktuelle_zeilen(s)
+    verfallen: list[int] = []
+    for antrag in lade_antraege(s, "offen"):
+        if ergebnis := _verfall(antrag, zeit, frisch):
+            _setze_verfallen(s, antrag, *ergebnis, zeit)
+            verfallen.append(antrag.id)
+    return verfallen
 
 
 # ---------------------------------------------------------------------------
@@ -670,14 +1206,21 @@ def halte_standards_nach_upgrade(s: Session) -> list[str]:
 
 __all__ = [
     "GRENZE",
+    "GUELTIG",
     "Aenderung",
+    "Berechtigte",
+    "Bestaetigung",
     "KonfigurationError",
+    "bestaetige_antrag",
     "festgehaltene_standards",
     "halte_standards_fest",
     "halte_standards_nach_upgrade",
+    "lehne_antrag_ab",
+    "recht_zum_ablehnen",
     "setze_abschnitt",
     "setze_feld",
     "setze_periodenwert",
     "speichere",
     "uebernehme_aus_datei",
+    "verfalle_antraege",
 ]

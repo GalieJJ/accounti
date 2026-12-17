@@ -99,3 +99,35 @@ class ValidierungError(Einstellungsfehler):
         super().__init__("", "; ".join(str(f) for f in fehler))
         self.feld = fehler[0].feld if fehler else ""
         self.fehler = fehler
+
+
+class BestaetigungNoetig(Einstellungsfehler):
+    """Die Änderung trifft Felder der Stufe ``stufe`` (K2: Einmalcode, ab P5 auch der
+    Verwaltungsmodus; Spec E6, A59) — ohne diese Bestätigung wird nichts gespeichert.
+    ``felder`` nennt die Pfade, nie Werte."""
+
+    def __init__(self, stufe: str, felder: list[str]) -> None:
+        super().__init__(
+            felder[0] if felder else "",
+            f"braucht eine Bestätigung mit Einmalcode ({stufe}: {', '.join(felder)})",
+        )
+        self.stufe = stufe
+        self.felder = felder
+
+
+class AntragError(Einstellungsfehler):
+    """Ein Antrag (K3, D11) lässt sich so nicht bestätigen oder ablehnen."""
+
+    def __init__(self, antrag: int | None, meldung: str) -> None:
+        super().__init__("", f"Antrag {antrag}: {meldung}" if antrag else meldung)
+        self.antrag = antrag
+
+
+class AntragVerfallenError(AntragError):
+    """Der Antrag ist abgelaufen (7 Tage) oder veraltet (eine Basisversion ist nicht
+    mehr die aktuelle). Der neue Status ist geschrieben (``flush``) — der Aufrufer
+    committet ihn, damit der Antrag nicht offen bleibt."""
+
+    def __init__(self, antrag: int, status: str, meldung: str) -> None:
+        super().__init__(antrag, meldung)
+        self.status = status

@@ -162,6 +162,9 @@ KEIN_LADER = {
     "mandant.bank",
     "accounti.einstellungen.dienst._umzug": "Schreiben (P4b): wirksamer "
     "mandant.kontenrahmen für den Umzug nach buchhaltung",
+    "accounti.einstellungen.dienst._Vergleich._lies": "Schreiben (P4b, Schritt 9): "
+    "Rohabschnitt vor und nach der Änderung für die Stufen, wenn der Hauptlader "
+    "scheitert (unter der Überlagerung)",
 }
 
 

@@ -16,7 +16,11 @@ from typer.testing import CliRunner
 
 import accounti.einstellungen.dienst as dienst
 from accounti.db import init_db, session_factory
-from accounti.einstellungen.dienst import halte_standards_fest, setze_feld
+from accounti.einstellungen.dienst import (
+    Bestaetigung,
+    halte_standards_fest,
+    setze_feld,
+)
 from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
 from accounti.einstellungen.pruefung import standards
 from accounti.pruefung.journal import lade_journal, pruefe_journal
@@ -29,7 +33,15 @@ MANDANT = """mandant:
   kontakt: {name: Erika Muster, telefon: "0123", email: e@muster.example}
   bank: {iban: DE89370400440532013000}
 """
-KW = {"person": "erika", "grund": "Probe", "quelle": "cli"}
+# ohne Benutzer, mit K2-Bestätigung (Schritt 9: Stufen und Anträge prüft
+# test_einstellungen_antraege)
+KW = {
+    "person": "erika",
+    "grund": "Probe",
+    "quelle": "cli",
+    "bestaetigung": Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+    "berechtigte": lambda recht: None,
+}
 
 
 @pytest.fixture

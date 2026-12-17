@@ -18,6 +18,7 @@ from accounti.db.repo_einstellungen import lade_versionen
 from accounti.db.repo_elster import speichere_freigabe, speichere_uebermittlung
 from accounti.db.tabellen_abschluss import AbschlussRow
 from accounti.einstellungen.dienst import (
+    Bestaetigung,
     setze_abschnitt,
     setze_feld,
     setze_periodenwert,
@@ -29,7 +30,15 @@ from accounti.models.elster import Freigabe, Meldeart, Modus, Uebermittlung
 from accounti.pruefung.perioden import schliesse
 from tests.pruefung_hilfe import anlegen, buchung
 
-KW = {"person": "erika", "grund": "Probe", "quelle": "cli"}
+# ohne Benutzer, mit K2-Bestätigung (Schritt 9: Stufen und Anträge prüft
+# test_einstellungen_antraege)
+KW = {
+    "person": "erika",
+    "grund": "Probe",
+    "quelle": "cli",
+    "bestaetigung": Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+    "berechtigte": lambda recht: None,
+}
 
 
 @pytest.fixture
