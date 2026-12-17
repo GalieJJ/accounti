@@ -418,7 +418,7 @@ greift. Eingerichtet wird es im Abschnitt `llm` ([Kapitel 2](02-einrichtung.md#k
 |-----------|----------|---------|
 | `provider` | `anthropic` | `anthropic`, `openai` oder `ollama` (lokal) |
 | `model` | `claude-sonnet-4-20250514` | Modell des Anbieters |
-| `api_key` | — | als `${VARIABLE}`; fehlt sie, liest die Bibliothek den Schlüssel selbst aus der Umgebung |
+| `api_key` | — | als `${VARIABLE}` oder als Geheimnis `llm.api_key` (`accounti einstellungen geheimnis setzen llm.api_key`, [Kapitel 2](02-einrichtung.md#geheimnisse-in-der-datenbank)); fehlt beides, liest die Bibliothek den Schlüssel selbst aus der Umgebung |
 | `auto_buchen_schwelle` | 0,95 | ab dieser Sicherheit automatisch buchen — gilt für **alle** Quellen (Regeln, Beleg, KI, `opos verbuchen`) |
 | `pruefung_schwelle` | 0,70 | wird geprüft (höchstens `auto_buchen_schwelle`), **wirkt aber noch nicht** auf die Kontierung |
 

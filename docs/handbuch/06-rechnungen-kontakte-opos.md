@@ -518,7 +518,8 @@ selbst wird nicht korrigiert, sondern direkt geändert (weitere Positionen).
 
 ### Nummernkreise
 
-**Wo:** Datei (`mandant.rechnung.nummernformat`, `mandant.kuerzel`).
+**Wo:** Datei oder `accounti einstellungen` (`mandant.rechnung.nummernformat`,
+`mandant.kuerzel`).
 
 Rechnungsnummern müssen einmalig sein (§ 14 Abs. 4 Satz 1 Nr. 4 UStG). accounti vergibt sie
 **lückenlos je Kürzel und Jahr**:

@@ -122,8 +122,14 @@ die maßgebliche Liste steht in der Verfahrensdokumentation.
 - Funktionstrennung: Wer einen Zahlungslauf anlegt, gibt ihn nicht frei (im Browser für
   Ein-Personen-Betriebe abschaltbar, `zahlung.ersteller_darf_freigeben`); wer bucht, öffnet
   keine Festschreibung.
-- Bankzugänge, TOTP-Geheimnisse und Postfach-Passwörter liegen verschlüsselt in der
-  Datenbank (Tresor-Schlüssel `ACCOUNTI_SCHLUESSEL`); API-Token nur als Hash.
+- Bankzugänge, TOTP-Geheimnisse, Postfach-Passwörter und die Geheimnisse der Einstellungen
+  (SMTP-Passwort, LLM-API-Schlüssel, Webhook-Adresse, ELSTER-PIN) liegen verschlüsselt in
+  der Datenbank (Tresor-Schlüssel `ACCOUNTI_SCHLUESSEL`); API-Token nur als Hash.
+- Einstellungen ändern sich nur über neue Versionen mit Person und Grund
+  (`accounti einstellungen`); wer bei aktivem Vier-Augen-Prinzip eine Kontrolle lockert,
+  braucht eine zweite Person ([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)). Wer
+  roh in die Datenbank schreiben kann, kann auch Versionen und Journal fälschen — der Schutz
+  gilt gegen Versehen und gegen Wege über accounti, nicht gegen Zugriff auf den Server.
 - Die CLI läuft auf dem Server: Wer sie aufrufen kann, kommt meist auch an die Datenbank.
   Die Rechteprüfung bindet Freigaben an Personen und fängt Versehen ab; sie ersetzt keine
   Zugriffskontrolle auf den Server.
@@ -250,6 +256,12 @@ legt keine neue SQLite-Datei an — dafür ist `db init` da.
 Nach dem Update auf Baustein 7 (Journal) einmal `journal uebernehmen` und `journal pruefen`
 ([Kapitel 9](09-abschluss-und-gobd.md#bestand-übernehmen-nur-nach-einem-upgrade)).
 
+Nach dem Update auf Baustein 10c, Paket P4b (Migration `7741b6c9930b`) einmal `accounti
+einstellungen pruefen` je Gesellschaft. `db upgrade` nach **jedem** Update ausführen, auch
+ohne neue Migration: Es hält geänderte Standards der Einstellungen im Journal fest; bis
+dahin warnen `einstellungen pruefen` und der Start von `serve`
+([Betrieb › Einstellungen](../betrieb.md#einstellungen-datei-und-datenbank)).
+
 ## Protokolle
 
 | Protokoll | Inhalt | Wo |
@@ -282,6 +294,8 @@ schreibt keine Belegtexte. Stufe und Format: `ACCOUNTI_PROTOKOLL_STUFE` (`INFO` 
 | Befehl endet mit Exit 1, ein Lauf läuft schon | [Laufsperre](#laufsperre): warten und wiederholen; im Zweifel `docker compose logs lauf`. |
 | `serve` startet nicht (Exit 2) mit Hinweis auf `accounti db upgrade` | Die Systemdatenbank ist nicht migriert: `db upgrade` mit `--db` der Systemdatenbank, dann die Gesellschaften. |
 | Befehle scheitern nach dem Update an einer fehlenden Spalte oder Tabelle | `db upgrade` für diese Datenbank fehlt. |
+| `serve` meldet „Einstellungen …: 1 Abschnitt weicht von der Datei ab (…)“ | Die Datei weicht von der Datenbank ab; es gilt die Datenbank. Einzelheiten mit `accounti einstellungen pruefen`, ggf. `uebernehmen --aus-datei` ([Kapitel 2](02-einrichtung.md#herkunft-abweichung-und-prüfung)). |
+| `serve` meldet „Einstellungen …: nicht prüfbar — accounti einstellungen pruefen“ | Die Datenbank dieser Gesellschaft ist beim Start nicht lesbar; der Server startet trotzdem. `accounti -g KUERZEL einstellungen pruefen` nennt die Ursache. |
 | `db upgrade` bricht ab, „Vermerk passt nicht zum Schema“ | Sichern, dann `db upgrade --aus-schema` ([Betrieb › Upgrades](../betrieb.md#upgrades)). |
 | `sicherung erstellen` bricht ab, Archiv fehlt oder leer | Falsches `--archiv` oder Arbeitsverzeichnis (Cron). Pfad prüfen; relative Pfade gelten ab dem Arbeitsverzeichnis. |
 | `sicherung wiederherstellen` lehnt ab | Ziel nicht leer, Sicherung einer anderen Gesellschaft (`--fremde-gesellschaft`) oder Systemsicherung ohne `--system`. |

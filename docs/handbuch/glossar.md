@@ -32,9 +32,11 @@ Buchwert zu Beginn und Ende des Jahres (`anlagen spiegel`).
 **Anlagegut** — Gegenstand, der dem Betrieb länger als ein Jahr dient (Maschine, Notebook,
 Fahrzeug) und deshalb nicht sofort Aufwand ist, sondern über die [AfA](#a) verteilt wird.
 
-**Antrag (Einstellungen)** — **geplant** (P4b): Eine Änderung, die eine Kontrolle lockert
-(z. B. Vier-Augen-Prinzip aus), wird bei aktivem Vier-Augen-Prinzip nicht sofort wirksam,
-sondern als Antrag von einer zweiten Person bestätigt ([Kapitel 2](02-einrichtung.md#geplant)).
+**Antrag (Einstellungen)** — Eine Änderung, die eine Kontrolle lockert (z. B.
+Vier-Augen-Prinzip aus), wird bei aktiver Kontrolle nicht sofort wirksam, sondern als Antrag
+gespeichert; eine zweite Person mit dem Recht der Kontrolle bestätigt ihn innerhalb von
+7 Tagen mit eigenem Einmalcode (`einstellungen antraege bestaetigen`,
+[Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)).
 
 **API-Token** — Zugangsschlüssel für Fremdsysteme an der REST-API (`/api/v1`), mit
 einzelnen Rechten wie `opos:lesen` oder `belege:schreiben`; accounti speichert nur einen
@@ -137,6 +139,11 @@ des Wirtschaftsjahrs; im ersten Jahr mit accounti von Hand (`abschluss eroeffnun
 
 ## F
 
+**Festlegung (Einstellungen)** — Ein Abschnitt, der in der Konfigurationsdatei unter
+`einstellungen.quelle` bzw. `einstellungen.festgelegt` steht, kommt nur aus der Datei;
+`einstellungen setzen` ändert ihn nicht
+([Kapitel 2](02-einrichtung.md#abschnitte-in-der-datei-festlegen)).
+
 **Festschreibung** — Ein Monat oder Jahr wird gesperrt; danach nimmt er keine Buchung
 mehr an, Änderungen gehen nur noch als [Storno](#s) mit Neubuchung in einem offenen
 Zeitraum. Grundlage ist die Unveränderbarkeit nach § 146 Abs. 4 AO und den GoBD. accounti:
@@ -158,6 +165,11 @@ den nächsten Werktag nach § 108 Abs. 3 AO mit den Feiertagen des Bundeslands (
 
 **Gegenpartei** — wer bei einem Umsatz Geld bekommt oder schickt (im Browser „Empfänger /
 Absender“).
+
+**Geheimnis (Einstellungen)** — SMTP-Passwort, LLM-API-Schlüssel, Webhook-Adresse der
+Benachrichtigung oder ELSTER-PIN, verschlüsselt in der Datenbank der Gesellschaft
+(`einstellungen geheimnis setzen`, Wert nur über stdin); ein `${VARIABLE}` der Datei geht
+vor ([Kapitel 2](02-einrichtung.md#geheimnisse-in-der-datenbank)).
 
 **Geldtransit** — Zwischenkonto (SKR03 1360, SKR04 1460) für Geld, das zwischen eigenen
 Konten unterwegs ist, z. B. Ausgleich der Kreditkarte oder Auszahlung eines Marktplatzes.
@@ -186,7 +198,8 @@ Abgänge vom Bankkonto stehen im Haben. Gegenstück: [Soll](#s).
 
 **Hash-Kette** — Verfahren, bei dem jeder Eintrag einen Prüfwert des vorigen enthält;
 wird ein alter Eintrag geändert, passt die Kette nicht mehr. accounti nutzt es für das
-[Journal](#j) und für Protokolle (`journal pruefen`).
+[Journal](#j), für Protokolle (`journal pruefen`) und für die Versionen der Einstellungen
+(`einstellungen pruefen`).
 
 ## I
 
@@ -260,6 +273,10 @@ mit eigener Frist, Gebühr und Verzugszinsen (`mahnwesen.stufen`,
 **Mandant** — in der Sprache der Steuerberater das buchführende Unternehmen. In accounti
 stehen dessen Firmendaten im Abschnitt `mandant`; die DATEV-Mandantennummer in
 `datev.mandanten_nummer`.
+
+**Meldepflichtige Änderung** — Änderung an Bankverbindung, IBAN des Finanzamts,
+Auftraggeber oder einer Kontrolle des Zahlungsverkehrs; die CLI zeigt sie an („Meldepflichtige
+Änderung: …“), eine Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 
 **MT940** — älteres SWIFT-Format für Kontoauszüge, von vielen Banken noch angeboten;
 accounti liest es und erzeugt es für den DATEV-Export der Kontoauszüge.
@@ -382,8 +399,9 @@ Authenticator-App erzeugt alle 30 Sekunden einen neuen [Einmalcode](#e). Einrich
 [Wiederherstellungscodes](#w).
 
 **Tresor-Schlüssel** — Schlüssel in `ACCOUNTI_SCHLUESSEL`, mit dem accounti Bankzugänge,
-Postfach-Passwörter, die ELSTER-PIN und die Geheimnisse des zweiten Faktors verschlüsselt
-(`bank schluessel`). Ohne ihn keine Anmeldung und kein Bankabruf.
+Postfach-Passwörter, die ELSTER-PIN, die Geheimnisse des zweiten Faktors und die
+[Geheimnisse der Einstellungen](#g) (SMTP-Passwort, API-Schlüssel, Webhook-Adresse)
+verschlüsselt (`bank schluessel`). Ohne ihn keine Anmeldung und kein Bankabruf.
 
 ## U
 
@@ -416,8 +434,9 @@ Minuten lang weitere sicherheitsrelevante Einstellungen ändern.
 zusätzlich eine Pauschale von 40 € (§ 288 Abs. 5 BGB).
 
 **Vier-Augen-Prinzip** — Eine Freigabe braucht zwei verschiedene Personen. In accounti
-für Zahlungsläufe schaltbar (`zahlung.vier_augen`); für Steuermeldungen **geplant**
-(`elster.vier_augen`).
+für Zahlungsläufe schaltbar (`zahlung.vier_augen`; es lässt sich nur über einen
+[Antrag](#a) mit zweiter Person abschalten); für Steuermeldungen **geplant** (P4c,
+`elster.vier_augen`).
 
 **Vorschlag** — Kontierung, die accounti selbst gefunden hat, mit Sicherheit und
 Begründung (aus Beleg, Kontakt, Regel oder KI); wird erst mit der [Freigabe](#f) endgültig.

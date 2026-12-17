@@ -149,7 +149,7 @@ Regelmäßiges Abholen richtet der Betreiber selbst ein (Cron o. Ä.); der gepla
 
 ### E-Mail (IMAP-Postfach)
 
-**Wo:** Datei (Postfach einrichten) und CLI (Zugang, Abholen).
+**Wo:** Datei oder `accounti einstellungen` (Postfach einrichten) und CLI (Zugang, Abholen).
 
 1. Postfach in `belegkanaele.email` eintragen:
 
@@ -248,7 +248,8 @@ Weg über den Server von `accounti serve` ([Betrieb › REST-API](../betrieb.md#
 
 ### Connector (Belegportal)
 
-**Wo:** Datei und CLI. Ein Connector holt Belege aus einem Rechnungsportal über dessen API.
+**Wo:** Datei oder `accounti einstellungen` und CLI. Ein Connector holt Belege aus einem
+Rechnungsportal über dessen API.
 Mitgeliefert ist der generische Typ `json`, der ein typisches REST-Portal allein über die
 Konfiguration beschreibt (Liste, Seitenweise, Download binär oder als Base64).
 
@@ -281,10 +282,15 @@ Konfiguration beschreibt (Liste, Seitenweise, Download binär oder als Base64).
    ```
 
 Sicherheitsregeln des `json`-Connectors: `https` ist Pflicht (`http` nur für localhost);
-Zugangsdaten gehen nur an den Host von `basis_url`; Downloads von fremden Hosts nur aus
+Zugangsdaten gehen nur an den Host von `basis_url`; `liste.pfad` und `datei.pfad` sind nur
+Pfade relativ zu `basis_url` (ohne Schema und Host, nicht mit `//` beginnend) — geprüft beim
+Speichern, in `einstellungen pruefen` und beim Abruf; Downloads von fremden Hosts nur aus
 `erlaubte_hosts` und ohne Zugangsdaten; ein geheimer Wert ist nur `${VARIABLE}` oder
-`{zugang}`. Hat die Liste mehr als `max_seiten` Seiten, bricht der Lauf mit Meldung ab,
-statt Dokumente still liegen zu lassen.
+`{zugang}`. `basis_url`, `erlaubte_hosts` und `kopfzeilen` bestimmen, wohin der Zugang geht:
+Im Browser verlangt ihre Änderung den Einmalcode (**geplant**, P5); wer das Ziel allein
+bestimmen will, legt `belegkanaele` in der Datei fest
+([Kapitel 2](02-einrichtung.md#abschnitte-in-der-datei-festlegen)). Hat die Liste mehr als
+`max_seiten` Seiten, bricht der Lauf mit Meldung ab, statt Dokumente still liegen zu lassen.
 
 ## Erkennung
 

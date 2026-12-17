@@ -50,7 +50,13 @@ entwurf ──freigeben──▶ freigegeben ──sepa──▶ eingereicht ─
 
 ### Einstellungen (`zahlung`)
 
-**Wo:** Datei. Der Abschnitt ist optional; ohne ihn gelten die Standards.
+**Wo:** Datei oder `accounti einstellungen`
+([Kapitel 2](02-einrichtung.md#einstellungen-in-der-datenbank)). Der Abschnitt ist optional;
+ohne ihn gelten die Standards. Änderungen an `vier_augen`, `ersteller_darf_freigeben`,
+`freigeber`, den Höchstbeträgen und `auftraggeber` sind meldepflichtig; wer bei aktivem
+`vier_augen` eine dieser Kontrollen lockert, stellt einen
+[Antrag](02-einrichtung.md#bestätigung-und-anträge), den eine zweite Person mit dem Recht
+„Zahlungsläufe freigeben“ bestätigt.
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|
@@ -335,7 +341,7 @@ Steuerberater oder einer Rechtsberatung abstimmen.
 
 ### Einstellungen (`mahnwesen`)
 
-**Wo:** Datei. Ohne den Abschnitt gelten die Standards.
+**Wo:** Datei oder `accounti einstellungen`. Ohne den Abschnitt gelten die Standards.
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|

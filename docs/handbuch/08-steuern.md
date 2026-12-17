@@ -29,7 +29,7 @@ und die Zuordnung der Konten zu Kennziffern mit dem Steuerberater abstimmen.
 
 **Geplant** (Baustein 10c, P2): Fristenliste im Browser (`/steuern/fristen`), Fristen-Karte in
 der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Zeitraumwahl aus dem
-Fristenkalender und Anzeige der Kennziffern vor der Freigabe. **Geplant** (P4b):
+Fristenkalender und Anzeige der Kennziffern vor der Freigabe. **Geplant** (P4c):
 Vier-Augen-Prinzip für Steuermeldungen (`elster.vier_augen`). Siehe [Bauplan](../bauplan.md).
 
 ## Grundlagen
@@ -50,10 +50,19 @@ darauf geht über die OSS-Meldung.
 
 ## Einstellungen (`elster`)
 
-**Wo:** Datei. Alles ist optional: Ohne den Abschnitt rechnet accounti monatlich, ohne
+**Wo:** Datei oder `accounti einstellungen`
+([Kapitel 2](02-einrichtung.md#einstellungen-in-der-datenbank)); `eric.*` nur in der Datei.
+Alles ist optional: Ohne den Abschnitt rechnet accounti monatlich, ohne
 Dauerfristverlängerung, mit den bundeseinheitlichen Feiertagen und kann nur im Testmodus
-übermitteln. Zeitabhängige Werte („ab 2027 Quartal“) beschreibt
+übermitteln. Zeitabhängige Werte („ab 2027 Quartal“, mit `einstellungen setzen … --ab 2027`)
+beschreibt
 [Kapitel 2 › Steuerliche Grundwerte](02-einrichtung.md#steuerliche-grundwerte-und-periodenwerte).
+Voranmeldungszeitraum und Dauerfristverlängerung eines Jahres mit freigegebener oder
+übermittelter Meldung oder mit Jahresabschluss ändert accounti nicht mehr
+([Kapitel 2 › Verlauf und Sperren](02-einrichtung.md#verlauf-und-sperren)). Finanzamt,
+Steuernummer, Bundesland und Voranmeldungszeitraum gehören zur Stufe mit Einmalcode (in der
+CLI braucht mit Benutzern ohnehin jede Änderung den Code); eine neue IBAN des Finanzamts ist
+meldepflichtig.
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|
@@ -68,7 +77,7 @@ Dauerfristverlängerung, mit den bundeseinheitlichen Feiertagen und kann nur im 
 | `produkt_name` | `accounti` | Produktname im Datensatz |
 | `uebermittler` | `eric` | `eric` oder `attrappe` (gibt nie ab, nur für `--test`/`--testfall`) |
 | `eric.bibliothek`, `eric.plugins`, `eric.log` | — | Pfade der ERiC-Bibliothek, ihrer Plugins (Standard `plugins2` daneben) und des Protokollordners |
-| `eric.zertifikat`, `eric.pin_datei` | — | ELSTER-Zertifikat (`.pfx`) und verschlüsselte PIN (`accounti elster pin`) |
+| `eric.zertifikat`, `eric.pin_datei` | — | ELSTER-Zertifikat (`.pfx`) und verschlüsselte PIN-Datei (`accounti elster pin`); ohne PIN-Datei gilt das Geheimnis `elster.pin` |
 | `abweichung_prozent`, `abweichung_mindestens` | 50, 1000 | Hinweis, wenn Kz 83 so stark vom Vormonat/Vorjahresmonat abweicht |
 | `steuerrelevante_konten` | Erlöskonten des Kontenrahmens | ersetzt die Liste der Erlöskonten (Bereiche wie `"8000-8959"`) |
 | `kennziffern_konten` | — | eigene Konten → Kennziffer, z. B. `{"8150": 43}` |
@@ -462,13 +471,23 @@ Finanzverwaltung. Dafür braucht es:
    nur für den Dienstbenutzer lesbar: `elster.eric.zertifikat`.
 4. **Tresor-Schlüssel** setzen (`ACCOUNTI_SCHLUESSEL`,
    [Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)) und die **PIN** des
-   Zertifikats verschlüsselt ablegen — accounti fragt sie zweimal verdeckt ab und schreibt sie
-   nach `elster.eric.pin_datei` (nur für den Eigentümer lesbar, gebunden an den Zweck
-   „elster-pin“):
+   Zertifikats verschlüsselt ablegen — entweder als PIN-Datei: accounti fragt sie zweimal
+   verdeckt ab und schreibt sie nach `elster.eric.pin_datei` (nur für den Eigentümer lesbar,
+   gebunden an den Zweck „elster-pin“):
 
    ```bash
    accounti elster pin
    ```
+
+   oder ohne `pin_datei` als Geheimnis in der Datenbank der Gesellschaft (Wert über stdin
+   bzw. verdeckt, [Kapitel 2](02-einrichtung.md#geheimnisse-in-der-datenbank)):
+
+   ```bash
+   accounti einstellungen geheimnis setzen elster.pin
+   ```
+
+   Ist `pin_datei` gesetzt, gilt sie; fehlt die Datei dann, ist das ein Fehler, kein Wechsel
+   zum Geheimnis.
 
 5. `elster.uebermittler: eric`, `elster.bundesland` und die Steuernummer prüfen.
 6. Ersten Lauf im Testmodus machen: `accounti ustva uebermitteln --period … --test` (prüft
@@ -477,8 +496,9 @@ Finanzverwaltung. Dafür braucht es:
    ohne Option ab.
 
 Fehlt etwas, nennt accounti den Grund und bleibt im Testmodus, z. B. „ERiC nicht
-eingerichtet: elster.eric.zertifikat fehlt“ oder „ERiC: ACCOUNTI_SCHLUESSEL fehlt — ohne ihn
-bleibt die PIN verschlossen“.
+eingerichtet: elster.eric.zertifikat fehlt“, „ERiC nicht eingerichtet: elster.eric.pin_datei
+oder Geheimnis elster.pin fehlt“ oder „ERiC: ACCOUNTI_SCHLUESSEL fehlt — ohne ihn bleibt die
+PIN verschlossen“.
 
 ### Übermittlungsprotokoll
 
@@ -526,7 +546,7 @@ und endet mit Fehler.
   accounti nicht ab ([Kapitel 2](02-einrichtung.md#steuerliche-grundwerte-und-periodenwerte)).
 - Im Browser nur die Freigabe der Voranmeldung, ohne vorherige Anzeige der Kennziffern;
   Fristenliste und Freigaben mit Werten sind **geplant** (P2), das Vier-Augen-Prinzip für
-  Steuermeldungen ebenfalls (P4b).
+  Steuermeldungen (P4c).
 - Der Fristenkalender kennt nur die Umsatzsteuer-Meldungen (USt-VA, Sondervorauszahlung, ZM,
   OSS) und keine Fristverlängerung im Einzelfall; ob eine Meldung abgegeben ist, zeigt er
   nicht.
@@ -546,6 +566,8 @@ und endet mit Fehler.
 | `Die Attrappe gibt nichts ab — echte Abgabe nur über ERiC …` | `elster.uebermittler: eric` und ERiC einrichten. |
 | `Erster Lauf über …: Testmodus …` | Hinweis, kein Fehler: denselben Befehl erneut aufrufen, um abzugeben. |
 | `ERiC nicht eingerichtet: elster.eric.… fehlt` / `ERiC: … nicht gefunden` | Pfade in `elster.eric` prüfen ([ELSTER einrichten](#elster-einrichten)). |
+| `ERiC nicht eingerichtet: elster.eric.pin_datei oder Geheimnis elster.pin fehlt` | PIN ablegen: `accounti elster pin` (mit `pin_datei`) oder `accounti einstellungen geheimnis setzen elster.pin`. |
+| `elster.voranmeldungszeitraum: gesperrt für 2026 – …` | Das Jahr hat schon eine freigegebene oder übermittelte Meldung; den Wechsel mit `--ab` für das nächste offene Jahr setzen ([Kapitel 2](02-einrichtung.md#verlauf-und-sperren)). |
 | `ERiC: ACCOUNTI_SCHLUESSEL fehlt — ohne ihn bleibt die PIN verschlossen` | Tresor-Schlüssel in der Umgebung setzen. |
 | `--test und --testfall schließen sich aus` | nur eine der beiden Optionen. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |
