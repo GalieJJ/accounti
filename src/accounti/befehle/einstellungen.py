@@ -374,6 +374,51 @@ def verlauf(
             typer.echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
 
 
+_STUFE = {
+    "fehler": "[red]Fehler[/red]",
+    "warnung": "[yellow]Warnung[/yellow]",
+    "hinweis": "Hinweis",
+}
+
+
+@befehl.command("pruefen")
+def pruefen(
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Datei, Datenbank und Standards prüfen — Fehler (Exit 1), Warnungen, Hinweise;
+    ohne Werte."""
+    import dataclasses
+
+    from accounti.betrieb.kontext import aktueller_kontext
+    from accounti.einstellungen.pruefung import pruefe_alles
+
+    kontext = aktueller_kontext()
+    registry = kontext.gesellschaft.name if kontext.gesellschaft else None
+    with _sitzung(db) as s:
+        befunde = pruefe_alles(
+            s, config, name_der_registry=registry, kuerzel=kontext.kuerzel
+        )
+    fehler = sum(b.stufe == "fehler" for b in befunde)
+    if json_ausgabe:
+        typer.echo(
+            json.dumps(
+                [dataclasses.asdict(b) for b in befunde], ensure_ascii=False, indent=2
+            )
+        )
+    else:
+        for b in befunde:
+            _zeile(f"{_STUFE[b.stufe]} {escape(b.abschnitt)}: {escape(b.text)}")
+        warnungen = sum(b.stufe == "warnung" for b in befunde)
+        _zeile(
+            f"{fehler} Fehler, {warnungen} Warnung(en), "
+            f"{len(befunde) - fehler - warnungen} Hinweis(e)"
+        )
+    if fehler:
+        raise typer.Exit(1)
+
+
 # ---------------------------------------------------------------------------
 # Schreiben: setzen, uebernehmen
 # ---------------------------------------------------------------------------

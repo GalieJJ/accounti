@@ -165,6 +165,16 @@ KEIN_LADER = {
     "accounti.einstellungen.dienst._Vergleich._lies": "Schreiben (P4b, Schritt 9): "
     "Rohabschnitt vor und nach der Änderung für die Stufen, wenn der Hauptlader "
     "scheitert (unter der Überlagerung)",
+    "accounti.einstellungen.dienst.wirksam": "Anzeige (P4b, Schritt 12): einstellungen "
+    "zeigen, Geheimfelder nur als Markierung",
+    "accounti.einstellungen.dienst.geheimnisstand": "Anzeige (P4b, Schritt 12): woher "
+    "ein Geheimnis kommt (Platzhalter der Datei), nie der Wert",
+    "accounti.einstellungen.pruefung._befunde_gueltigkeit": "Prüfung (P4b, Schritt "
+    "13): wirksame Abschnitte für die Querprüfungen",
+    "accounti.einstellungen.pruefung._befunde_datei": "Prüfung (P4b, Schritt 13): "
+    "kontenrahmen nur unter mandant (N1)",
+    "accounti.einstellungen.pruefung._befunde_fachlich": "Prüfung (P4b, Schritt 13): "
+    "zwei Steuernummern (A122), Name der Registry (D21)",
 }
 
 

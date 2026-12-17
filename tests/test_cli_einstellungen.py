@@ -936,3 +936,73 @@ def test_uebernehmen_mit_grund(welt):
     v = welt.versionen("mandant")[-1]
     assert (v.quelle, v.grund) == ("datei_uebernahme", "Datei gilt")
     assert v.daten["rechnung"]["zahlungsziel_tage"] == 14
+
+
+# ---------------------------------------------------------------------------
+# pruefen (Schritt 13, M9)
+# ---------------------------------------------------------------------------
+
+
+def test_pruefen_exit_code(welt):
+    """Nur eine Abweichung → Exit 0 (Hinweis); gebrochene Kette → Exit 1. Werte
+    stehen in keiner Zeile."""
+    from accounti.db.tabellen_einstellungen import EinstellungRow
+
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "mandant.rechnung.zahlungsziel_tage",
+        "21",
+        "--grund",
+        "g",
+    )
+    assert r.exit_code == 0, r.output
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Hinweis mandant: die Datei weicht ab" in text(r)
+    assert "0 Fehler" in text(r)
+    with welt.fabrik() as s:
+        zeile = s.query(EinstellungRow).one()
+        s.add(
+            EinstellungRow(
+                abschnitt="mandant",
+                version=2,
+                daten="{}",
+                schema_version=zeile.schema_version,
+                vollstaendig=True,
+                fehlend="[]",
+                person="x",
+                grund="x",
+                quelle="cli",
+                erstellt_am=zeile.erstellt_am,
+                vorgaenger_hash=zeile.hash,
+                hash="0" * 64,
+            )
+        )
+        s.commit()
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 1, r.output
+    assert "Fehler mandant: mandant v2: an accounti vorbei verändert (Hash)" in text(r)
+    r = welt.run("einstellungen", "pruefen", "--json")
+    assert r.exit_code == 1
+    befunde = json.loads(r.output)
+    assert {"stufe": "fehler", "abschnitt": "mandant"}.items() <= befunde[0].items()
+    for wert in ("DE89370400440532013000", "Erika", "Muster GmbH"):
+        assert wert not in r.output
+
+
+def test_pruefen_geheimnis_nicht_entschluesselbar(welt, monkeypatch):
+    from accounti.bank.tresor import neuer_schluessel
+
+    setze_schluessel(monkeypatch)
+    r = welt.run(
+        "einstellungen", "geheimnis", "setzen", "llm.api_key", eingabe="sk-4711\n"
+    )
+    assert r.exit_code == 0, r.output
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", neuer_schluessel())
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Warnung llm: Geheimnis llm.api_key lässt sich nicht entschlüsseln" in text(
+        r
+    )
+    assert "sk-4711" not in r.output

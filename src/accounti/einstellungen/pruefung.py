@@ -16,6 +16,9 @@
 * ``standards`` hält fest, was die Lader ohne jede Angabe liefern (D6).
 * ``herkunft`` sagt, woher ein Abschnitt kommt, und ob die Datei abweicht — verglichen
   werden die Modell-Ausgaben ohne Betriebs-, Platzhalter- und Geheimfelder (A43, D23).
+* ``abweichungen`` nennt die abweichenden Abschnitte für die Startmeldung von
+  ``serve``; ``pruefe_alles`` sammelt alle Befunde für ``einstellungen pruefen``
+  (Fehler, Warnungen, Hinweise — ohne Werte).
 * ``wert_aus_text`` liest den ``WERT`` der CLI (Text, wo das Modell Text erwartet, D17).
 """
 
@@ -35,7 +38,15 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 from types import UnionType
-from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    Union,
+    get_args,
+    get_origin,
+)
 
 from pydantic import BaseModel, ValidationError
 
@@ -48,16 +59,19 @@ from accounti.einstellungen.inventar import (
     KONTOFELDER,
     LADER,
     MODELL,
+    UMZUG,
     info,
 )
 from accounti.einstellungen.leser import (
     FEHLT,
     Art,
     KonfigurationError,
+    aktuelles_kuerzel,
     datei_abschnitt,
     gespeichert,
     herkunft_roh,
     lies_abschnitt,
+    lies_datei,
     mit_quelle,
     normalform,
     parse_text,
@@ -782,6 +796,347 @@ def herkunft(pfad: str | Path, name: str) -> Herkunft:
     )
 
 
+def abweichungen(pfad: str | Path) -> list[str]:
+    """Die Abschnitte, deren Datei normalisiert vom Stand der Datenbank abweicht — nur
+    Namen, für die Startmeldung von ``serve`` (D23, A116)."""
+    return [
+        name
+        for name, i in ABSCHNITTE.items()
+        if i.ziel != "datei" and abweichend(pfad, name)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Gesamtprüfung: einstellungen pruefen (A43, A53, A122, D6, D7, D16, D21, D22)
+# ---------------------------------------------------------------------------
+
+Stufe = Literal["fehler", "warnung", "hinweis"]
+
+
+@dataclass(frozen=True)
+class Befund:
+    """Ein Befund von ``pruefe_alles`` — ``fehler`` machen ``einstellungen pruefen``
+    rot. Der Text nennt Abschnitte und Felder, nie Werte (A116)."""
+
+    stufe: Stufe
+    abschnitt: str
+    text: str
+
+
+def _befunde_versionen(s: Session, pfad: Path) -> list[Befund]:
+    """Hash-Kette, Journal je Version und Platzhalter in Versionen (Fehler, D7/H1);
+    unvollständige Versionen (Warnung)."""
+    from accounti.db.repo_einstellungen import lade_versionen, pruefe_kette
+    from accounti.einstellungen.dienst import VORGANG
+    from accounti.pruefung.journal import lade_journal
+
+    befunde = [
+        Befund("fehler", text.split(" ", 1)[0], text) for text in pruefe_kette(s)
+    ]
+    belegt = {e.bezug for e in lade_journal(s, vorgang=VORGANG)}
+    neueste: dict[str, Any] = {}
+    for v in lade_versionen(s):
+        neueste[v.abschnitt] = v
+        wo = f"Version {v.version}"
+        if f"einstellung:{v.abschnitt}:v{v.version}" not in belegt:
+            befunde.append(
+                Befund(
+                    "fehler",
+                    v.abschnitt,
+                    f"{wo} ohne Journaleintrag — an accounti vorbei geschrieben",
+                )
+            )
+        # accounti speichert keine Platzhalter; einer gilt nur an einer Stelle, an der
+        # die Datei selbst einen hat (dann aus der Datei, auch umbenannt, G-N3)
+        erlaubt = {
+            stelle
+            for stelle, _ in platzhalterblaetter(
+                datei_abschnitt(pfad, v.abschnitt) or {}
+            )
+        }
+        for stelle, _ in platzhalterblaetter(v.daten):
+            if stelle not in erlaubt:
+                befunde.append(
+                    Befund(
+                        "fehler",
+                        v.abschnitt,
+                        f"{wo}: {pfadtext(v.abschnitt, stelle)} enthält einen "
+                        "Platzhalter ${…} — accounti speichert keine, an accounti "
+                        "vorbei geschrieben",
+                    )
+                )
+    for abschnitt, v in neueste.items():
+        if not v.vollstaendig:
+            befunde.append(
+                Befund(
+                    "warnung",
+                    abschnitt,
+                    f"Version {v.version} ist unvollständig, es fehlen: "
+                    + ", ".join(v.fehlend or ["?"]),
+                )
+            )
+    return befunde
+
+
+def _befunde_gueltigkeit(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]:
+    """Alle Lader auf dem wirksamen Stand (Prüfmodus) und die Querprüfungen: ein
+    Fehler in einer Version ist ein Fehler, einer in der Datei oder im Standard eine
+    Warnung (D16). Fehlende Pflichtfelder einer unvollständigen Version meldet
+    ``_befunde_versionen``; Stellen mit Platzhalter der Datei sind nicht prüfbar."""
+    namen = [n for n, i in ABSCHNITTE.items() if i.ziel != "datei"]
+    with pruefmodus():
+        lauf = _lauf(prueflader(), pfad, set(namen))
+    platzhalter = _platzhalterstellen(pfad, set(namen))
+    quer = querpruefungen(
+        None,
+        pfad,
+        {
+            a: lies_abschnitt(pfad, a)
+            for a in sorted({m.partition(".")[0] for m in KONTOFELDER} | {"zahlung"})
+            if arten[a].art != "standard"
+        },
+    )
+    befunde: list[Befund] = []
+    gesehen: set[tuple[str, str]] = set()
+    for f in [*(f for liste in lauf.values() for f in liste), *quer.fehler]:
+        if (f.feld, f.text) in gesehen:
+            continue
+        gesehen.add((f.feld, f.text))
+        abschnitt = _abschnitt_von(f.feld)
+        h = arten.get(abschnitt)
+        if any(f.feld == p or f.feld.startswith(f"{p}.") for p in platzhalter):
+            befunde.append(
+                Befund(
+                    "hinweis", abschnitt, f"{f} — nicht prüfbar ohne Umgebungsvariable"
+                )
+            )
+        elif h is not None and h.art == "datenbank":
+            if f.art in info(abschnitt).unvollstaendig_erlaubt:
+                continue  # steht unter „unvollständig“
+            befunde.append(Befund("fehler", abschnitt, f"{f} (Version {h.version})"))
+        elif h is None or h.art == "standard":  # nicht eingerichtet
+            befunde.append(Befund("hinweis", abschnitt, f"{f} (nicht eingerichtet)"))
+        else:
+            befunde.append(Befund("warnung", abschnitt, f"{f} (Datei)"))
+    for text in quer.hinweise:  # unpassender Standard (D16)
+        befunde.append(Befund("warnung", _abschnitt_von(text), text))
+    return befunde
+
+
+def _befunde_datei(
+    s: Session, pfad: Path, arten: Mapping[str, Herkunft]
+) -> list[Befund]:
+    """Unbekannte Abschnitte und Felder der Datei, Festlegung trotz Versionen,
+    Abweichung von der Datenbank (D23), Kontenrahmen unter ``mandant`` (N1, A53)."""
+    from accounti.db.repo_einstellungen import neueste_versionen
+
+    befunde: list[Befund] = []
+    datei = lies_datei(pfad)
+    for name in datei:
+        if name not in ABSCHNITTE:
+            befunde.append(Befund("warnung", name, "unbekannter Abschnitt der Datei"))
+    for name, i in ABSCHNITTE.items():
+        roh = datei_abschnitt(pfad, name)
+        if roh and i.ziel != "datei":
+            for f in unbekannte_felder(name, roh):
+                if f.feld not in UMZUG:  # eigener Befund unten (N1)
+                    befunde.append(Befund("warnung", name, f"{f} (Datei)"))
+    versionen = neueste_versionen(s)
+    for name, h in arten.items():
+        if h.art == "festgelegt" and versionen.get(name):
+            befunde.append(
+                Befund(
+                    "hinweis",
+                    name,
+                    f"in der Datei festgelegt — die {versionen[name]} Version(en) der "
+                    "Datenbank werden nicht verwendet",
+                )
+            )
+        if h.art == "datenbank" and h.abweichend:
+            weg = (
+                f"übernehmen: accounti einstellungen uebernehmen --aus-datei {name} "
+                "--grund …"
+            )
+            if h.datei_geaendert:
+                befunde.append(
+                    Befund(
+                        "warnung",
+                        name,
+                        f"die Datei wurde nach Version {h.version} geändert und weicht "
+                        f"ab — es gilt die Datenbank; {weg}",
+                    )
+                )
+            else:
+                befunde.append(
+                    Befund(
+                        "hinweis",
+                        name,
+                        f"die Datei weicht ab — es gilt Version {h.version} der "
+                        f"Datenbank; {weg}",
+                    )
+                )
+    mandant = lies_abschnitt(pfad, "mandant")
+    if mandant.get("kontenrahmen") and not lies_abschnitt(pfad, "buchhaltung").get(
+        "kontenrahmen"
+    ):
+        befunde.append(
+            Befund(
+                "warnung",
+                "mandant",
+                "kontenrahmen steht nur unter mandant — er gehört nach "
+                "buchhaltung.kontenrahmen (beim Übernehmen zieht er dorthin)",
+            )
+        )
+    return befunde
+
+
+def _befunde_fachlich(
+    pfad: Path, arten: Mapping[str, Herkunft], name_der_registry: str | None
+) -> list[Befund]:
+    """Zwei Steuernummern (A122), Name der Registry (D21), ``llm`` wirkt (D18)."""
+    befunde: list[Befund] = []
+    mandant = lies_abschnitt(pfad, "mandant")
+    eigene, elster = (
+        str(mandant.get("steuernummer") or "").strip(),
+        str(lies_abschnitt(pfad, "elster").get("steuernummer") or "").strip(),
+    )
+    if eigene and elster and eigene != elster:
+        befunde.append(
+            Befund(
+                "warnung",
+                "elster",
+                "mandant.steuernummer und elster.steuernummer sind verschieden "
+                "gesetzt — ELSTER nimmt elster.steuernummer; gepflegt wird "
+                "mandant.steuernummer",
+            )
+        )
+    name = str(mandant.get("name") or "").strip()
+    if name_der_registry and name and name != name_der_registry.strip():
+        befunde.append(
+            Befund(
+                "hinweis",
+                "mandant",
+                "Name in der Registry (gesellschaften[].name) und mandant.name sind "
+                "verschieden — die Oberfläche zeigt den der Registry",
+            )
+        )
+    if arten["llm"].art in ("datei", "festgelegt"):
+        try:
+            with pruefmodus():
+                wirksam = flach(serialisiere(aufloesen(HAUPTLADER["llm"])(pfad)))
+        except KonfigurationError:
+            wirksam = {}
+        standard = standards().get("llm", {})
+        roh = flach(datei_abschnitt(pfad, "llm") or {})
+        anders = sorted(
+            k
+            for k, v in wirksam.items()
+            if k in roh and k in standard and v != standard[k]
+        )
+        if anders:
+            befunde.append(
+                Befund(
+                    "hinweis",
+                    "llm",
+                    ", ".join(f"llm.{k}" for k in anders)
+                    + " aus der Datei wirkt seit Baustein 10c — vorher galt immer der "
+                    "Standard",
+                )
+            )
+    return befunde
+
+
+def standards_geaendert(s: Session) -> dict[str, list[str]]:
+    """D6, G-M4: Abschnitt → Felder, deren Standard anders ist als zuletzt
+    festgehalten (ein Update) — nur, wenn die Datenbank Versionen hat."""
+    from accounti.db.repo_einstellungen import neueste_versionen
+    from accounti.einstellungen.dienst import festgehaltene_standards
+
+    if not neueste_versionen(s):
+        return {}
+    bisher = festgehaltene_standards(s)
+    geaendert = {}
+    for abschnitt, neu in sorted(standards().items()):
+        alt = bisher.get(abschnitt, {})
+        felder = sorted(k for k in set(alt) | set(neu) if alt.get(k) != neu.get(k))
+        if felder:
+            geaendert[abschnitt] = felder
+    return geaendert
+
+
+def _befunde_standards(s: Session) -> list[Befund]:
+    return [
+        Befund(
+            "warnung",
+            abschnitt,
+            f"Standards seit dem letzten Festhalten geändert ({', '.join(felder)}) "
+            "— nach dem Update accounti db upgrade ausführen",
+        )
+        for abschnitt, felder in standards_geaendert(s).items()
+    ]
+
+
+def _befunde_geheimnisse(s: Session, kuerzel: str) -> list[Befund]:
+    """D22: Geheimnisse, die sich mit dem jetzigen Schlüssel nicht öffnen lassen."""
+    from accounti.bank.tresor import UMGEBUNG, TresorError, entschluessele
+    from accounti.db.repo_einstellungen import lade_chiffrate
+
+    schluessel = os.environ.get(UMGEBUNG)
+    befunde = []
+    for name, chiffrat in sorted(lade_chiffrate(s).items()):
+        abschnitt = name.split(".", 1)[0]
+        if not schluessel:
+            befunde.append(
+                Befund(
+                    "warnung",
+                    abschnitt,
+                    f"Geheimnis {name} ist gesetzt, aber {UMGEBUNG} fehlt — es bleibt "
+                    "verschlossen",
+                )
+            )
+            continue
+        try:
+            entschluessele(chiffrat, schluessel, f"{kuerzel}:{name}")["wert"]
+        except (TresorError, KeyError, ValueError):
+            befunde.append(
+                Befund(
+                    "warnung",
+                    abschnitt,
+                    f"Geheimnis {name} lässt sich nicht entschlüsseln (anderer "
+                    "Schlüssel oder andere Gesellschaft) — neu setzen: accounti "
+                    f"einstellungen geheimnis setzen {name}",
+                )
+            )
+    return befunde
+
+
+_REIHENFOLGE = {"fehler": 0, "warnung": 1, "hinweis": 2}
+
+
+def pruefe_alles(
+    s: Session,
+    pfad: str | Path,
+    *,
+    name_der_registry: str | None = None,
+    kuerzel: str | None = None,
+) -> list[Befund]:
+    """Alle Befunde zu Datei, Datenbank und Standards (Plan Schritt 13), Fehler zuerst.
+    ``name_der_registry``: der Name der Gesellschaft in der Registry (D21);
+    ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22). Die Empfehlung
+    „Vier-Augen für Steuermeldungen“ kommt mit dem Feld in P4c."""
+    pfad = Path(pfad)
+    arten = {n: herkunft(pfad, n) for n, i in ABSCHNITTE.items() if i.ziel != "datei"}
+    befunde = [
+        *_befunde_versionen(s, pfad),
+        *_befunde_gueltigkeit(pfad, arten),
+        *_befunde_datei(s, pfad, arten),
+        *_befunde_fachlich(pfad, arten, name_der_registry),
+        *_befunde_standards(s),
+        *_befunde_geheimnisse(s, kuerzel or aktuelles_kuerzel()),
+    ]
+    return sorted(befunde, key=lambda b: _REIHENFOLGE[b.stufe])
+
+
 # ---------------------------------------------------------------------------
 # WERT der CLI (D17)
 # ---------------------------------------------------------------------------
@@ -839,17 +1194,21 @@ def wert_aus_text(ziel: str, text: str) -> Any:
 __all__ = [
     "HAUPTLADER",
     "OHNE_PRUEFUNG",
+    "Befund",
     "Herkunft",
     "Pruefergebnis",
     "abweichend",
+    "abweichungen",
     "aufloesen",
     "flach",
     "herkunft",
     "modell",
+    "pruefe_alles",
     "prueflader",
     "querpruefungen",
     "serialisiere",
     "standards",
+    "standards_geaendert",
     "unbekannte_felder",
     "validiere",
     "wert_aus_text",

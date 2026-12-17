@@ -1172,6 +1172,13 @@ class GeheimnisError(KonfigurationError):
     oder Chiffrat einer anderen Gesellschaft (D22). Die Meldung nennt nur den Namen."""
 
 
+def aktuelles_kuerzel() -> str:
+    """Kürzel der Gesellschaft des Stands — Bezug der Geheimnisse (D22); ohne Registry
+    bzw. ohne Stand ``standard``."""
+    stand = _STAND.get()
+    return (stand._wurzel().kuerzel if stand is not None else None) or OHNE_REGISTRY
+
+
 def geheimnis(name: str, umgebung: Mapping[str, str] | None = None) -> str | None:
     """Klartext des Geheimnisses ``name`` aus dem Schnappschuss des Stands — nur für
     die vier Verbrauchsstellen (``inventar.GEHEIMFELDER``, Strukturtest) und nur, wenn
@@ -1194,9 +1201,10 @@ def geheimnis(name: str, umgebung: Mapping[str, str] | None = None) -> str | Non
             "verschlossen"
         )
         raise GeheimnisError(msg)
-    kuerzel = stand._wurzel().kuerzel or OHNE_REGISTRY
     try:
-        return entschluessele(chiffrat, schluessel, f"{kuerzel}:{name}")["wert"]
+        return entschluessele(chiffrat, schluessel, f"{aktuelles_kuerzel()}:{name}")[
+            "wert"
+        ]
     except (TresorError, KeyError, ValueError):
         msg = (
             f"Geheimnis {name} lässt sich nicht entschlüsseln (anderer Schlüssel oder "

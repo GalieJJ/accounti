@@ -305,3 +305,66 @@ def test_name_ohne_registry_beim_start_aus_der_datenbank(tmp_path, monkeypatch):
         assert dienste.gesellschaften["b"].name == "Beta Rahmen KG"
     finally:
         dienste.schliesse()
+
+
+def test_serve_meldet_abweichung_ohne_werte(tmp_path, monkeypatch, caplog):
+    """A43, D23 (aus Schritt 3 hierher, G-M3): ``serve`` nennt beim Start je
+    Gesellschaft Anzahl und Namen der abweichenden Abschnitte — nie Werte (A116); dazu
+    geänderte Standards (D6)."""
+    from typer.testing import CliRunner
+
+    from accounti.api import server
+    from accounti.cli import app
+    from accounti.einstellungen import pruefung
+    from accounti.einstellungen.dienst import Bestaetigung, setze_feld
+    from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+    from tests.gesellschaft_hilfe import zwei_gesellschaften
+
+    u = zwei_gesellschaften(tmp_path)
+    engine, fabrik = session_factory(u.db["a"])
+    for ziel, wert in (
+        ("mandant.bank.iban", "DE89370400440532013000"),
+        ("mandant.rechnung.zahlungsziel_tage", 21),
+    ):
+        quelle = DatenbankQuelle(u.db["a"])
+        with mit_quelle(quelle, u.config["a"]), fabrik() as s:
+            setze_feld(
+                s,
+                u.config["a"],
+                ziel,
+                wert,
+                person="erika",
+                grund="Probe",
+                quelle="cli",
+                bestaetigung=Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+                berechtigte=lambda recht: None,
+            )
+            s.commit()
+    engine.dispose()
+    gestartet: list[object] = []
+    monkeypatch.setattr(server, "starte", lambda *a: gestartet.append(a))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(u.registry))
+    caplog.set_level(logging.DEBUG)
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert gestartet
+    assert (
+        "Einstellungen a: 1 Abschnitt weicht von der Datei ab (mandant) — es gilt die "
+        "Datenbank; Einzelheiten: accounti einstellungen pruefen"
+    ) in " ".join(r.output.split())
+    assert "Einstellungen b:" not in r.output
+    assert "Standards" not in r.output
+    for wert in ("DE89370400440532013000", "21", "erika"):
+        assert wert not in r.output and wert not in caplog.text
+    jetzt = pruefung.standards()
+    jetzt["kasse"]["konto"] = "9999"
+    monkeypatch.setattr(pruefung, "standards", lambda: jetzt)
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert (
+        "Einstellungen a: Standards seit dem letzten Festhalten geändert (kasse) — "
+        "accounti db upgrade ausführen"
+    ) in " ".join(r.output.split())
+    assert "9999" not in r.output

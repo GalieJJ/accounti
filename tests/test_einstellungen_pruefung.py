@@ -1,0 +1,458 @@
+"""Herkunft, Abweichung und ``pruefe_alles`` (Baustein 10c P4b, Schritt 13; Spec A43
+Fachkern, A53, A122, AK27, AK80, AK81 P4-Teil; Plan D6, D7, D22, D23, G-N3, H1).
+
+``pruefe_alles`` sammelt Befunde je Stufe: Fehler (Kette, Version ohne Journal,
+Platzhalter in der Datenbank, ungültige Version) machen ``einstellungen pruefen`` rot;
+Warnungen und Hinweise nicht. Kein Befund nennt einen Wert, der ein Geheimnis oder
+eine Bankverbindung sein könnte.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy.orm import Session, sessionmaker
+
+from accounti.db import init_db, session_factory
+from accounti.db.repo_einstellungen import fuege_version_an, lade_versionen
+from accounti.db.tabellen_einstellungen import EinstellungRow
+from accounti.einstellungen import pruefung
+from accounti.einstellungen.dienst import (
+    Bestaetigung,
+    setze_abschnitt,
+    setze_feld,
+    setze_geheimnis,
+    uebernehme_aus_datei,
+)
+from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+from accounti.einstellungen.pruefung import Befund, herkunft, pruefe_alles
+from tests.test_einstellungen_dienst import MANDANT, VERSAND
+
+OHNE = Bestaetigung(k2=True, verfahren="ohne_benutzer")
+IBAN = "DE89370400440532013000"
+
+
+def ohne_benutzer(recht):  # noqa: ANN001, ANN201
+    return None
+
+
+@dataclass
+class Umgebung:
+    url: str
+    fabrik: sessionmaker[Session]
+    ordner: Path
+
+    @property
+    def pfad(self) -> Path:
+        return self.ordner / "accounti.yaml"
+
+    def konfig(self, text: str) -> Path:
+        self.pfad.write_text(text, encoding="utf-8")
+        return self.pfad
+
+    def setze(self, ziel: str, wert) -> None:  # noqa: ANN001
+        with mit_quelle(DatenbankQuelle(self.url)), self.fabrik() as s:
+            setze_feld(
+                s,
+                self.pfad,
+                ziel,
+                wert,
+                person="jan",
+                grund="Probe",
+                quelle="cli",
+                bestaetigung=OHNE,
+                berechtigte=ohne_benutzer,
+            )
+            s.commit()
+
+    def befunde(self, **kw) -> list[Befund]:  # noqa: ANN003
+        with mit_quelle(DatenbankQuelle(self.url)), self.fabrik() as s:
+            return pruefe_alles(s, self.pfad, **kw)
+
+    def herkunft(self, name: str):  # noqa: ANN201
+        with mit_quelle(DatenbankQuelle(self.url)):
+            return herkunft(self.pfad, name)
+
+
+@pytest.fixture
+def u(tmp_path) -> Umgebung:
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    umgebung = Umgebung(url, fabrik, tmp_path)
+    umgebung.konfig(MANDANT)
+    yield umgebung
+    engine.dispose()
+
+
+def _versionen(u: Umgebung, abschnitt: str):  # noqa: ANN202
+    with u.fabrik() as s:
+        return lade_versionen(s, abschnitt)
+
+
+def _je(befunde: list[Befund], stufe: str) -> list[str]:
+    return [f"{b.abschnitt}: {b.text}" for b in befunde if b.stufe == stufe]
+
+
+def _alle(befunde: list[Befund]) -> str:
+    return "\n".join(f"{b.stufe} {b.abschnitt}: {b.text}" for b in befunde)
+
+
+# ---------------------------------------------------------------------------
+# Herkunft (A43, D23)
+# ---------------------------------------------------------------------------
+
+
+def test_herkunft_jeder_art(u):
+    u.konfig(
+        MANDANT
+        + "buchhaltung: {kontenrahmen: SKR03}\n"
+        + "server: {port: 8455}\n"
+        + "kasse: {konto: '1000'}\n"
+        + "einstellungen: {festgelegt: [kasse]}\n"
+    )
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    h = u.herkunft("mandant")
+    assert (h.art, h.version, h.person) == ("datenbank", 1, "jan")
+    heute = datetime.now().strftime("%d.%m.%Y")
+    assert h.text().startswith(f"mandant: Datenbank, Version 1 vom {heute}, jan")
+    assert h.abweichend  # die Datei sagt 14
+    assert "die Datei weicht ab" in h.text()
+    assert u.herkunft("buchhaltung").art == "datei"
+    assert u.herkunft("buchhaltung").text() == (
+        f"buchhaltung: Datei {u.pfad} (noch keine Version in der Datenbank)"
+    )
+    assert u.herkunft("kasse").art == "festgelegt"
+    assert "festgelegt" in u.herkunft("kasse").text()
+    assert u.herkunft("server").art == "betrieb"
+    assert u.herkunft("datev").art == "standard"
+    assert u.herkunft("datev").text().startswith("datev: Standard")
+
+
+def test_fehlender_abschnitt_keine_abweichung(u):
+    """Ein Abschnitt, der in der Datei fehlt, weicht nicht ab (D23)."""
+    u.setze("zahlung.hoechstbetrag", 500)
+    h = u.herkunft("zahlung")
+    assert h.art == "datenbank" and not h.abweichend and h.datei is None
+    assert not any("weicht ab" in b.text for b in u.befunde())
+    with mit_quelle(DatenbankQuelle(u.url)):
+        assert pruefung.abweichungen(u.pfad) == []
+
+
+def test_abweichung_normalisiert(u):
+    """Gleiche Werte in anderer Schreibweise (Text statt Zahl, Platzhalter statt
+    Wert) sind keine Abweichung — verglichen wird, was das Modell daraus macht."""
+    u.setze("mandant.rechnung.zahlungsziel_tage", 14)  # wie die Datei
+    assert not u.herkunft("mandant").abweichend
+    u.konfig(MANDANT.replace("zahlungsziel_tage: 14", "zahlungsziel_tage: '14'"))
+    assert not u.herkunft("mandant").abweichend
+    u.konfig(MANDANT.replace("zahlungsziel_tage: 14", "zahlungsziel_tage: 30"))
+    assert u.herkunft("mandant").abweichend
+    with mit_quelle(DatenbankQuelle(u.url)):
+        assert pruefung.abweichungen(u.pfad) == ["mandant"]
+
+
+# ---------------------------------------------------------------------------
+# Befunde: Fehler
+# ---------------------------------------------------------------------------
+
+
+def test_ohne_versionen_keine_fehler(u):
+    assert _je(u.befunde(), "fehler") == []
+
+
+def test_platzhalter_in_version_ist_fehler(u, monkeypatch):
+    """H1: Ein ``${…}`` in einer Version an einem Pfad, an dem die Datei keinen
+    Platzhalter hat, schreibt accounti nie selbst — ein Fehler."""
+    monkeypatch.setenv("HOME", "/home/geheim")
+    with u.fabrik() as s:
+        fuege_version_an(
+            s,
+            "versand",
+            {"betreff": "x ${HOME}"},
+            person="jan",
+            grund="roh",
+            quelle="cli",
+        )
+        s.commit()
+    fehler = _je(u.befunde(), "fehler")
+    assert any("versand.betreff" in f and "Platzhalter" in f for f in fehler), fehler
+    assert not any("/home/geheim" in f for f in fehler)
+
+
+def test_umbenannte_variable_kein_fehler(u, monkeypatch):
+    """G-N3: Die Version speichert keinen Platzhalter; benennt die Datei die
+    Variable um, gilt die neue — kein Befund zu ``versand``."""
+    monkeypatch.setenv("SMTP_PASS", "eins")
+    monkeypatch.setenv("SMTP_PASSWORT", "zwei")
+    u.konfig(MANDANT + VERSAND)
+    u.setze("versand.betreff", "Rechnung {nummer}")
+    (v,) = _versionen(u, "versand")
+    assert "passwort" not in v.daten.get("smtp", {})
+    betreff = "  betreff: 'Rechnung {nummer}'\n"
+    u.konfig(MANDANT + VERSAND.replace("${SMTP_PASS}", "${SMTP_PASSWORT}") + betreff)
+    assert [b for b in u.befunde() if b.abschnitt == "versand"] == []
+    # eine Version mit Platzhalter (an accounti vorbei) an einer Stelle, an der die
+    # Datei — umbenannt — selbst einen hat: kein Befund zum Platzhalter
+    datei = VERSAND.replace("benutzer: r@muster.example", "benutzer: ${SMTP_USER}")
+    u.konfig(MANDANT + datei)
+    with u.fabrik() as s:
+        fuege_version_an(
+            s,
+            "versand",
+            {"smtp": {"host": "smtp.muster.example", "benutzer": "${SMTP_BENUTZER}"}},
+            person="x",
+            grund="roh",
+            quelle="cli",
+        )
+        s.commit()
+    assert not any("Platzhalter" in b.text for b in u.befunde())
+    u.konfig(MANDANT + VERSAND)  # ohne Platzhalter an dieser Stelle: Fehler
+    (befund,) = [b for b in u.befunde() if "Platzhalter" in b.text]
+    assert befund.stufe == "fehler" and "versand.smtp.benutzer" in befund.text
+
+
+def test_kette_gebrochen_fehler(u):
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    with u.fabrik() as s:
+        (v1,) = lade_versionen(s, "mandant")
+        s.add(
+            EinstellungRow(
+                abschnitt="mandant",
+                version=2,
+                daten="{}",
+                schema_version=1,
+                vollstaendig=True,
+                fehlend="[]",
+                person="x",
+                grund="x",
+                quelle="cli",
+                erstellt_am=datetime.now(),
+                vorgaenger_hash=v1.hash,
+                hash="0" * 64,
+            )
+        )
+        s.commit()
+    fehler = _je(u.befunde(), "fehler")
+    assert any("mandant" in f and "Hash" in f for f in fehler), fehler
+
+
+def test_version_ohne_journal_fehler(u):
+    with u.fabrik() as s:
+        fuege_version_an(
+            s, "kasse", {"konto": "1000"}, person="x", grund="roh", quelle="cli"
+        )
+        s.commit()
+    fehler = _je(u.befunde(), "fehler")
+    assert "kasse: Version 1 ohne Journaleintrag" in "\n".join(fehler), fehler
+    u.setze("kasse.konto", "1010")  # mit Journaleintrag
+    fehler = _je(u.befunde(), "fehler")
+    assert not any("Version 2" in f for f in fehler), fehler
+
+
+def test_ungueltige_version_fehler_ungueltige_datei_warnung(u):
+    """D16: Ein ungültiger Wert in einer Version ist ein Fehler, einer in der Datei
+    eine Warnung (die Datei gehört dem Betreiber)."""
+    u.konfig(MANDANT + "kasse: {konto: '1000'}\nmahnwesen: {stufen: keine}\n")
+    with u.fabrik() as s:
+        fuege_version_an(
+            s, "kasse", {"konto": 1000.5}, person="x", grund="roh", quelle="cli"
+        )
+        s.commit()
+    befunde = u.befunde()
+    assert any(b.abschnitt == "kasse" for b in befunde if b.stufe == "fehler"), _alle(
+        befunde
+    )
+    assert any(b.abschnitt == "mahnwesen" for b in befunde if b.stufe == "warnung"), (
+        _alle(befunde)
+    )
+    assert not any(b.abschnitt == "mahnwesen" for b in befunde if b.stufe == "fehler")
+
+
+# ---------------------------------------------------------------------------
+# Befunde: Warnungen und Hinweise
+# ---------------------------------------------------------------------------
+
+
+def test_standards_nach_update_warnung(u, monkeypatch):
+    """D6, G-M4: Weichen die Standards vom zuletzt festgehaltenen Stand ab (ein
+    Update), warnt die Prüfung — festgehalten wird mit ``accounti db upgrade``."""
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    assert not any("db upgrade" in b.text for b in u.befunde())
+    jetzt = pruefung.standards()
+    jetzt["kasse"]["konto"] = "9999"
+    monkeypatch.setattr(pruefung, "standards", lambda: jetzt)
+    (befund,) = [b for b in u.befunde() if "db upgrade" in b.text]
+    assert (befund.stufe, befund.abschnitt) == ("warnung", "kasse")
+    assert "(konto)" in befund.text and "9999" not in befund.text
+
+
+def test_abweichung_ist_hinweis(u):
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)  # Datei: 14, beim Schreiben
+    befunde = [b for b in u.befunde() if b.abschnitt == "mandant"]
+    assert [b.stufe for b in befunde if "weicht ab" in b.text] == ["hinweis"]
+    assert not any("21" in b.text or "14" in b.text for b in befunde)
+
+
+def test_datei_nach_version_geaendert_ist_warnung(u):
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    u.konfig(MANDANT.replace("zahlungsziel_tage: 14", "zahlungsziel_tage: 30"))
+    (befund,) = [b for b in u.befunde() if "weicht ab" in b.text]
+    assert befund.stufe == "warnung" and befund.abschnitt == "mandant"
+    assert "nach Version 1 geändert" in befund.text
+    assert "uebernehmen --aus-datei mandant" in befund.text
+
+
+def test_uebernehmen_beseitigt_die_abweichung(u):
+    """AK27 (Fachkern): sichtbar, dann „Datei-Stand übernehmen“ → neue Version, keine
+    Abweichung mehr."""
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    assert u.herkunft("mandant").abweichend
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = uebernehme_aus_datei(
+            s,
+            u.pfad,
+            ["mandant"],
+            person="jan",
+            grund="Datei gilt",
+            bestaetigung=OHNE,
+            berechtigte=ohne_benutzer,
+        )
+        s.commit()
+    assert ergebnis.versionen == {"mandant": 2}
+    assert not u.herkunft("mandant").abweichend
+    assert not any("weicht ab" in b.text for b in u.befunde())
+
+
+def test_kontenrahmen_nur_unter_mandant_warnt(u):
+    """AK80, A53/N1: ``kontenrahmen`` nur unter ``mandant`` — Warnung."""
+    u.konfig(MANDANT + "  kontenrahmen: SKR03\n")
+    (befund,) = [b for b in u.befunde() if "kontenrahmen" in b.text]
+    assert befund.stufe == "warnung" and "buchhaltung.kontenrahmen" in befund.text
+    u.konfig(MANDANT + "buchhaltung: {kontenrahmen: SKR03}\n")
+    assert not any("kontenrahmen" in b.text for b in u.befunde())
+
+
+def test_zwei_steuernummern_warnung(u):
+    """AK81 (P4-Teil), A122: beide gesetzt und verschieden — Warnung ohne Werte."""
+    u.konfig(
+        MANDANT
+        + "  steuernummer: 143/123/45678\n"
+        + "elster: {steuernummer: 143/123/45679}\n"
+    )
+    (befund,) = [b for b in u.befunde() if "steuernummer" in b.text]
+    assert befund.stufe == "warnung"
+    assert "45678" not in befund.text and "45679" not in befund.text
+    u.konfig(
+        MANDANT
+        + "  steuernummer: 143/123/45678\n"
+        + "elster: {steuernummer: 143/123/45678}\n"
+    )
+    assert not any("steuernummer" in b.text for b in u.befunde())
+
+
+def test_vollstaendig_false_nennt_felder(u):
+    u.konfig("")
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        setze_abschnitt(
+            s,
+            u.pfad,
+            "mandant",
+            {"name": "Muster GmbH"},
+            person="jan",
+            grund="Assistent",
+            quelle="assistent",
+            bestaetigung=OHNE,
+            berechtigte=ohne_benutzer,
+        )
+        s.commit()
+    (befund,) = [b for b in u.befunde() if "unvollständig" in b.text]
+    assert befund.stufe == "warnung" and befund.abschnitt == "mandant"
+    assert "mandant.anschrift" in befund.text
+
+
+def test_datei_befunde(u, monkeypatch):
+    """Unbekannte Abschnitte und Felder der Datei (Warnung), Festlegung trotz
+    Versionen (Hinweis), Name der Registry ≠ ``mandant.name`` (Hinweis), ``llm``-Werte,
+    die seit 10c wirken (Hinweis)."""
+    u.setze("kasse.konto", "1010")
+    u.konfig(
+        MANDANT
+        + "  telefonn: '0123'\n"
+        + "kasse: {konto: '1000'}\n"
+        + "einstellungen: {festgelegt: [kasse]}\n"
+        + "gibtsnicht: {a: 1}\n"
+        + "llm: {auto_buchen_schwelle: 0.8, pruefung_schwelle: 0.7}\n"
+    )
+    assert not any(
+        "Registry" in b.text for b in u.befunde(name_der_registry="Muster GmbH")
+    )
+    befunde = u.befunde(name_der_registry="Muster AG")
+    text = _alle(befunde)
+    assert "warnung gibtsnicht: unbekannter Abschnitt" in text
+    assert "warnung mandant: mandant.telefonn: unbekanntes Feld" in text
+    assert "hinweis kasse: in der Datei festgelegt" in text
+    assert "hinweis mandant: Name in der Registry" in text
+    (llm,) = [b for b in befunde if b.abschnitt == "llm"]
+    assert llm.stufe == "hinweis" and "auto_buchen_schwelle" in llm.text
+    assert "wirkt seit" in llm.text
+    assert "pruefung_schwelle" not in llm.text  # wie der Standard
+
+
+def test_geheimnis_nicht_entschluesselbar_warnung(u, monkeypatch):
+    """D22: Ein Geheimnis, das sich mit dem jetzigen Schlüssel nicht entschlüsseln
+    lässt (anderer Schlüssel, andere Gesellschaft), ist eine Warnung — ohne Wert."""
+    from accounti.bank.tresor import neuer_schluessel
+
+    schluessel = neuer_schluessel()
+    with u.fabrik() as s:
+        setze_geheimnis(
+            s, "standard", "llm.api_key", "sk-4711", person="jan", schluessel=schluessel
+        )
+        s.commit()
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", schluessel)
+    assert not any("Geheimnis" in b.text for b in u.befunde())
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", neuer_schluessel())
+    (befund,) = [b for b in u.befunde() if "Geheimnis" in b.text]
+    assert befund.stufe == "warnung" and "nicht entschlüsseln" in befund.text
+    assert "sk-4711" not in befund.text
+    monkeypatch.delenv("ACCOUNTI_SCHLUESSEL")
+    (befund,) = [b for b in u.befunde() if "Geheimnis" in b.text]
+    assert "ACCOUNTI_SCHLUESSEL fehlt" in befund.text
+
+
+def test_keine_werte_in_befunden(u):
+    """A116: Bankverbindung und Namen erscheinen in keinem Befund."""
+    u.setze("mandant.bank.iban", "DE02120300000000202051")
+    u.konfig(MANDANT.replace("rechnung: {zahlungsziel_tage: 14}", "rechnung: {}"))
+    text = _alle(u.befunde(name_der_registry="Andere GmbH"))
+    for wert in (IBAN, "DE02120300000000202051", "Erika", "Muster GmbH", "Andere"):
+        assert wert not in text, wert
+
+
+def test_unpassender_standard_nur_warnung(u):
+    """D16, M10: SKR03-Skontokonten als Standard unter SKR04 — eine Warnung, kein
+    Fehler (gesetzte Werte prüft das Speichern)."""
+    u.konfig(MANDANT + "buchhaltung: {kontenrahmen: SKR04}\n")
+    befunde = [b for b in u.befunde() if b.abschnitt == "buchhaltung"]
+    assert befunde and {b.stufe for b in befunde} == {"warnung"}
+    assert any("skonto_erhalten" in b.text and "Standard" in b.text for b in befunde)
+
+
+def test_nicht_eingerichteter_abschnitt_ist_hinweis(u):
+    """Ein Abschnitt, der weder in der Datei noch in der Datenbank steht (etwa
+    ``versand``), ist ein Hinweis — keine Warnung."""
+    (befund,) = [b for b in u.befunde() if b.abschnitt == "versand"]
+    assert befund.stufe == "hinweis" and "nicht eingerichtet" in befund.text
+
+
+def test_beispielkonfiguration_ohne_fehler_und_warnung(u):
+    """AK80 (P4-Teil): Die Beispielkonfiguration ohne Datenbank-Version ergibt weder
+    Fehler noch Warnungen (auch keinen unbekannten Abschnitt)."""
+    beispiel = Path(__file__).parents[1] / "config" / "accounti.example.yaml"
+    u.konfig(beispiel.read_text(encoding="utf-8"))
+    befunde = u.befunde()
+    assert [b for b in befunde if b.stufe != "hinweis"] == [], _alle(befunde)

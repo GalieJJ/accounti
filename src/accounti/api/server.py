@@ -36,6 +36,42 @@ def starte(dienste: Dienste, host: str, port: int) -> None:  # pragma: no cover
     uvicorn.run(erstelle_app(dienste), **uvicorn_optionen(dienste, host, port))
 
 
+def einstellungsstand(dienste: Dienste) -> list[str]:
+    """Je Gesellschaft eine Zeile, wenn ihre Datei von der Datenbank abweicht (Anzahl
+    und Abschnittsnamen, A43, D23) bzw. die Standards sich seit dem Festhalten
+    geändert haben (D6) — nie Werte (A116)."""
+    from accounti.einstellungen.leser import mit_quelle
+    from accounti.einstellungen.pruefung import abweichungen, standards_geaendert
+    from accounti.konfiguration import KonfigurationError
+
+    zeilen = []
+    for kuerzel, g in dienste.gesellschaften.items():
+        try:
+            with mit_quelle(dienste.quelle(kuerzel), g.konfiguration):
+                namen = abweichungen(g.konfiguration)
+            with dienste.datenbank(kuerzel) as s:
+                geaendert = standards_geaendert(s)
+        except KonfigurationError:
+            zeilen.append(
+                f"Einstellungen {kuerzel}: nicht prüfbar — accounti einstellungen "
+                "pruefen"
+            )
+            continue
+        if namen:
+            wie = "Abschnitt weicht" if len(namen) == 1 else "Abschnitte weichen"
+            zeilen.append(
+                f"Einstellungen {kuerzel}: {len(namen)} {wie} von der Datei ab "
+                f"({', '.join(namen)}) — es gilt die Datenbank; Einzelheiten: "
+                "accounti einstellungen pruefen"
+            )
+        if geaendert:
+            zeilen.append(
+                f"Einstellungen {kuerzel}: Standards seit dem letzten Festhalten "
+                f"geändert ({', '.join(geaendert)}) — accounti db upgrade ausführen"
+            )
+    return zeilen
+
+
 def starte_aus_cli(
     host: str | None, port: int | None, db: str, archiv: str, config: str
 ) -> None:
@@ -70,6 +106,8 @@ def starte_aus_cli(
                 "accounti benutzer anlegen NAME --rolle verwalter[/yellow]",
                 soft_wrap=True,
             )
+    for zeile in einstellungsstand(dienste):
+        console.print(f"[yellow]{escape(zeile)}[/yellow]", soft_wrap=True)
     if not os.environ.get(UMGEBUNG):
         console.print(
             f"[yellow]{UMGEBUNG} fehlt — ohne ihn lässt sich der zweite Faktor "
