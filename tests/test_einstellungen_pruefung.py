@@ -433,6 +433,15 @@ def test_datei_befunde(u, monkeypatch):
     assert "pruefung_schwelle" not in llm.text  # wie der Standard
 
 
+def test_feldname_in_der_datei_warnt(u):
+    """Prüfung P4b sicher-2: Ein Feldname statt des Datei-Schlüssels (``oss_roh``)
+    wirkt beim Lesen, `pruefen` warnt und nennt den Datei-Schlüssel."""
+    u.konfig(MANDANT + "  oss_roh: false\n")
+    (befund,) = [b for b in u.befunde() if "oss_roh" in b.text]
+    assert befund.stufe == "warnung"
+    assert "heißt es mandant.oss" in befund.text and befund.text.endswith("(Datei)")
+
+
 def test_geheimnis_nicht_entschluesselbar_warnung(u, monkeypatch):
     """D22: Ein Geheimnis, das sich mit dem jetzigen Schlüssel nicht entschlüsseln
     lässt (anderer Schlüssel, andere Gesellschaft), ist eine Warnung — ohne Wert."""

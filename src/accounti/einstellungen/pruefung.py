@@ -9,7 +9,10 @@
   Platzhalterblatt der Datei zählen nie (ohne Umgebungsvariable nicht prüfbar).
   Fehlerarten aus ``AbschnittInfo.unvollstaendig_erlaubt`` machen die Version
   unvollständig statt ungültig (M5).
-* ``unbekannte_felder`` meldet Schlüssel, die das Modell nicht kennt (M4).
+* ``unbekannte_felder`` meldet Schlüssel, die das Modell nicht kennt (M4), und
+  Feldnamen, die ein Modell mit ``populate_by_name`` neben dem Datei-Schlüssel (Alias)
+  annimmt (Art „feldname“, Prüfung P4b sicher-2); ``kanonisch`` stellt sie unter den
+  Datei-Schlüssel — wie das Modell liest: Steht der Alias da, gewinnt er.
 * ``querpruefungen``: Form und Kontoart der Kontofelder (M10), die eigene IBAN des
   Auftraggebers und die Regeln je Connector-Typ (D26) — Fehler nur für gesetzte Werte,
   ein unpassender Standard ist ein Hinweis.
@@ -213,6 +216,20 @@ def _felder_von(m: type[BaseModel]) -> dict[str, Any]:
     return namen
 
 
+def _feldnamen(m: type[BaseModel]) -> dict[str, str]:
+    """Feldname → Datei-Schlüssel (Alias) der Felder, die das Modell auch unter dem
+    Feldnamen annimmt (``populate_by_name``) — in Datei und Einstellungen gilt nur der
+    Datei-Schlüssel (Prüfung P4b sicher-2)."""
+    konfig = m.model_config
+    if not (konfig.get("validate_by_name") or konfig.get("populate_by_name")):
+        return {}
+    return {
+        name: f.alias
+        for name, f in m.model_fields.items()
+        if f.alias is not None and f.alias != name
+    }
+
+
 def _unbekannt(
     m: type[BaseModel],
     daten: Mapping[str, Any],
@@ -223,9 +240,15 @@ def _unbekannt(
     if m.model_config.get("extra") == "allow":
         return []
     felder = _felder_von(m)
+    feldnamen = _feldnamen(m)
     fehler: list[Feldfehler] = []
     for schluessel, wert in daten.items():
         pfad, hier = f"{vor}.{schluessel}", (*stelle, schluessel)
+        if schluessel in feldnamen:
+            ziel = f"{vor}.{feldnamen[schluessel]}"
+            text = f"Feldname des Modells — in Datei und Einstellungen heißt es {ziel}"
+            fehler.append(Feldfehler(pfad, text, "feldname", stelle=hier, ziel=ziel))
+            continue
         if schluessel not in felder:
             text = "unbekanntes Feld"
             vorschlag = difflib.get_close_matches(str(schluessel), list(felder), n=1)
@@ -283,11 +306,65 @@ def _connectoren(wert: Any) -> list[Feldfehler]:
 
 def unbekannte_felder(abschnitt: str, daten: Mapping[str, Any]) -> list[Feldfehler]:
     """Schlüssel in ``daten``, die das Modell des Abschnitts nicht kennt — mit
-    Vorschlag (``difflib``). Zuordnungen mit freien Schlüsseln sind offen."""
+    Vorschlag (``difflib``) — und Feldnamen statt Datei-Schlüssel (Art „feldname“,
+    ``ziel``: der Datei-Schlüssel). Zuordnungen mit freien Schlüsseln sind offen."""
     m = modell(abschnitt)
     if m is None:
         return []
     return _unbekannt(m, daten, abschnitt, (), abschnitt)
+
+
+def _knoten(daten: Any, stelle: tuple[Any, ...]) -> Any:
+    """Der Knoten an ``stelle`` (Schlüssel, ``("name", Wert)``, Index) — ``None``,
+    wenn es ihn nicht gibt."""
+    for segment in stelle:
+        if isinstance(segment, tuple):
+            daten = next(
+                (
+                    e
+                    for e in (daten if isinstance(daten, list) else [])
+                    if isinstance(e, Mapping) and e.get("name") == segment[1]
+                ),
+                None,
+            )
+        elif isinstance(segment, int):
+            ok = isinstance(daten, list) and segment < len(daten)
+            daten = daten[segment] if ok else None
+        else:
+            daten = daten.get(segment) if isinstance(daten, Mapping) else None
+        if daten is None:
+            return None
+    return daten
+
+
+def unter_alias(
+    daten: dict[str, Any], befunde: list[Feldfehler]
+) -> list[tuple[Feldfehler, bool]]:
+    """Stellt jeden Feldnamen aus ``befunde`` (Art „feldname“) in ``daten`` unter
+    seinen Datei-Schlüssel — wie das Modell liest: Steht der Alias schon da, gewinnt
+    er, und der Feldname fällt weg. Je Befund: übernommen (``True``) oder entfallen."""
+    ergebnis: list[tuple[Feldfehler, bool]] = []
+    for f in befunde:
+        if f.art != "feldname" or f.ziel is None or not f.stelle:
+            continue
+        eltern = _knoten(daten, f.stelle[:-1])
+        if not isinstance(eltern, dict) or f.stelle[-1] not in eltern:
+            continue
+        wert = eltern.pop(f.stelle[-1])
+        alias = f.ziel.rsplit(".", 1)[-1]
+        uebernommen = alias not in eltern
+        if uebernommen:
+            eltern[alias] = wert
+        ergebnis.append((f, uebernommen))
+    return ergebnis
+
+
+def kanonisch(abschnitt: str, daten: Mapping[str, Any]) -> dict[str, Any]:
+    """Eine Kopie von ``daten`` mit Datei-Schlüsseln statt Feldnamen (``unter_alias``)
+    — so vergleichen die Stufen Rohabschnitte (Prüfung P4b sicher-4)."""
+    neu = copy.deepcopy(dict(daten))
+    unter_alias(neu, unbekannte_felder(abschnitt, neu))
+    return neu
 
 
 # ---------------------------------------------------------------------------
@@ -1239,6 +1316,7 @@ __all__ = [
     "aufloesen",
     "flach",
     "herkunft",
+    "kanonisch",
     "modell",
     "pruefe_alles",
     "prueflader",
@@ -1247,6 +1325,7 @@ __all__ = [
     "standards",
     "standards_geaendert",
     "unbekannte_felder",
+    "unter_alias",
     "validiere",
     "wert_aus_text",
 ]

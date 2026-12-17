@@ -38,6 +38,7 @@ from accounti.einstellungen.fehler import (
     PlatzhalterError,
     ValidierungError,
 )
+from accounti.einstellungen.inventar import BETRIEBSFELD_NAMEN
 from accounti.einstellungen.leser import (
     DatenbankQuelle,
     EinstellungsquelleFehlt,
@@ -471,6 +472,117 @@ def test_journal_ohne_geheimnisse(u, monkeypatch):
 # ---------------------------------------------------------------------------
 # Unbekannte Felder, Umzug des Kontenrahmens (M4, G-M2, A53)
 # ---------------------------------------------------------------------------
+
+
+def _untermodelle(typ):  # noqa: ANN001, ANN202
+    """(Zusatz, Modell) in einem Feldtyp — ``[]`` Listenelement, ``.*`` Wert einer
+    Zuordnung."""
+    import typing
+
+    from pydantic import BaseModel
+
+    herkunft = typing.get_origin(typ)
+    if herkunft is None:
+        if isinstance(typ, type) and issubclass(typ, BaseModel):
+            yield "", typ
+        return
+    argumente = typing.get_args(typ)
+    if herkunft is typing.Annotated:
+        yield from _untermodelle(argumente[0])
+        return
+    for i, argument in enumerate(argumente):
+        if herkunft is dict and i == 0:
+            continue
+        zusatz = {dict: ".*", list: "[]", tuple: "[]", set: "[]"}.get(herkunft, "")
+        for weiter, m in _untermodelle(argument):
+            yield zusatz + weiter, m
+
+
+def _feldnamenwege() -> list[tuple[str, str, str, object]]:
+    """(Abschnitt, Weg mit Datei-Schlüsseln, Weg mit dem Feldnamen am Ende, Standard
+    des Felds) für jedes Feld mit Alias ≠ Feldname, das sein Modell auch unter dem
+    Feldnamen annimmt — in allen Abschnitten und Connector-Typen (aus den Modellen,
+    nicht aus einer Liste)."""
+    from accounti.belege.kanaele.connector import BELEG_CONNECTOREN
+    from accounti.einstellungen.inventar import BETRIEBSABSCHNITTE, MODELL
+    from tests.test_einstellungen_inventar import _nimmt_feldnamen, _objekt
+
+    wege: list[tuple[str, str, str, object]] = []
+
+    def gehe(abschnitt: str, praefix: str, m) -> None:  # noqa: ANN001
+        for name, f in m.model_fields.items():
+            datei = f.alias or name
+            if f.alias and f.alias != name and _nimmt_feldnamen(m):
+                standard = (
+                    None
+                    if f.is_required()
+                    else f.get_default(call_default_factory=True)
+                )
+                wege.append(
+                    (abschnitt, f"{praefix}.{datei}", f"{praefix}.{name}", standard)
+                )
+            for zusatz, unter in _untermodelle(f.annotation):
+                gehe(abschnitt, f"{praefix}.{datei}{zusatz}", unter)
+
+    for abschnitt, punktname in MODELL.items():
+        if abschnitt not in BETRIEBSABSCHNITTE and "[" not in abschnitt:
+            gehe(abschnitt, abschnitt, _objekt(punktname))
+    for typ, klasse in BELEG_CONNECTOREN.items():
+        gehe("belegkanaele", f"belegkanaele.connectoren[{typ}]", klasse.Einstellungen)
+    return wege
+
+
+def _daten_an(weg: str, wert) -> dict:  # noqa: ANN001
+    """Abschnitt (ohne Kopf) mit ``wert`` an ``weg`` — ``[]`` als Element ``p``, ``*``
+    als Schlüssel ``k``, ``connectoren[<typ>]`` als Connector des Typs."""
+    import re
+
+    teile = weg.split(".")[1:]
+    knoten = wert
+    for teil in reversed(teile):
+        typ = re.fullmatch(r"connectoren\[(\w+)\]", teil)
+        if typ:
+            element = {"name": "p", "typ": typ[1], **knoten}
+            knoten = {"connectoren": [element]}
+        elif teil == "*":
+            knoten = {"k": knoten}
+        elif teil.endswith("[]"):
+            knoten = {teil[:-2]: [{"name": "p", **knoten}]}
+        else:
+            knoten = {teil: knoten}
+    return knoten
+
+
+def test_feldname_mit_alias_nirgends_schreibbar(u):
+    """Prüfung P4b sicher-2 (Strukturtest): Jedes Feld, dessen Modell neben dem
+    Datei-Schlüssel (Alias) auch den Feldnamen annimmt, ist unter dem Feldnamen nicht
+    schreibbar — weder als ganzer Abschnitt noch (ohne Liste davor) als Einzelwert.
+    Die Meldung nennt den Datei-Schlüssel bzw. den Betriebswert (D7); es entsteht
+    keine Version. Ein neues Feld mit Alias ist ohne Zutun mit abgedeckt."""
+    pfad = u.konfig(MANDANT)
+    wege = _feldnamenwege()
+    assert {(a, d) for a, d, _, _ in wege} >= {
+        ("mandant", "mandant.oss"),
+        ("elster", "elster.voranmeldungszeitraum"),
+        ("elster", "elster.dauerfristverlaengerung"),
+        ("abschluss", "abschluss.gewinnermittlung"),
+        ("anlagen", "anlagen.rechtsstand"),
+    }
+    for abschnitt, datei, name, standard in wege:
+        # ein gültiger Wert: abgewiesen wird der Schlüssel, nicht der Wert
+        wert = "x" if standard is None else standard
+        erwartet = (
+            "Betriebswert"
+            if name in BETRIEBSFELD_NAMEN.values()
+            else f"heißt es {datei}"
+        )
+        with pytest.raises(Einstellungsfehler, match=erwartet) as fehler:
+            abschnitt_setzen(u, pfad, abschnitt, _daten_an(name, wert))
+        assert name in str(fehler.value), name
+        if "[" not in name and "*" not in name:
+            with pytest.raises(Einstellungsfehler, match=erwartet):
+                setze(u, pfad, name, wert)
+    assert u.versionen() == []
 
 
 def test_unbekanntes_feld_abgewiesen_mit_vorschlag(u):

@@ -266,3 +266,132 @@ def test_ganzer_abschnitt_unterliegt_derselben_sperre(db, tmp_path):
         pytest.raises(GesperrtError, match="UStVA 2026-Q1 übermittelt"),
     ):
         setze_abschnitt(s, pfad, "elster", {"voranmeldungszeitraum": "quartal"}, **KW)
+
+
+# ---------------------------------------------------------------------------
+# Feldname statt Datei-Schlüssel (Prüfung P4b sicher-2)
+# ---------------------------------------------------------------------------
+
+MANDANT_OHNE_OSS = (
+    "mandant:\n  name: Muster GmbH\n  anschrift: {strasse: W 1, plz: '1', ort: O}\n"
+    "  ust_id: DE123456789\n  email: r@m.example\n"
+    "  kontakt: {name: E, telefon: '1', email: e@m.example}\n"
+    "  bank: {iban: DE89370400440532013000}\n"
+)
+
+
+def _festgeschrieben(fabrik, monat: str = "2026-08") -> None:
+    with fabrik() as s:
+        schliesse(s, monat, "erika", trotzdem=True)
+        s.commit()
+
+
+def _oss(url, pfad, tag=date(2026, 8, 15)) -> tuple[bool, bool]:
+    from accounti.elster.konfiguration import lade_oss
+    from accounti.konfiguration import lade_firma
+
+    with mit_quelle(DatenbankQuelle(url)):
+        return lade_firma(pfad).oss_am(tag), lade_oss(pfad, tag)
+
+
+@pytest.mark.parametrize(
+    "datei",
+    [MANDANT_OHNE_OSS, MANDANT_OHNE_OSS + "  oss: false\n"],
+    ids=["ohne_oss", "oss_false"],
+)
+def test_oss_unter_dem_feldnamen_nicht_schreibbar(db, tmp_path, datei):
+    """Prüfung P4b sicher-2: Monat 2026-08 ist festgeschrieben. ``oss_roh`` (der
+    Feldname, den das Modell mit ``populate_by_name`` auch annimmt) umginge unter
+    ``setzen`` und ``setzen ABSCHNITT --datei`` die Sperre — abgewiesen mit dem
+    Datei-Schlüssel in der Meldung, es entsteht keine Version, OSS bleibt aus."""
+    import yaml
+
+    from accounti.einstellungen.fehler import ValidierungError
+
+    url, fabrik = db
+    pfad = _konfig(tmp_path, datei)
+    _festgeschrieben(fabrik)
+    with pytest.raises(ValidierungError) as fehler:
+        _setze(db, pfad, "mandant.oss_roh", True)
+    assert [f.feld for f in fehler.value.fehler] == ["mandant.oss_roh"]
+    assert "mandant.oss" in fehler.value.fehler[0].text
+    daten = yaml.safe_load(datei)["mandant"]
+    daten.pop("oss", None)
+    daten["oss_roh"] = True
+    with (
+        mit_quelle(DatenbankQuelle(url)),
+        fabrik() as s,
+        pytest.raises(ValidierungError, match=r"mandant\.oss_roh.*mandant\.oss"),
+    ):
+        setze_abschnitt(s, pfad, "mandant", daten, **KW)
+    assert _versionen(fabrik) == []
+    assert _oss(url, pfad) == (False, False)
+    with pytest.raises(GesperrtError, match="2026-Q3"):  # Gegenprobe: der Alias
+        _setze(db, pfad, "mandant.oss", True)
+
+
+@pytest.mark.parametrize(
+    ("zusatz", "oss", "hinweis"),
+    [
+        ("  oss_roh: true\n", True, "als mandant.oss übernommen"),
+        ("  oss: false\n  oss_roh: true\n", False, "es gilt mandant.oss"),
+    ],
+    ids=["nur_feldname", "beide"],
+)
+def test_feldname_der_datei_beim_uebernehmen_unter_dem_alias(
+    db, tmp_path, zusatz, oss, hinweis
+):
+    """Die Datei liest das Modell auch unter dem Feldnamen — beim Übernehmen steht
+    der Wert danach unter dem Datei-Schlüssel (mit Hinweis), die Wirkung bleibt
+    gleich, also auch bei festgeschriebenem Monat keine Sperre. Stehen beide da,
+    gilt der Alias, der Feldname fällt mit Hinweis weg."""
+    from accounti.einstellungen.dienst import uebernehme_aus_datei
+
+    url, fabrik = db
+    _festgeschrieben(fabrik)
+    pfad = _konfig(tmp_path, MANDANT_OHNE_OSS + zusatz)
+    assert _oss(url, pfad) == (oss, oss)
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        ergebnis = uebernehme_aus_datei(
+            s,
+            pfad,
+            ["mandant"],
+            person="erika",
+            grund="Ausgangsstand",
+            bestaetigung=KW["bestaetigung"],
+            berechtigte=KW["berechtigte"],
+        )
+        s.commit()
+    assert any(
+        h.startswith("mandant.oss_roh: Feldname") and hinweis in h
+        for h in ergebnis.hinweise
+    ), ergebnis.hinweise
+    (version,) = _versionen(fabrik)
+    assert "oss_roh" not in version.daten and version.daten["oss"] is oss
+    assert _oss(url, pfad) == (oss, oss)
+
+
+def test_feldname_einer_alten_version_zaehlt_fuer_die_sperre(db, tmp_path):
+    """Eine Version mit ``oss_roh`` (an accounti vorbei bzw. vor dieser Prüfung
+    geschrieben) wirkt wie ``oss`` — ``oss: false`` darüber ändert das gesperrte
+    Quartal und wird abgewiesen; ein anderes Feld setzen bringt den Wert unter den
+    Datei-Schlüssel, ohne die Wirkung zu ändern."""
+    import yaml
+
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    url, fabrik = db
+    pfad = _konfig(tmp_path, MANDANT_OHNE_OSS + "  oss: false\n")
+    daten = yaml.safe_load(MANDANT_OHNE_OSS)["mandant"] | {"oss_roh": True}
+    with fabrik() as s:
+        fuege_version_an(s, "mandant", daten, person="x", grund="roh", quelle="cli")
+        s.commit()
+    _festgeschrieben(fabrik)
+    assert _oss(url, pfad) == (True, True)
+    with pytest.raises(GesperrtError, match="2026-Q3"):
+        _setze(db, pfad, "mandant.oss", False)
+    ergebnis = _setze(db, pfad, "mandant.email", "neu@m.example")
+    assert any("mandant.oss_roh" in h for h in ergebnis.hinweise)
+    neu = _versionen(fabrik)[-1].daten
+    assert "oss_roh" not in neu and neu["oss"] is True
+    assert _oss(url, pfad) == (True, True)

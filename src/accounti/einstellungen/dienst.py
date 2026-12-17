@@ -15,9 +15,11 @@ nicht (A45):
    Dienst gegen das, was der Aufrufer gesehen hat (auch ein zweites Speichern im selben
    Stand ist ein Konflikt, statt still auf alter Basis zu schreiben).
 3. Festgelegte Abschnitte, Betriebsfelder (unter Alias und Feldname), Geheimnisse im
-   Klartext, eigene ``${…}`` und unbekannte Felder der Änderung werden abgewiesen
-   (E2, A42, D7, D8, M4); unbekannte Felder der Basis entfallen mit Hinweis,
-   ``mandant.kontenrahmen`` zieht nach ``buchhaltung.kontenrahmen`` um (G-M2).
+   Klartext, eigene ``${…}``, unbekannte Felder und Feldnamen statt Datei-Schlüssel
+   (``oss_roh``, Prüfung P4b sicher-2) der Änderung werden abgewiesen (E2, A42, D7,
+   D8, M4); unbekannte Felder der Basis entfallen mit Hinweis, Feldnamen der Basis
+   stehen danach unter dem Datei-Schlüssel, ``mandant.kontenrahmen`` zieht nach
+   ``buchhaltung.kontenrahmen`` um (G-M2).
 4. Gespeichert wird ohne Platzhalterblätter und Betriebsfelder (G-N3), höchstens 64 KB
    je Abschnitt; gleiche Daten ergeben keine Version.
 5. Validierung über die Lader (D16), Querprüfungen, kein Aussperren (A125, R13),
@@ -94,6 +96,7 @@ from accounti.einstellungen.leser import (
     Schnappschuss,
     abschnitt_hash,
     aktueller_stand,
+    betriebsblaetter,
     datei_abschnitt,
     datenbank_schluessel,
     festgelegt,
@@ -119,6 +122,7 @@ from accounti.einstellungen.pruefung import (
     serialisiere,
     standards,
     unbekannte_felder,
+    unter_alias,
     validiere,
 )
 from accounti.models.auth import RECHT_TEXT, Recht
@@ -232,8 +236,6 @@ def _pruefe_betrieb(
 ) -> None:
     """Betriebsfelder nur aus Datei bzw. Umgebung (A42, D7) — unter Alias und Feldname
     (``BETRIEBSFELD_NAMEN``, Prüfung sicher-2); gleich der Datei ist keine Änderung."""
-    from accounti.einstellungen.leser import betriebsblaetter
-
     for stelle, wert in betriebsblaetter(abschnitt, daten):
         if not _gleich(wert, wert_an(datei, stelle)):
             raise BetriebsfeldError(
@@ -324,21 +326,48 @@ def _ohne_unbekannte(
     datei: Mapping[str, Any],
 ) -> list[str]:
     """Unbekannte Felder der Änderung sind ein Fehler mit Vorschlag; solche der Basis
-    (gleich der Version bzw. Datei) entfallen mit Hinweis (D16, M4, G-M2)."""
+    (gleich der Version bzw. Datei) entfallen mit Hinweis (D16, M4, G-M2).
+
+    Ein Feldname statt des Datei-Schlüssels (``oss_roh`` statt ``oss``; das Modell
+    nimmt ihn mit ``populate_by_name`` an) wird nie gespeichert (Prüfung P4b
+    sicher-2): In der Änderung ist er ein Fehler, der den Datei-Schlüssel nennt — sonst
+    gingen Sperren, Stufen und Leser an ihm vorbei. Kommt er aus Basis oder Datei (die
+    das Modell so liest, etwa beim Übernehmen), steht er danach mit Hinweis unter dem
+    Datei-Schlüssel; steht der schon da, gilt er (wie beim Lesen), und der Feldname
+    entfällt. Betriebsfelder entfernt ``zum_speichern`` (``BETRIEBSFELD_NAMEN``)."""
     fehler: list[Feldfehler] = []
     hinweise: list[str] = []
+    feldnamen: list[Feldfehler] = []
+    betrieb = {stelle for stelle, _ in betriebsblaetter(abschnitt, daten)}
     for f in unbekannte_felder(abschnitt, daten):
         stelle = f.stelle
         wert = _wert_an_stelle(daten, stelle)
-        if any(
+        aus_basis = any(
             _gleich(wert, _wert_an_stelle(quelle, stelle)) for quelle in (basis, datei)
-        ):
+        )
+        if f.art == "feldname":
+            if stelle not in betrieb:
+                (feldnamen if aus_basis else fehler).append(f)
+        elif aus_basis:
             _entferne(daten, stelle)
             hinweise.append(f"{f.feld}: unbekanntes Feld der Datei — nicht übernommen")
         else:
             fehler.append(f)
     if fehler:
         raise ValidierungError(fehler)
+    for f, uebernommen in unter_alias(daten, feldnamen):
+        hinweise.append(
+            f"{f.feld}: Feldname — als {f.ziel} übernommen"
+            if uebernommen
+            else f"{f.feld}: Feldname — es gilt {f.ziel}, nicht übernommen"
+        )
+    rest = [
+        f
+        for f in unbekannte_felder(abschnitt, daten)
+        if not (f.art == "feldname" and f.stelle in betrieb)
+    ]
+    if rest:  # unter dem Datei-Schlüssel neu geprüft (fail-closed)
+        raise ValidierungError(rest)
     return hinweise
 
 

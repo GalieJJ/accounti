@@ -88,6 +88,8 @@ class Feldfehler:
     # Stelle im Abschnitt (Schlüssel bzw. ("name", Wert) eines Listenelements, sonst
     # der Index) — für unbekannte Felder, die der Dienst entfernt
     stelle: tuple[Any, ...] = ()
+    # Art „feldname“: der Datei-Schlüssel (Alias, Punktpfad), unter dem das Feld steht
+    ziel: str | None = None
 
     def __str__(self) -> str:
         return f"{self.feld}: {self.text}" if self.feld else self.text
