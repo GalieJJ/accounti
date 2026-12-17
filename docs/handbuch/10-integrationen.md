@@ -45,7 +45,12 @@ nichts wird geglättet.
 ### Einrichten
 
 Konfigurationsabschnitt `integrationen` ([Vorlage](../../config/accounti.example.yaml)); ohne
-Abschnitt gelten die Standardwerte (SKR03).
+Abschnitt gelten die Standardwerte (SKR03). Ändern lässt er sich in der Datei oder mit
+`accounti einstellungen setzen integrationen.…`
+([Kapitel 2](02-einrichtung.md#einstellungen-in-der-datenbank)). `ermaessigte_artikel` und
+`eu_fernverkaeufe_sonstige` bestimmen Steuersatz und Lieferschwelle; sie zählen zu den
+steuerrelevanten Feldern (K2), deren Änderung im Browser ab P5 einen Einmalcode verlangt
+(**geplant**; in der CLI braucht jede Änderung mit Benutzern ohnehin den Code).
 
 | Schlüssel | Bedeutung |
 |-----------|-----------|
