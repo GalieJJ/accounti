@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic_core import PydanticUndefined
 
+from accounti.anzeige import steuerzeichen
 from accounti.bank.tresor import UMGEBUNG, TresorError, verschluessele
 from accounti.db.repo_einstellungen import (
     aktuelle_zeilen,
@@ -210,6 +211,24 @@ class Aenderung:
 
 def _json(wert: Any) -> str:
     return json.dumps(wert, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _steuerzeichen_meldung(was: str, text: str) -> str | None:
+    """Freitext steht in Anzeigen anderer Personen (Antrag vor der Bestätigung,
+    Verlauf, Journal) — ein Steuerzeichen könnte sie dort überschreiben oder umordnen
+    (Prüfung P4b sicher-1). Die Meldung nennt das Zeichen, nie den Text."""
+    zeichen = steuerzeichen(text)
+    if zeichen is None:
+        return None
+    return (
+        f"{was} enthält ein Steuerzeichen ({zeichen}) — erlaubt sind Text, "
+        "Zeilenumbruch und Tabulator"
+    )
+
+
+def _ohne_steuerzeichen(text: str, was: str = "Grund", feld: str = "") -> None:
+    if meldung := _steuerzeichen_meldung(was, text):
+        raise Einstellungsfehler(feld, meldung)
 
 
 def _groesse(abschnitt: str, daten: Mapping[str, Any]) -> None:
@@ -721,6 +740,7 @@ def _speichere(
     gelten erneut)."""
     if not grund.strip():
         raise Einstellungsfehler("", "Grund fehlt — jede Änderung braucht einen Grund")
+    _ohne_steuerzeichen(grund)
     if quelle not in QUELLEN:
         raise Einstellungsfehler("", f"unbekannte Quelle {quelle!r}")
     namen = [a.abschnitt for a in aenderungen]
@@ -1148,6 +1168,9 @@ def bestaetige_antrag(
             antrag_id,
             "nicht der angezeigte Antrag (Hash weicht ab) — neu anzeigen und prüfen",
         )
+    if meldung := _steuerzeichen_meldung("Grund des Antrags", antrag.grund):
+        # an accounti vorbei gesetzt: Die Anzeige vor dem Code war nicht verlässlich
+        raise AntragError(antrag_id, f"{meldung}; ablehnen und neu beantragen")
     zeit = jetzt or datetime.now()
     if verfallen := _verfall(antrag, zeit, aktuelle_zeilen(s)):
         status, meldung = verfallen
@@ -1203,6 +1226,7 @@ def lehne_antrag_ab(
     ``recht_zum_ablehnen``, mit eigenem Einmalcode (ohne Benutzer: Anmeldename)."""
     if not grund.strip():
         raise Einstellungsfehler("", "Grund fehlt — eine Ablehnung braucht einen Grund")
+    _ohne_steuerzeichen(grund)
     schreibsperre(s.connection())
     antrag = _offen(s, antrag_id)
     wer = _entscheidende_person(
@@ -1385,6 +1409,7 @@ def entferne_geheimnis(
     _geheimfeld(name)
     if not grund.strip():
         raise Einstellungsfehler(name, "Grund fehlt — Entfernen braucht einen Grund")
+    _ohne_steuerzeichen(grund, feld=name)
     schreibsperre(s.connection())
     if not loesche_geheimnis(s, name):
         raise Einstellungsfehler(name, "Geheimnis nicht gesetzt — nichts zu entfernen")

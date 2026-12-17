@@ -191,6 +191,17 @@ def test_journal_ohne_wert(db, schluessel):
         assert geheimnis("llm.api_key") is None
 
 
+def test_grund_beim_entfernen_ohne_steuerzeichen(db, schluessel):
+    """Prüfung P4b sicher-1: Der Grund steht im Journal und in Anzeigen — ein
+    Steuerzeichen darin wird abgewiesen, das Geheimnis bleibt."""
+    setze(db, "llm.api_key", GEHEIM, schluessel)
+    for grund in ("weg\x1b[2J", "weg\r", "weg‮"):
+        with db.fabrik() as s, pytest.raises(Einstellungsfehler, match="Steuerzeichen"):
+            entferne_geheimnis(s, "llm.api_key", person="jan", grund=grund)
+    with db.fabrik() as s:
+        assert [g.name for g in lade_geheimnisse(s)] == ["llm.api_key"]
+
+
 def test_ohne_schluessel_meldung(db, monkeypatch):
     with db.fabrik() as s, pytest.raises(TresorError, match="ACCOUNTI_SCHLUESSEL"):
         setze_geheimnis(s, "standard", "llm.api_key", GEHEIM, person="erika",

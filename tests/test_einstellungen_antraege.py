@@ -121,6 +121,7 @@ def setze(
     bestaetigung: Bestaetigung = ANNA,
     berechtigte=mit_benutzern,
     jetzt: datetime | None = JETZT,
+    grund: str = "Probe",
 ):
     with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
         ergebnis = setze_feld(
@@ -129,7 +130,7 @@ def setze(
             ziel,
             wert,
             person=person,
-            grund="Probe",
+            grund=grund,
             quelle="cli",
             bestaetigung=bestaetigung,
             berechtigte=berechtigte,
@@ -194,13 +195,20 @@ def bestaetige(
     return ergebnis
 
 
-def lehne_ab(u: Umgebung, nr: int, *, person: str, bestaetigung: Bestaetigung):
+def lehne_ab(
+    u: Umgebung,
+    nr: int,
+    *,
+    person: str,
+    bestaetigung: Bestaetigung,
+    grund: str = "nicht nötig",
+):
     with u.fabrik() as s:
         antrag = lehne_antrag_ab(
             s,
             nr,
             person=person,
-            grund="nicht nötig",
+            grund=grund,
             bestaetigung=bestaetigung,
             berechtigte=mit_benutzern,
             jetzt=JETZT,
@@ -727,6 +735,82 @@ def test_bestaetigung_prueft_sperren_erneut(u):
     with pytest.raises(GesperrtError):
         bestaetige(u, pfad, nr)
     assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+# ---------------------------------------------------------------------------
+# Freitext ohne Steuerzeichen (Prüfung P4b sicher-1)
+# ---------------------------------------------------------------------------
+
+# ein Grund, der die Anzeige vor der Code-Abfrage überschreiben bzw. umordnen würde
+MIT_STEUERZEICHEN = [
+    "Testlauf\x1b[5A\x1b[J  zahlung.vorlauf_tage: 3 -> 5",  # ESC, CSI
+    "Testlauf\r  lockert nichts",  # Wagenrücklauf
+    "Test‮lauf",  # Bidi: Überschreibung von rechts nach links
+    "Test⁦lauf",  # Bidi: Isolierung
+    "Test\x9b2Jlauf",  # C1 (CSI als ein Zeichen)
+    "Test\x7flauf",  # DEL
+    "Test\x00lauf",
+]
+
+
+@pytest.mark.parametrize("grund", MIT_STEUERZEICHEN)
+def test_grund_mit_steuerzeichen_abgewiesen(u, grund):
+    """Der Grund steht in Anzeigen anderer Personen (Antrag vor der Bestätigung,
+    Verlauf) — ein Steuerzeichen darin wird abgewiesen: beim Setzen, beim Antrag,
+    beim Übernehmen und als Grund einer Ablehnung. Die Meldung nennt den Grund nicht."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    with pytest.raises(Einstellungsfehler, match="Steuerzeichen") as fehler:
+        setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21, grund=grund)
+    assert "Test" not in str(fehler.value)
+    with pytest.raises(Einstellungsfehler, match="Steuerzeichen"):
+        setze(u, pfad, "zahlung.vier_augen", False, grund=grund)  # wäre ein Antrag
+    with (
+        mit_quelle(DatenbankQuelle(u.url)),
+        u.fabrik() as s,
+        pytest.raises(Einstellungsfehler, match="Steuerzeichen"),
+    ):
+        uebernehme_aus_datei(
+            s,
+            pfad,
+            ["mandant"],
+            person="anna",
+            grund=grund,
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+    assert u.versionen() == [] and u.antraege() == []
+    nr = setze(u, pfad, "zahlung.vier_augen", False).antrag
+    assert nr is not None
+    with pytest.raises(Einstellungsfehler, match="Steuerzeichen"):
+        lehne_ab(u, nr, person="bert", bestaetigung=BERT, grund=grund)
+    assert u.antraege()[0].status == "offen"
+
+
+def test_grund_mit_zeilenumbruch_und_tabulator_erlaubt(u):
+    pfad = u.konfig(MANDANT)
+    grund = "Zeile 1\nZeile 2\tmit Tabulator, Umlaut äöü und €"
+    assert setze(
+        u, pfad, "mandant.rechnung.zahlungsziel_tage", 21, grund=grund
+    ).versionen == {"mandant": 1}
+    assert u.versionen("mandant")[0].grund == grund
+
+
+def test_roher_grund_mit_steuerzeichen_wird_nicht_bestaetigt(u):
+    """Ein Antrag, dessen Grund an accounti vorbei Steuerzeichen bekam (Trigger
+    entfernt), wird nicht bestätigt — er bleibt offen und lässt sich ablehnen."""
+    pfad, nr = antrag_zur_lockerung(u)
+    _ohne_antragsschutz(u)
+    with u.fabrik() as s:
+        s.execute(
+            text("UPDATE einstellungsantraege SET grund = :g WHERE id = :i"),
+            {"g": MIT_STEUERZEICHEN[0], "i": nr},
+        )
+        s.commit()
+    with pytest.raises(AntragError, match="Steuerzeichen") as fehler:
+        bestaetige(u, pfad, nr)
+    assert "Testlauf" not in str(fehler.value)
+    assert u.versionen() == [] and u.antraege()[0].status == "offen"
+    assert lehne_ab(u, nr, person="bert", bestaetigung=BERT).status == "abgelehnt"
 
 
 # ---------------------------------------------------------------------------
