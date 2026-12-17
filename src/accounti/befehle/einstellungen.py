@@ -244,6 +244,12 @@ def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
         _zeile(f"[yellow]{escape(hinweis)}[/yellow]")
     for abschnitt, version in ergebnis.versionen.items():
         _zeile(f"[green]{escape(abschnitt)}: Version {version} gespeichert[/green]")
+        if abschnitt in ergebnis.unvollstaendig:  # M5: nur Feldnamen (verhalten-5)
+            fehlen = ", ".join(ergebnis.unvollstaendig[abschnitt])
+            _zeile(
+                f"[yellow]{escape(abschnitt)}: Version {version} ist unvollständig, "
+                f"es fehlen: {escape(fehlen)}[/yellow]"
+            )
     if ergebnis.antrag is not None:
         with _sitzung(db) as s:
             antrag = lade_antrag(s, ergebnis.antrag)
@@ -462,6 +468,20 @@ def _lies_teil(datei: Path, abschnitt: str) -> dict[str, Any]:
     return daten
 
 
+def _ohne_datei(config: str) -> bool:
+    """Fehlt die Konfigurationsdatei? Sie gilt dann als leer (D25) — eine erste Version
+    entsteht nur aus der Änderung und gilt vor jeder Datei (E5), auch der richtigen:
+    Ein vertipptes ``--config`` soll das nicht still tun (Prüfung P4b verhalten-5).
+    Eine vorhandene, aber nicht lesbare Datei meldet der Dienst selbst."""
+    from accounti.einstellungen.leser import datei_vorhanden
+    from accounti.konfiguration import KonfigurationError
+
+    try:
+        return not datei_vorhanden(config)
+    except KonfigurationError:
+        return False
+
+
 @befehl.command("setzen")
 def setzen(
     ziel: str = typer.Argument(
@@ -514,7 +534,14 @@ def setzen(
                 )
             return dienst.setze_feld(s, config, ziel, neu, **_kw(h, grund))
 
-    _gib_aus(_schreibe(db, config, Recht.VERWALTEN, aktion), json_ausgabe, db)
+    ergebnis: Ergebnis = _schreibe(db, config, Recht.VERWALTEN, aktion)
+    if 1 in ergebnis.versionen.values() and _ohne_datei(config):
+        ergebnis.hinweise.insert(
+            0,
+            f"Konfigurationsdatei {config} nicht gefunden — die erste Version "
+            "entsteht ohne Datei",
+        )
+    _gib_aus(ergebnis, json_ausgabe, db)
 
 
 def _kw(h: _Handelnd, grund: str) -> dict[str, Any]:
@@ -544,6 +571,10 @@ def uebernehmen(
 
     if not aus_datei:
         raise _fehler("Quelle fehlt — einstellungen uebernehmen --aus-datei …")
+    if _ohne_datei(config):  # vor dem Code: nichts, was sich übernehmen ließe
+        raise _fehler(
+            f"Konfigurationsdatei {config} nicht gefunden — nichts zu übernehmen"
+        )
 
     def aktion(s: Session, h: _Handelnd) -> Ergebnis:
         return dienst.uebernehme_aus_datei(

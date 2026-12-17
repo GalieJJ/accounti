@@ -895,6 +895,8 @@ def _speichere(
             person=person,
         )
         ergebnis.versionen[abschnitt] = version.version
+        if not version.vollstaendig:
+            ergebnis.unvollstaendig[abschnitt] = list(version.fehlend)
     ergebnis.meldepflichtig = sorted(melden)
     return ergebnis
 

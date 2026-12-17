@@ -71,13 +71,16 @@ class GeheimnisInfo(BaseModel):
 
 class Ergebnis(BaseModel):
     """Ergebnis eines Speichervorgangs: neue Versionen je Abschnitt, ein Antrag statt
-    Versionen (K3, Schritt 9), Felder, die alle Verwalter erfahren (A60, P5), und
-    Hinweise (z. B. unbekannte Felder der Datei, nicht übernommen)."""
+    Versionen (K3, Schritt 9), Felder, die alle Verwalter erfahren (A60, P5),
+    Hinweise (z. B. unbekannte Felder der Datei, nicht übernommen) und je neuer,
+    unvollständiger Version die fehlenden Pflichtfelder (M5; Namen, nie Werte —
+    Prüfung P4b verhalten-5)."""
 
     versionen: dict[str, int] = Field(default_factory=dict)
     antrag: int | None = None
     meldepflichtig: list[str] = Field(default_factory=list)
     hinweise: list[str] = Field(default_factory=list)
+    unvollstaendig: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class Feldaenderung(BaseModel):

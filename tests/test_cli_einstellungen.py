@@ -148,6 +148,67 @@ def test_meldepflichtig_nur_bei_echter_aenderung(welt):
     assert "erfahren" not in r.output
 
 
+def test_ohne_datei_hinweis_und_unvollstaendig(welt):
+    """Prüfung P4b verhalten-5: Fehlt die Konfigurationsdatei (vertipptes
+    ``--config``, fehlender Mount), entsteht die erste Version nur aus der Änderung
+    (D25, D6, M5) — ``setzen`` sagt das und nennt die fehlenden Pflichtfelder (Namen,
+    nie Werte), auch in ``--json``. Ohne Datei bleibt ``uebernehmen`` ohne Version."""
+    welt.konfig.unlink()
+    befehl = ["einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage"]
+    fehlen = (
+        "mandant.name, mandant.anschrift, mandant.email, mandant.kontakt, mandant.bank"
+    )
+    r = welt.run(*befehl, "47", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    ausgabe = text(r)
+    assert (
+        f"Konfigurationsdatei {welt.konfig} nicht gefunden — die erste Version "
+        "entsteht ohne Datei"
+    ) in ausgabe
+    assert "mandant: Version 1 gespeichert" in ausgabe
+    assert f"mandant: Version 1 ist unvollständig, es fehlen: {fehlen}" in ausgabe
+    assert "47" not in ausgabe.replace(str(welt.konfig), "")
+    r = welt.run(*befehl, "48", "--grund", "g", "--json")
+    assert r.exit_code == 0, r.output
+    ergebnis = json.loads(r.output)
+    assert ergebnis["versionen"] == {"mandant": 2}
+    assert ergebnis["unvollstaendig"] == {"mandant": fehlen.split(", ")}
+    assert not any("nicht gefunden" in h for h in ergebnis["hinweise"])  # nicht v1
+    for weitere in ([], ["mandant"]):
+        r = welt.run(
+            "einstellungen", "uebernehmen", *weitere, "--aus-datei", "--grund", "g"
+        )
+        assert r.exit_code == 1, r.output
+        assert (
+            f"Konfigurationsdatei {welt.konfig} nicht gefunden — nichts zu übernehmen"
+        ) in text(r)
+    assert [v.version for v in welt.versionen()] == [1, 2]
+
+
+def test_mit_datei_kein_hinweis(welt):
+    """Gegenprobe zu verhalten-5: Mit vollständiger Datei kein Hinweis; eine
+    unvollständige Datei ergibt beim Übernehmen eine unvollständige Version — gesagt."""
+    befehl = ["einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage", "21"]
+    r = welt.run(*befehl, "--grund", "g")
+    assert r.exit_code == 0, r.output
+    assert "mandant: Version 1 gespeichert" in text(r)
+    assert "nicht gefunden" not in r.output and "unvollständig" not in r.output
+    welt.schreibe("mandant:\n  name: Teil 4711 GmbH\n")
+    r = welt.run(
+        "einstellungen", "uebernehmen", "mandant", "--aus-datei", "--grund", "g"
+    )
+    assert r.exit_code == 0, r.output
+    assert "mandant: Version 2 gespeichert" in text(r)
+    v = welt.versionen("mandant")[-1]
+    assert not v.vollstaendig
+    fehlen = ["mandant.anschrift", "mandant.email", "mandant.kontakt", "mandant.bank"]
+    assert v.fehlend == fehlen
+    assert (
+        f"mandant: Version 2 ist unvollständig, es fehlen: {', '.join(fehlen)}"
+    ) in text(r)
+    assert "4711" not in text(r).replace(str(welt.konfig), "")
+
+
 def test_setzen_ohne_grund_fehler(welt):
     r = welt.run("einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage", "21")
     assert r.exit_code != 0
