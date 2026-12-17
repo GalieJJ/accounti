@@ -10,9 +10,9 @@
   Fehlerarten aus ``AbschnittInfo.unvollstaendig_erlaubt`` machen die Version
   unvollständig statt ungültig (M5).
 * ``unbekannte_felder`` meldet Schlüssel, die das Modell nicht kennt (M4).
-* ``querpruefungen``: Form und Kontoart der Kontofelder (M10) und die eigene IBAN des
-  Auftraggebers — Fehler nur für gesetzte Werte, ein unpassender Standard ist ein
-  Hinweis.
+* ``querpruefungen``: Form und Kontoart der Kontofelder (M10), die eigene IBAN des
+  Auftraggebers und die Regeln je Connector-Typ (D26) — Fehler nur für gesetzte Werte,
+  ein unpassender Standard ist ein Hinweis.
 * ``standards`` hält fest, was die Lader ohne jede Angabe liefern (D6).
 * ``herkunft`` sagt, woher ein Abschnitt kommt, und ob die Datei abweicht — verglichen
   werden die Modell-Ausgaben ohne Betriebs-, Platzhalter- und Geheimfelder (A43, D23).
@@ -528,9 +528,10 @@ def _gesetzt(roh: Mapping[str, Any], feld: str) -> bool:
 def querpruefungen(
     s: Session | None, pfad: str | Path, abschnitte: Mapping[str, Mapping[str, Any]]
 ) -> Pruefergebnis:
-    """Kontofelder (Form, Sachkontenlänge, Kontoart je Feld) und die IBAN des
-    Auftraggebers in den geänderten Abschnitten — unter der Überlagerung. Fehler für
-    gesetzte Werte, Hinweise für unpassende Standards."""
+    """Kontofelder (Form, Sachkontenlänge, Kontoart je Feld), die IBAN des
+    Auftraggebers und die Connectoren nach ihrem Typ in den geänderten Abschnitten —
+    unter der Überlagerung. Fehler für gesetzte Werte, Hinweise für unpassende
+    Standards."""
     from accounti.abschluss.kontenrahmen import (
         Kontenart,
         KontenrahmenError,
@@ -594,7 +595,41 @@ def querpruefungen(
                         )
             if abschnitt == "zahlung":
                 ergebnis.fehler += _auftraggeber(pfad, roh, eingerichtet)
+            if abschnitt == "belegkanaele":
+                ergebnis.fehler += _connector_regeln(roh)
     return ergebnis
+
+
+def _connector_regeln(roh: Mapping[str, Any]) -> list[Feldfehler]:
+    """Jeder Connector nach den Regeln seines Typs (``connectoren[<typ>]``: https,
+    keine Geheimnisse im Klartext, Pfade relativ zu ``basis_url`` — D26, Prüfung
+    sicher-5). Der Lader des Abschnitts prüft nur Name und Typ; ohne diese Prüfung
+    fiele ein Fehler erst beim Abruf auf. Die Meldung nennt Stellen, keine Werte."""
+    fehler: list[Feldfehler] = []
+    connectoren = roh.get("connectoren")
+    for i, element in enumerate(connectoren if isinstance(connectoren, list) else []):
+        if not isinstance(element, Mapping):
+            continue
+        m = modell(f"belegkanaele.connectoren[{element.get('typ')}]")
+        if m is None:
+            continue
+        name = element.get("name")
+        wo = f"belegkanaele.connectoren[{name if isinstance(name, str) else i}]"
+        try:
+            m.model_validate(
+                {k: v for k, v in element.items() if k not in ("name", "typ")}
+            )
+        except ValidationError as ungueltig:
+            for f in ungueltig.errors():
+                stelle = ".".join(str(t) for t in f["loc"])
+                text = (
+                    "fehlt"
+                    if f["type"] == "missing"
+                    else str(f["msg"]).removeprefix("Value error, ")
+                )
+                feld = f"{wo}.{stelle}" if stelle else wo
+                fehler.append(Feldfehler(feld, text, "connector"))
+    return fehler
 
 
 def _auftraggeber(
@@ -892,7 +927,9 @@ def _befunde_gueltigkeit(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befu
         pfad,
         {
             a: lies_abschnitt(pfad, a)
-            for a in sorted({m.partition(".")[0] for m in KONTOFELDER} | {"zahlung"})
+            for a in sorted(
+                {m.partition(".")[0] for m in KONTOFELDER} | {"zahlung", "belegkanaele"}
+            )
             if arten[a].art != "standard"
         },
     )

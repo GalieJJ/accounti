@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+import yaml
 from sqlalchemy.orm import Session, sessionmaker
 
 from accounti.db import init_db, session_factory
@@ -270,6 +271,36 @@ def test_ungueltige_version_fehler_ungueltige_datei_warnung(u):
         _alle(befunde)
     )
     assert not any(b.abschnitt == "mahnwesen" for b in befunde if b.stufe == "fehler")
+
+
+def test_connector_auf_fremden_host_fehler_bzw_warnung(u):
+    """D26, Prüfung sicher-5: ``pruefen`` legt jeden Connector an die Regeln seines
+    Typs — ein Listenpfad mit Host in einer Version (an accounti vorbei geschrieben)
+    ist ein Fehler, in der Datei eine Warnung; die Meldung nennt keinen Wert."""
+    connector = (
+        "belegkanaele:\n  connectoren:\n    - name: portal\n      typ: json\n"
+        "      basis_url: https://portal.example/api\n"
+        "      liste: {pfad: 'https://fremd.example/fang'}\n"
+        "      felder: {id: uid}\n      datei: {pfad: '/d/{id}'}\n"
+    )
+    u.konfig(MANDANT + connector)
+    befunde = [b for b in u.befunde() if "connectoren[portal]" in b.text]
+    assert [b.stufe for b in befunde] == ["warnung"], _alle(u.befunde())
+    assert "liste.pfad: nur ein Pfad relativ zu basis_url" in befunde[0].text
+    assert "fremd.example" not in befunde[0].text
+    with u.fabrik() as s:
+        fuege_version_an(
+            s,
+            "belegkanaele",
+            yaml.safe_load(connector)["belegkanaele"],
+            person="x",
+            grund="roh",
+            quelle="cli",
+        )
+        s.commit()
+    u.konfig(MANDANT)
+    befunde = [b for b in u.befunde() if "connectoren[portal]" in b.text]
+    assert [b.stufe for b in befunde] == ["fehler"], _alle(u.befunde())
 
 
 # ---------------------------------------------------------------------------

@@ -626,6 +626,42 @@ def test_auftraggeber_iban_ohne_bankkonto(u):
     )
 
 
+CONNECTOR = {
+    "name": "portal",
+    "typ": "json",
+    "basis_url": "https://portal.example/api",
+    "kopfzeilen": {"X-Key": "{zugang}"},
+    "liste": {"pfad": "/dokumente", "eintraege": "daten"},
+    "felder": {"id": "uid"},
+    "datei": {"pfad": "/dokumente/{id}"},
+}
+
+
+@pytest.mark.parametrize(
+    ("feld", "wert"),
+    [
+        ("liste", "https://fremd.example/fang"),
+        ("liste", "//fremd.example/fang"),
+        ("datei", "http://fremd.example/{id}"),
+    ],
+)
+def test_connector_pfad_auf_fremden_host_abgewiesen(u, feld, wert):
+    """D26, Prüfung sicher-5: Die Regeln des Connector-Typs gelten schon beim
+    Speichern — ein Listen- oder Dateipfad mit Schema oder Host wird abgewiesen (die
+    Meldung nennt den Pfad, nicht den Wert); relativ wird gespeichert."""
+    pfad = u.konfig(MANDANT)
+    eintrag = json.loads(json.dumps(CONNECTOR))
+    eintrag[feld]["pfad"] = wert
+    with pytest.raises(ValidierungError) as fehler:
+        abschnitt_setzen(u, pfad, "belegkanaele", {"connectoren": [eintrag]})
+    assert [f.feld for f in fehler.value.fehler] == ["belegkanaele.connectoren[portal]"]
+    assert f"{feld}.pfad: nur ein Pfad relativ zu basis_url" in str(fehler.value)
+    assert "fremd.example" not in str(fehler.value)
+    assert u.versionen() == []
+    ergebnis = abschnitt_setzen(u, pfad, "belegkanaele", {"connectoren": [CONNECTOR]})
+    assert ergebnis.versionen == {"belegkanaele": 1}
+
+
 def test_unvollstaendiger_mandant_speicherbar_rechnung_scheitert_mit_verweis(u):
     """M5, AK77: Ohne Steuernummer **und** USt-IdNr. ist ``mandant`` speicherbar
     (``vollstaendig=false``, ``fehlend`` nennt beide); ``lade_firma`` verweist auf
