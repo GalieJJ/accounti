@@ -795,6 +795,52 @@ def test_veralteter_antrag_ohne_benutzer(welt, monkeypatch):
     assert welt.antraege()[0].status == "veraltet"
 
 
+def test_antraege_kennzeichnet_veraltete_und_abgelaufene_vor_der_liste(
+    welt, monkeypatch
+):
+    """Prüfung P4b tests-8 (Plan Schritt 12): Die Liste kennzeichnet zuerst — ein
+    durch eine neue Version veralteter und ein abgelaufener Antrag stehen nicht mehr
+    als „offen“ da, mit Journaleintrag; nicht erst beim Versuch zu bestätigen."""
+    from datetime import timedelta
+
+    from accounti.db.repo_einstellungen import lege_antrag_an
+    from accounti.einstellungen import dienst
+
+    welt.schreibe(MANDANT + ZAHLUNG)
+    befehl = ["einstellungen", "setzen"]
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "anna")
+    r = welt.run(*befehl, "zahlung.vier_augen", "false", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    r = welt.run(*befehl, "zahlung.hoechstbetrag", "500", "--grund", "g")
+    assert r.exit_code == 0, r.output  # neue Basis: Antrag 1 ist veraltet
+    gestern = datetime.now() - timedelta(days=1)
+    with welt.fabrik() as s:  # vor acht Tagen gestellt, gestern abgelaufen
+        lege_antrag_an(
+            s,
+            [{"abschnitt": "llm", "basis": 0, "daten": {"auto_buchen_schwelle": 0.5}}],
+            grund="g",
+            antragsteller="anna",
+            kontrolle="elster.vier_augen",
+            recht="steuer_freigeben",
+            felder=["llm.auto_buchen_schwelle"],
+            erstellt_am=gestern - dienst.GUELTIG,
+            gueltig_bis=gestern,
+        )
+        s.commit()
+    assert [a.status for a in welt.antraege()] == ["offen", "offen"]
+    r = welt.run("einstellungen", "antraege", "--alle", "--json")
+    assert r.exit_code == 0, r.output
+    assert [(a["id"], a["status"]) for a in json.loads(r.output)] == [
+        (1, "veraltet"),
+        (2, "abgelaufen"),
+    ]
+    assert [e.objekt_id for e in welt.journal("einstellungsantrag_veraltet")] == ["1"]
+    assert [e.objekt_id for e in welt.journal("einstellungsantrag_abgelaufen")] == ["2"]
+    r = welt.run("einstellungen", "antraege")
+    assert r.exit_code == 0, r.output
+    assert "keine offenen Anträge" in r.output
+
+
 # ---------------------------------------------------------------------------
 # Freitext aus der Datenbank ohne Steuerzeichen (Prüfung P4b sicher-1)
 # ---------------------------------------------------------------------------
