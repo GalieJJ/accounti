@@ -17,7 +17,9 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   `einstellung_standards` im Journal festgehalten. Validierung mit denselben Modellen und Ladern
   wie beim Lesen (auch mittelbar lesende Lader; ein schon vorhandener Fehler eines anderen
   Abschnitts blockiert nicht), unbekannte Felder mit Vorschlag, Querprüfungen der Kontofelder
-  und der Auftraggeber-IBAN; Gleichzeitigkeit über die Versionsnummer; Sperren für Kontenrahmen
+  und der Auftraggeber-IBAN; Betriebswerte, eigene `${…}` und andere Werte an Feldern, die in
+  der Datei ein `${VAR}` haben, werden abgewiesen (sie kommen immer aus Datei bzw. Umgebung);
+  Gleichzeitigkeit über die Versionsnummer; Sperren für Kontenrahmen
   und Wirtschaftsjahresbeginn nach der ersten Buchung und für Periodenwerte freigegebener,
   übermittelter oder abgeschlossener Zeiträume. Bestätigungsstufen nach Spec 10c Anhang A: mit
   eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle `verwalter` und den

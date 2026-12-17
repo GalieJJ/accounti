@@ -184,8 +184,9 @@ mehr gelesen — mit drei Ausnahmen:
   `bank.fints.produkt_id`. Sie lassen sich nicht über `einstellungen setzen` ändern.
 - **Umgebungsvariablen** gehen vor: Steht in der Datei `${VAR}`, gilt die Variable, auch wenn
   der Abschnitt in der Datenbank gepflegt ist (dazu `ACCOUNTI_EVATR_URL`). Platzhalter gibt es
-  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, und aus der Datenbank
-  wird nie eine Umgebungsvariable eingesetzt.
+  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, ebenso einen anderen
+  Wert an einem Feld, das in der Datei ein `${VAR}` hat (er bliebe ohne Wirkung), und aus der
+  Datenbank wird nie eine Umgebungsvariable eingesetzt.
 - **Festlegung:** Wer Konfiguration als Code führt, legt Abschnitte in der Datei fest — sie sind
   dann nur noch dort änderbar:
 

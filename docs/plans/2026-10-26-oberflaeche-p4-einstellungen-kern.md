@@ -1787,7 +1787,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     keiner)
   - `::test_festgelegt_abgewiesen` (AK26)
   - `::test_betriebsfeld_abgewiesen_und_aus_datei` (AK26)
-  - `::test_platzhalter_feld_abgewiesen`
+  - `::test_platzhalter_feld_abgewiesen` (Datei `versand.smtp.host: ${SMTP_HOST}` und
+    Connector-Kopfzeile mit `${…}`: anderer Wert bzw. `None` per `setze_feld`/`setze_abschnitt`
+    → `PlatzhalterError` ohne Wert; fehlend oder gleich → erlaubt, `lade_versand` nimmt die
+    Variable; nachgeholt nach der Vollständigkeitsprüfung)
   - `::test_eigener_platzhalter_abgewiesen` (H1: `setze_feld versand.betreff 'x ${HOME}'`,
     `setze_abschnitt versand` mit `smtp.passwort: ${ACCOUNTI_SCHLUESSEL}` und eigenem `smtp.host`,
     `belegkanaele.connectoren[].kopfzeilen` mit `${…}` → je `PlatzhalterError`; `uebernehmen`
@@ -1923,6 +1926,21 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Datenbank, Speichern ohne Platzhalter/Betriebsfelder, Größe, Zurechnung in beide
     Richtungen, Platzhalterfehler, Unvollständig, Standard als gesetzt, Kontoform,
     Auftraggeber, Umzug, gleiche Daten, unbekannte Felder).
+  - **Nachgeholt nach der Vollständigkeitsprüfung (P4b):** `::test_platzhalter_feld_abgewiesen`
+    fehlte samt Verhalten. `_pruefe_platzhalter` sah nur Blätter der **neuen** Daten mit `${`; ein
+    einfacher Wert an einem Blatt, das in der **Datei** ein Platzhalter ist
+    (`versand.smtp.host: ${SMTP_HOST}`, `setze_feld versand.smtp.host boese.example`), ergab
+    still eine Version ohne Wirkung (der Leser legt das Blatt der Datei darüber). Neu
+    `dienst._pruefe_platzhalterfelder` (nach `_pruefe_platzhalter`): Jedes Platzhalterblatt der
+    Datei (auch im Listenelement über `name`, auch ein Schlüssel mit `${`) darf in den neuen
+    Daten fehlen oder gleich sein; jeder andere Wert, auch `None` (wie bei Betriebsfeldern),
+    ist `PlatzhalterError` „in <Datei> als Platzhalter ${…} festgelegt — der Wert kommt aus der
+    Umgebung, hier nicht änderbar“ — ohne Wert und ohne Variablennamen. Ein Geheimfeld mit
+    Klartext meldet weiter zuerst `GeheimnisImKlartextError`. Ein Antrag, dessen Feld die Datei
+    inzwischen über `${VAR}` festlegt, scheitert beim Bestätigen (fail-closed). Test rot
+    („DID NOT RAISE“), dann grün; Mutationsprobe mit 7 Mutanten, alle rot (Aufruf entfernt,
+    `None` wie fehlt, nur außerhalb von Listen, Fehlen abgewiesen, gleicher Wert abgewiesen,
+    Wert bzw. Variable in der Meldung). Doku: `docs/betrieb.md`, CHANGELOG.
 
 ### Schritt 8 — Sperren (A46 Teil 2) · P4b
 
@@ -3168,8 +3186,9 @@ mehr gelesen — mit drei Ausnahmen:
   `bank.fints.produkt_id`. Sie lassen sich nicht über `einstellungen setzen` ändern.
 - **Umgebungsvariablen** gehen vor: Steht in der Datei `${VAR}`, gilt die Variable, auch wenn
   der Abschnitt in der Datenbank gepflegt ist (dazu `ACCOUNTI_EVATR_URL`). Platzhalter gibt es
-  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, und aus der Datenbank
-  wird nie eine Umgebungsvariable eingesetzt.
+  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, ebenso einen anderen
+  Wert an einem Feld, das in der Datei ein `${VAR}` hat (er bliebe ohne Wirkung), und aus der
+  Datenbank wird nie eine Umgebungsvariable eingesetzt.
 - **Festlegung:** Wer Konfiguration als Code führt, legt Abschnitte in der Datei fest — sie sind
   dann nur noch dort änderbar:
 
