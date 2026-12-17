@@ -161,20 +161,24 @@ def pruefe(art: Art, typ: Any) -> Callable[[Any], Any]:
     return pruefe_wert
 
 
-def rohwert(werte: Mapping[str, Any], modell: type[BaseModel], feld: str) -> Any:
+def rohwert(
+    werte: Mapping[str, Any], modell: type[BaseModel], feld: str, fehlt: Any = None
+) -> Any:
     """Der Rohwert des Modellfelds ``feld`` in ``werte`` so, wie ``modell`` ihn liest:
     unter dem Datei-Schlüssel (Alias), sonst — nimmt das Modell den Feldnamen an
     (``populate_by_name``) — unter dem Feldnamen; stehen beide da, gewinnt der Alias
-    (wie bei Pydantic); ``None``, wenn keiner dasteht. Für nachsichtige Leser, die
+    (wie bei Pydantic); ``fehlt``, wenn keiner dasteht. Für nachsichtige Leser, die
     das Modell nicht bauen (``lade_oss`` …): Sie lesen sonst einen anderen Wert als
     das Modell (Prüfung P4b sicher-2)."""
     alias = modell.model_fields[feld].alias or feld
     if alias in werte:
         return werte[alias]
     konfig = modell.model_config
-    if konfig.get("validate_by_name") or konfig.get("populate_by_name"):
-        return werte.get(feld)
-    return None
+    if feld in werte and (
+        konfig.get("validate_by_name") or konfig.get("populate_by_name")
+    ):
+        return werte[feld]
+    return fehlt
 
 
 class Periodenmodell(BaseModel):
@@ -296,6 +300,50 @@ def _kurz(gruende: list[str]) -> str:
     return "; ".join([*texte, *einzeln])
 
 
+_UNLESBAR = object()  # weder Lader noch Rohwert lassen sich deuten (P4b fach-1)
+
+
+def _rohangaben(werte: Mapping[str, Any], *schluessel: str) -> Any:
+    """Was unter ``schluessel`` in ``werte`` steht (Normalform) — verglichen, wenn
+    sich ein Wert nicht deuten lässt; ohne Normalform nie gleich (fail-closed)."""
+    from accounti.einstellungen.leser import normalform
+
+    try:
+        return normalform({k: werte[k] for k in schluessel if k in werte})
+    except TypeError:
+        return object()
+
+
+def _periodenwert_roh(
+    werte: Mapping[str, Any], modell: type[BaseModel], feld: str, art: Art, typ: Any
+) -> Any:
+    """Der Periodenwert im Rohfeld ``feld`` von ``modell``, geprüft wie im Modell —
+    ohne die übrigen Felder des Abschnitts und ohne Nachbarabschnitte (Prüfung P4b
+    fach-1); ``ValueError``, wenn er sich nicht deuten lässt."""
+    roh = rohwert(werte, modell, feld, fehlt=_UNLESBAR)
+    if roh is _UNLESBAR:
+        return modell.model_fields[feld].get_default(call_default_factory=True)
+    return pruefe(art, typ)(roh)
+
+
+def _kontenrahmen_roh(
+    buchhaltung: Mapping[str, Any], mandant: Mapping[str, Any]
+) -> Any:
+    """Der Kontenrahmen wie ``lade_buchhaltung`` ihn liest (``buchhaltung``, sonst
+    ``mandant.kontenrahmen``), ohne die übrigen Felder — ``ValueError``, wenn er sich
+    nicht deuten lässt oder beide sich widersprechen."""
+    from accounti.konfiguration import Buchhaltung
+
+    werte = {
+        Buchhaltung.model_validate({"kontenrahmen": w}).kontenrahmen
+        for w in (buchhaltung.get("kontenrahmen"), mandant.get("kontenrahmen"))
+        if w is not None
+    }
+    if len(werte) > 1:
+        raise ValueError("buchhaltung.kontenrahmen und mandant.kontenrahmen")
+    return werte.pop() if werte else Buchhaltung.model_fields["kontenrahmen"].default
+
+
 def pruefe_sperren(
     session: Any,
     pfad: Any,
@@ -316,97 +364,178 @@ def pruefe_sperren(
       USt-VA darin oder im Jahresabschluss;
     * ``abschluss.gewinnermittlung`` für ein Wirtschaftsjahr mit Jahresabschluss.
 
-    Scheitert ein Lader (ungültiger Abschnitt), vergleicht die Sperre dieses Feld
-    nicht — den Fehler meldet die Validierung."""
+    Fail-closed (Prüfung P4b fach-1): Scheitert ein Lader auf einer Seite — der
+    Abschnitt oder ein Nachbar, den er mitliest, ist ungültig, oder ein ``${…}`` lässt
+    sich nicht auflösen —, gilt der Rohwert des Felds, geprüft wie im Modell. Lässt
+    auch der sich nicht deuten, ist jede Änderung der Rohangaben für einen gesperrten
+    Zeitraum gesperrt („nicht prüfbar“). Ist ``datev.wirtschaftsjahr_beginn`` nicht
+    lesbar, sperrt ein Jahresabschluss jeden Monat, in dem sein Wirtschaftsjahr laufen
+    könnte (nicht still das Kalenderjahr)."""
     from pathlib import Path
 
     from accounti.abschluss.konfiguration import (
+        AbschlussEinstellungen,
         lade_abschluss,
         lade_wirtschaftsjahr_beginn,
         wirtschaftsjahr,
     )
     from accounti.einstellungen.fehler import GesperrtError
     from accounti.einstellungen.leser import (
-        FEHLT,
-        KonfigurationError,
+        lies_abschnitt,
         pruefmodus,
         ueberlagert,
     )
-    from accounti.elster.konfiguration import lade_elster, lade_oss
+    from accounti.elster.konfiguration import (
+        ElsterEinstellungen,
+        lade_elster,
+        lade_oss,
+    )
     from accounti.konfiguration import lade_buchhaltung
 
     pfad = Path(pfad)
     g = _sperrgruende(session)
 
-    def versuch(lader: Callable[[], Any]) -> Any:
-        try:
-            return lader()
-        except KonfigurationError:
-            return FEHLT
+    def versuch(*lader: Callable[[], Any]) -> Any:
+        """Der Wert des ersten Lesers, der gelingt — sonst ``_UNLESBAR``."""
+        for lies in lader:
+            try:
+                return lies()
+            except ValueError:  # KonfigurationError, ValidationError, Periodenwert
+                continue
+        return _UNLESBAR
 
     # ein Jahresabschluss sperrt auch die Kalenderjahre und Quartale seines WJ
     with pruefmodus(), ueberlagert(alt):
         beginn = versuch(lambda: lade_wirtschaftsjahr_beginn(pfad))
     for jahr, liste in g.wj.items():
-        w = wirtschaftsjahr(jahr, None if beginn is FEHLT else beginn)
-        monat = date(w.von.year, w.von.month, 1)
-        while monat <= w.bis:
+        if beginn is _UNLESBAR:  # jedes WJ, das im Jahr ``jahr`` endet
+            von, bis = date(jahr - 1, 2, 1), date(jahr, 12, 31)
+            liste = [
+                f"{grund}, datev.wirtschaftsjahr_beginn nicht lesbar" for grund in liste
+            ]
+        else:
+            w = wirtschaftsjahr(jahr, beginn)
+            von, bis = w.von, w.bis
+        monat = date(von.year, von.month, 1)
+        while monat <= bis:
             g.jahre.setdefault(monat.year, []).extend(liste)
             g.quartale.setdefault(quartal_von(monat), []).extend(liste)
             naechster = monat.month % 12 + 1
             monat = date(monat.year + (naechster == 1), naechster, 1)
 
-    def wirksam(ueberlagerung: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    def wirksam(
+        ueberlagerung: Mapping[str, Mapping[str, Any]],
+    ) -> dict[str, tuple[Any, Any]]:
+        """Feld bzw. ``Feld@Zeitraum`` → (wirksamer Wert, Rohangaben)."""
         with pruefmodus(), ueberlagert(ueberlagerung):
+            roh = {
+                a: lies_abschnitt(pfad, a)
+                for a in ("mandant", "buchhaltung", "datev", "elster", "abschluss")
+            }
             elster = versuch(lambda: lade_elster(pfad))
             abschluss = versuch(lambda: lade_abschluss(pfad))
-            werte: dict[str, Any] = {
-                "buchhaltung.kontenrahmen": versuch(
-                    lambda: lade_buchhaltung(pfad).kontenrahmen
+
+            def periodenwert(
+                geladen: Any, abschnitt: str, modell: Any, feld: str, art: Art, typ: Any
+            ) -> tuple[Any, Any]:
+                """Der Periodenwert aus dem Ergebnis des Laders, sonst roh."""
+                wert = (
+                    getattr(geladen, feld)
+                    if geladen is not _UNLESBAR
+                    else versuch(
+                        lambda: _periodenwert_roh(
+                            roh[abschnitt], modell, feld, art, typ
+                        )
+                    )
+                )
+                alias = modell.model_fields[feld].alias or feld
+                return wert, _rohangaben(roh[abschnitt], alias, feld)
+
+            def je_zeitraum(
+                paar: tuple[Any, Any], zeitraum: Schluessel
+            ) -> tuple[Any, Any]:
+                wert, angaben = paar
+                return (
+                    _UNLESBAR if wert is _UNLESBAR else wert_fuer(wert, zeitraum)
+                ), angaben
+
+            werte: dict[str, tuple[Any, Any]] = {
+                "buchhaltung.kontenrahmen": (
+                    versuch(
+                        lambda: lade_buchhaltung(pfad).kontenrahmen,
+                        lambda: _kontenrahmen_roh(roh["buchhaltung"], roh["mandant"]),
+                    ),
+                    [
+                        _rohangaben(roh["buchhaltung"], "kontenrahmen"),
+                        _rohangaben(roh["mandant"], "kontenrahmen"),
+                    ],
                 ),
-                "datev.wirtschaftsjahr_beginn": versuch(
-                    lambda: lade_wirtschaftsjahr_beginn(pfad)
+                "datev.wirtschaftsjahr_beginn": (
+                    versuch(lambda: lade_wirtschaftsjahr_beginn(pfad)),
+                    _rohangaben(roh["datev"], "wirtschaftsjahr_beginn"),
                 ),
             }
+            vaz = periodenwert(
+                elster,
+                "elster",
+                ElsterEinstellungen,
+                "voranmeldungszeitraum_roh",
+                "jahr",
+                Voranmeldungszeitraum,
+            )
+            dauerfrist = periodenwert(
+                elster, "elster", ElsterEinstellungen, "dauerfrist_roh", "jahr", bool
+            )
             for jahr in g.jahre:
-                if elster is FEHLT:
-                    break
-                werte[f"elster.voranmeldungszeitraum@{jahr}"] = (
-                    elster.voranmeldungszeitraum_fuer(jahr)
+                werte[f"elster.voranmeldungszeitraum@{jahr}"] = je_zeitraum(vaz, jahr)
+                werte[f"elster.dauerfristverlaengerung@{jahr}"] = je_zeitraum(
+                    dauerfrist, jahr
                 )
-                werte[f"elster.dauerfristverlaengerung@{jahr}"] = (
-                    elster.dauerfrist_fuer(jahr)
-                )
+            oss = _rohangaben(roh["mandant"], "oss", "oss_roh")
             for q in g.quartale:
                 j, n = _ordnung(q)
                 beginn_q = date(j, 3 * n - 2, 1)
-                werte[f"mandant.oss@{q}"] = versuch(
-                    lambda tag=beginn_q: lade_oss(pfad, tag)  # type: ignore[misc]
+                werte[f"mandant.oss@{q}"] = (
+                    versuch(lambda tag=beginn_q: lade_oss(pfad, tag)),  # type: ignore[misc]
+                    oss,
                 )
+            gewinn = periodenwert(
+                abschluss,
+                "abschluss",
+                AbschlussEinstellungen,
+                "gewinnermittlung_roh",
+                "wirtschaftsjahr",
+                Gewinnermittlung,
+            )
             for jahr in g.wj:
-                if abschluss is not FEHLT:
-                    werte[f"abschluss.gewinnermittlung@{jahr}"] = (
-                        abschluss.gewinnermittlung_fuer(jahr)
-                    )
+                werte[f"abschluss.gewinnermittlung@{jahr}"] = je_zeitraum(gewinn, jahr)
         return werte
 
     vorher, nachher = wirksam(alt), wirksam(neu)
     gesperrt: list[Any] = []
-    for schluessel, wert in nachher.items():
-        alt_wert = vorher.get(schluessel, FEHLT)
-        if wert is FEHLT or alt_wert is FEHLT or wert == alt_wert:
+    for schluessel, (wert, angaben) in nachher.items():
+        alt_wert, alt_angaben = vorher.get(schluessel, (_UNLESBAR, object()))
+        unlesbar = wert is _UNLESBAR or alt_wert is _UNLESBAR
+        if (angaben == alt_angaben) if unlesbar else (wert == alt_wert):
             continue
         feld, _, zeitraum = schluessel.partition("@")
         if not zeitraum:
-            if g.buchungen:
-                gesperrt.append(GesperrtError(feld, None, "es gibt schon Buchungen"))
-            continue
-        if feld == "mandant.oss":
-            liste = g.quartale.get(zeitraum, [])
+            gruende = ["es gibt schon Buchungen"] if g.buchungen else []
+        elif feld == "mandant.oss":
+            gruende = g.quartale.get(zeitraum, [])
         elif feld == "abschluss.gewinnermittlung":
-            liste = g.wj.get(int(zeitraum), [])
+            gruende = g.wj.get(int(zeitraum), [])
         else:
-            liste = g.jahre.get(int(zeitraum), [])
-        if liste:
-            gesperrt.append(GesperrtError(feld, zeitraum, _kurz(liste)))
+            gruende = g.jahre.get(int(zeitraum), [])
+        if not gruende:
+            continue
+        grund = _kurz(gruende)
+        if unlesbar:
+            seite = "der bisherige" if alt_wert is _UNLESBAR else "der neue"
+            grund += (
+                f"; nicht prüfbar – {seite} Wert lässt sich nicht lesen, zuerst "
+                f"Abschnitt {feld.partition('.')[0]} reparieren (accounti "
+                "einstellungen pruefen)"
+            )
+        gesperrt.append(GesperrtError(feld, zeitraum or None, grund))
     return gesperrt

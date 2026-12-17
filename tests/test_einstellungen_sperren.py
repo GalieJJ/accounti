@@ -395,3 +395,219 @@ def test_feldname_einer_alten_version_zaehlt_fuer_die_sperre(db, tmp_path):
     neu = _versionen(fabrik)[-1].daten
     assert "oss_roh" not in neu and neu["oss"] is True
     assert _oss(url, pfad) == (True, True)
+
+
+# ---------------------------------------------------------------------------
+# Fail-closed bei ungültigem Stand (Prüfung P4b fach-1): Scheitert ein Lader auf
+# einer Seite, vergleicht die Sperre die Rohwerte des Felds; lassen die sich nicht
+# deuten, ist die Änderung gesperrt („nicht prüfbar“)
+# ---------------------------------------------------------------------------
+
+
+def _acht_monate(fabrik) -> None:
+    for monat in range(1, 9):
+        _uebermittelt(fabrik, f"2026-{monat:02d}")
+
+
+def _abschluss_2025(fabrik) -> None:
+    with fabrik() as s:
+        s.add(
+            AbschlussRow(
+                jahr=2025,
+                gesperrt=True,
+                gewinnermittlung="euer",
+                ergebnis=Decimal("0"),
+                abgeschlossen_am=datetime(2026, 3, 1),
+                von="erika",
+            )
+        )
+        s.commit()
+
+
+def test_reparatur_des_alten_stands_umgeht_die_sperre_nicht(db, tmp_path):
+    """Der alte Stand ist ungültig (``bundesland: XX``, etwa nach einem Update, das
+    strenger prüft): ``lade_elster`` scheitert vorher, nicht nachher. Repariert die
+    Änderung ihn und wechselt zugleich den Voranmeldungszeitraum, bleibt 2026
+    gesperrt — die reine Reparatur geht."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path, "elster:\n  voranmeldungszeitraum: monat\n  bundesland: XX\n"
+    )
+    _acht_monate(fabrik)
+    with (
+        mit_quelle(DatenbankQuelle(url)),
+        fabrik() as s,
+        pytest.raises(GesperrtError) as fehler,
+    ):
+        setze_abschnitt(
+            s,
+            pfad,
+            "elster",
+            {"voranmeldungszeitraum": "quartal", "bundesland": "BE"},
+            **KW,
+        )
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "elster.voranmeldungszeitraum",
+        "2026",
+    )
+    assert "UStVA 2026-01 bis 2026-08 übermittelt" in fehler.value.grund
+    assert "nicht prüfbar" not in fehler.value.grund  # verglichen: der Rohwert
+    assert _versionen(fabrik) == []
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        ergebnis = setze_abschnitt(
+            s,
+            pfad,
+            "elster",
+            {"voranmeldungszeitraum": "monat", "bundesland": "BE"},
+            **KW,
+        )
+        s.commit()
+    assert ergebnis.versionen == {"elster": 1}
+
+
+NACHBARN_KAPUTT = {
+    "integrationen": "integrationen:\n  oss_erloes_konten: '8400'\n",
+    "buchhaltung": "buchhaltung:\n  kreditoren_von: 1000000000\n",
+}
+
+
+@pytest.mark.parametrize("nachbar", sorted(NACHBARN_KAPUTT))
+def test_kaputter_nachbarabschnitt_hebt_die_sperre_nicht_auf(db, tmp_path, nachbar):
+    """``lade_elster`` liest auch ``integrationen`` und ``buchhaltung``: Ist einer
+    davon in der Datei ungültig, scheitert der Lader vorher und nachher — die Sperre
+    vergleicht dann den Rohwert. Ab 2027 bleibt frei."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path,
+        "elster:\n  voranmeldungszeitraum: monat\n" + NACHBARN_KAPUTT[nachbar],
+    )
+    _acht_monate(fabrik)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "elster.voranmeldungszeitraum",
+        "2026",
+    )
+    assert "nicht prüfbar" not in fehler.value.grund
+    assert _versionen(fabrik) == []
+    ergebnis = _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal", ab=2027)
+    assert ergebnis.versionen == {"elster": 1}
+
+
+@pytest.mark.parametrize("nachbar", sorted(NACHBARN_KAPUTT))
+def test_gewinnermittlung_bei_kaputtem_nachbarabschnitt(db, tmp_path, nachbar):
+    """``lade_abschluss`` liest ``buchhaltung`` und ``integrationen`` mit."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path, "abschluss:\n  gewinnermittlung: euer\n" + NACHBARN_KAPUTT[nachbar]
+    )
+    _abschluss_2025(fabrik)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "abschluss.gewinnermittlung", "bilanz")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "abschluss.gewinnermittlung",
+        "2025",
+    )
+    assert "nicht prüfbar" not in fehler.value.grund
+    ergebnis = _setze(db, pfad, "abschluss.gewinnermittlung", "bilanz", ab=2026)
+    assert ergebnis.versionen == {"abschluss": 1}
+
+
+def test_platzhalter_ohne_variable_hebt_die_sperre_nicht_auf(db, tmp_path, monkeypatch):
+    """Ein ``${…}`` ohne Umgebungsvariable in einem geprüften Feld (``hersteller_id``)
+    lässt ``lade_elster`` im Prüfmodus scheitern — gesperrt bleibt es trotzdem."""
+    monkeypatch.delenv("ACCOUNTI_PROBE_HERSTELLER", raising=False)
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path,
+        "elster:\n  voranmeldungszeitraum: monat\n"
+        "  hersteller_id: ${ACCOUNTI_PROBE_HERSTELLER}\n",
+    )
+    _acht_monate(fabrik)
+    with pytest.raises(GesperrtError, match="2026"):
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+    assert _versionen(fabrik) == []
+
+
+def test_kontenrahmen_nach_buchung_bei_reparatur_gesperrt(db, tmp_path):
+    """``buchhaltung`` ist ungültig (zehnstelliger Kreditor), eine Buchung da: Ein
+    ganzer Abschnitt, der repariert und den Kontenrahmen wechselt, ist gesperrt."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path, "buchhaltung:\n  kontenrahmen: SKR03\n  kreditoren_von: 1000000000\n"
+    )
+    anlegen(fabrik, buchung())
+    with (
+        mit_quelle(DatenbankQuelle(url)),
+        fabrik() as s,
+        pytest.raises(GesperrtError, match="es gibt schon Buchungen") as fehler,
+    ):
+        setze_abschnitt(s, pfad, "buchhaltung", {"kontenrahmen": "SKR04"}, **KW)
+    assert fehler.value.feld == "buchhaltung.kontenrahmen"
+    assert "nicht prüfbar" not in fehler.value.grund
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        ergebnis = setze_abschnitt(
+            s, pfad, "buchhaltung", {"kontenrahmen": "SKR03"}, **KW
+        )
+        s.commit()
+    assert ergebnis.versionen == {"buchhaltung": 1}
+
+
+def test_unlesbarer_eigener_wert_ist_nicht_pruefbar(db, tmp_path):
+    """Lässt sich auch der Rohwert nicht deuten (``monatlich``), ist eine Änderung
+    für einen gesperrten Zeitraum nicht prüfbar — gesperrt, mit Hinweis darauf.
+    Bleibt der Rohwert gleich, ändert sich nichts."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, "elster:\n  voranmeldungszeitraum: monatlich\n")
+    _acht_monate(fabrik)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "quartal")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "elster.voranmeldungszeitraum",
+        "2026",
+    )
+    assert "nicht prüfbar" in fehler.value.grund
+    assert "monatlich" not in str(fehler.value)  # keine Werte in der Meldung
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        gleich = {"voranmeldungszeitraum": "monatlich", "bundesland": "BE"}
+        assert pruefe_sperren(s, pfad, {}, {"elster": gleich}) == []
+
+
+def test_unlesbarer_wirtschaftsjahr_beginn_sperrt_jedes_moegliche_wj(db, tmp_path):
+    """Ist ``datev.wirtschaftsjahr_beginn`` nicht lesbar, gilt nicht still das
+    Kalenderjahr: Das Wirtschaftsjahr 2025 kann ab Februar 2024 laufen, also ist auch
+    2024 gesperrt."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path,
+        "elster:\n  voranmeldungszeitraum: monat\n"
+        "datev:\n  wirtschaftsjahr_beginn: '13-01'\n",
+    )
+    _abschluss_2025(fabrik)
+    nur_2024 = {"voranmeldungszeitraum": {2024: "quartal", 2025: "monat"}}
+    with mit_quelle(DatenbankQuelle(url)), fabrik() as s:
+        gesperrt = pruefe_sperren(s, pfad, {}, {"elster": nur_2024})
+    assert [(g.feld, g.zeitraum) for g in gesperrt] == [
+        ("elster.voranmeldungszeitraum", "2024")
+    ]
+    assert "Jahresabschluss 2025" in gesperrt[0].grund
+
+
+def test_rohwert_unter_dem_feldnamen_zaehlt(db, tmp_path):
+    """Der Rohleser liest wie das Modell, auch den Feldnamen (sicher-2): Steht in der
+    Datei ``voranmeldungszeitraum_roh: quartal`` und ist ``integrationen`` kaputt,
+    wechselt ``monat`` 2026 — gesperrt, nicht still der Standard verglichen."""
+    url, fabrik = db
+    pfad = _konfig(
+        tmp_path,
+        "elster:\n  voranmeldungszeitraum_roh: quartal\n"
+        + NACHBARN_KAPUTT["integrationen"],
+    )
+    _acht_monate(fabrik)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "elster.voranmeldungszeitraum", "monat")
+    assert (fehler.value.feld, fehler.value.zeitraum) == (
+        "elster.voranmeldungszeitraum",
+        "2026",
+    )
+    assert _versionen(fabrik) == []
