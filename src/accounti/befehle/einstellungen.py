@@ -657,7 +657,7 @@ def _zeige_antrag(s: Session, config: str, antrag: Antrag) -> None:
         f"{antrag.gueltig_bis:%d.%m.%Y %H:%M}"
     )
     _echo(
-        f"  lockert {antrag.kontrolle} ({', '.join(antrag.felder)}) — bestätigt von "
+        f"  lockert {antrag.kontrolle} ({', '.join(antrag.felder)}) — bestätigt durch "
         f"{_recht_text(antrag)}"
     )
     _echo(f"  Grund: {antrag.grund}")

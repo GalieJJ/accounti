@@ -857,6 +857,11 @@ def test_antraege_zeigt_aenderung_und_hash(welt, monkeypatch):
     r = welt.run("einstellungen", "antraege")
     assert r.exit_code == 0, r.output
     assert "Antrag 1 · offen · von anna" in r.output
+    # Recht aus der Kontrolle (sicher-3), im Satz richtig gebeugt
+    assert (
+        "lockert zahlung.vier_augen (zahlung.vier_augen) — bestätigt durch eine "
+        "zweite Person mit Recht „Zahlungsläufe freigeben“"
+    ) in r.output
     assert "zahlung.vier_augen: true → false" in r.output
     assert f"Hash: {antrag.inhalt_hash[:12]}" in r.output
     r = welt.run("einstellungen", "antraege", "--json")
