@@ -521,3 +521,418 @@ def test_sperre_gilt_in_der_cli(welt):
     assert r.exit_code == 1, r.output
     assert "gesperrt" in text(r)
     assert welt.versionen() == []
+
+
+# ---------------------------------------------------------------------------
+# Anträge (K3; AK30 CLI-Teil, AK79, D12, D13, N7, N14)
+# ---------------------------------------------------------------------------
+
+
+def _mit_freigebern(welt, monkeypatch):
+    """anna verwaltet, bert und carla geben Zahlungen frei, dora bucht."""
+    setze_schluessel(monkeypatch)
+    welt.schreibe(MANDANT + ZAHLUNG)
+    return {
+        "anna": welt.person("anna", Rolle.VERWALTER),
+        "bert": welt.person("bert", Rolle.FREIGEBER),
+        "carla": welt.person("carla", Rolle.FREIGEBER),
+        "dora": welt.person("dora", Rolle.BUCHHALTER),
+    }
+
+
+def _als(personen, name: str) -> dict[str, str]:
+    return {
+        "ACCOUNTI_BENUTZER": name,
+        "ACCOUNTI_EINMALCODE": personen[name].codes.pop(),
+    }
+
+
+def _lockern(welt, personen, *extra: str):
+    return welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.vier_augen",
+        "false",
+        "--grund",
+        "Urlaub",
+        *extra,
+        env=_als(personen, "anna"),
+    )
+
+
+def test_k3_erzeugt_antrag_statt_version(welt, monkeypatch):
+    """Eine Lockerung bei aktiver Kontrolle wird auch in der CLI ein Antrag (Exit 0),
+    keine Version."""
+    personen = _mit_freigebern(welt, monkeypatch)
+    r = _lockern(welt, personen)
+    assert r.exit_code == 0, r.output
+    assert (
+        "Antrag 1 angelegt — bestätigen: accounti einstellungen antraege bestaetigen 1 "
+        "(eine zweite Person mit Recht „Zahlungsläufe freigeben“)"
+    ) in text(r)
+    assert welt.versionen() == []
+    (antrag,) = welt.antraege()
+    assert (antrag.status, antrag.antragsteller) == ("offen", "anna")
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.hoechstbetrag",
+        "5000",
+        "--grund",
+        "mehr",
+        "--json",
+        env=_als(personen, "anna"),
+    )
+    assert r.exit_code == 0, r.output
+    assert json.loads(r.output)["antrag"] == 2
+
+
+def test_antraege_zeigt_aenderung_und_hash(welt, monkeypatch):
+    personen = _mit_freigebern(welt, monkeypatch)
+    assert _lockern(welt, personen).exit_code == 0
+    (antrag,) = welt.antraege()
+    r = welt.run("einstellungen", "antraege")
+    assert r.exit_code == 0, r.output
+    assert "Antrag 1 · offen · von anna" in r.output
+    assert "zahlung.vier_augen: true → false" in r.output
+    assert f"Hash: {antrag.inhalt_hash[:12]}" in r.output
+    r = welt.run("einstellungen", "antraege", "--json")
+    (eintrag,) = json.loads(r.output)
+    assert eintrag["aenderung"] == ["zahlung.vier_augen: true → false"]
+
+
+def test_antrag_bestaetigen_zweite_person(welt, monkeypatch):
+    """Bert (Freigeber) bestätigt mit eigenem Code — Änderung und Hash stehen vor der
+    Code-Abfrage da; danach gilt die Version."""
+    personen = _mit_freigebern(welt, monkeypatch)
+    assert _lockern(welt, personen).exit_code == 0
+    (antrag,) = welt.antraege()
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        eingabe=personen["bert"].codes.pop() + "\n",
+        env={"ACCOUNTI_BENUTZER": "bert"},
+    )
+    assert r.exit_code == 0, r.output
+    vor_dem_code = r.output.split("Einmalcode für bert")[0]
+    assert "zahlung.vier_augen: true → false" in vor_dem_code
+    assert f"Hash: {antrag.inhalt_hash[:12]}" in vor_dem_code
+    assert "Antrag 1 bestätigt" in text(r) and "zahlung: Version 1" in text(r)
+    (v,) = welt.versionen("zahlung")
+    assert v.daten["vier_augen"] is False
+    assert (v.person, v.quelle, v.antrag_id) == ("anna", "antrag", 1)
+    (antrag,) = welt.antraege()
+    assert (antrag.status, antrag.entschieden_von) == ("bestaetigt", "bert")
+
+
+def test_antrag_selbst_bestaetigen_abgewiesen(welt, monkeypatch):
+    """Die antragstellende Person bestätigt nicht selbst — auch mit dem Recht; der
+    Fehler kommt vor dem Code (Fachprobe)."""
+    setze_schluessel(monkeypatch)
+    welt.schreibe(MANDANT + ZAHLUNG)
+    anna = welt.person("anna", Rolle.VERWALTER, Rolle.FREIGEBER)
+    welt.person("bert", Rolle.FREIGEBER)
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.vier_augen",
+        "false",
+        "--grund",
+        "g",
+        env={"ACCOUNTI_BENUTZER": "anna", "ACCOUNTI_EINMALCODE": anna.codes.pop()},
+    )
+    assert r.exit_code == 0, r.output
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        env={"ACCOUNTI_BENUTZER": "anna"},
+        eingabe="",
+    )
+    assert r.exit_code == 1, r.output
+    assert "selbst gestellt" in text(r)
+    assert "Einmalcode für" not in r.output
+    assert welt.versionen() == []
+
+
+def test_antrag_ohne_benutzer_zaehlt_der_anmeldename(welt):
+    """D13: Ohne Benutzer stellt und bestätigt der Anmeldename (UID) — derselbe
+    Anmeldename bestätigt nicht, auch mit anderem ``ACCOUNTI_BENUTZER``."""
+    welt.schreibe(MANDANT + ZAHLUNG)
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.vier_augen",
+        "false",
+        "--grund",
+        "g",
+        env={"ACCOUNTI_BENUTZER": "anna"},
+    )
+    assert r.exit_code == 0, r.output
+    assert "Antrag 1 angelegt" in text(r)
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        env={"ACCOUNTI_BENUTZER": "bert"},
+    )
+    assert r.exit_code == 1, r.output
+    assert "selbst gestellt" in text(r)
+
+
+def test_antrag_ablehnen_rechte(welt, monkeypatch):
+    """N7: Die antragstellende Person zieht mit VERWALTEN zurück; jede andere braucht
+    das Recht der Kontrolle — dora (buchhalter) nicht, carla (freigeber) schon."""
+    personen = _mit_freigebern(welt, monkeypatch)
+    assert _lockern(welt, personen).exit_code == 0
+    assert _lockern(welt, personen, "--json").exit_code == 0  # Antrag 2
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "ablehnen",
+        "1",
+        "--grund",
+        "doch nicht",
+        env=_als(personen, "anna"),
+    )
+    assert r.exit_code == 0, r.output
+    assert "Antrag 1 zurückgezogen" in text(r)
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "ablehnen",
+        "2",
+        "--grund",
+        "nein",
+        env=_als(personen, "dora"),
+    )
+    assert r.exit_code == 1, r.output
+    assert "Zahlungsläufe freigeben" in text(r)
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "ablehnen",
+        "2",
+        "--grund",
+        "nein",
+        env=_als(personen, "carla"),
+    )
+    assert r.exit_code == 0, r.output
+    assert "Antrag 2 abgelehnt" in text(r)
+    assert [(a.status, a.entschieden_von) for a in welt.antraege()] == [
+        ("abgelehnt", "anna"),
+        ("abgelehnt", "carla"),
+    ]
+    r = welt.run("einstellungen", "antraege", "--alle")
+    assert "Antrag 2 · abgelehnt" in r.output
+
+
+def test_veralteter_antrag_bleibt_veraltet(welt, monkeypatch):
+    """Aus B: ``AntragVerfallenError`` schreibt den Status — die CLI committet ihn,
+    auch wenn sie danach mit Exit 1 endet (mit Benutzern schon in der Fachprobe)."""
+    personen = _mit_freigebern(welt, monkeypatch)
+    assert _lockern(welt, personen).exit_code == 0
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.hoechstbetrag",
+        "500",
+        "--grund",
+        "enger",
+        env=_als(personen, "anna"),
+    )
+    assert r.exit_code == 0, r.output  # eine Verschärfung: Version 1
+    code = personen["bert"].codes.pop()
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        env={"ACCOUNTI_BENUTZER": "bert", "ACCOUNTI_EINMALCODE": code},
+    )
+    assert r.exit_code == 1, r.output
+    assert "veraltet" in text(r)
+    (antrag,) = welt.antraege()
+    assert antrag.status == "veraltet"
+    assert [e.objekt_id for e in welt.journal("einstellungsantrag_veraltet")] == ["1"]
+
+
+def test_veralteter_antrag_ohne_benutzer(welt, monkeypatch):
+    from accounti.einstellungen import dienst
+
+    welt.schreibe(MANDANT + ZAHLUNG)
+    befehl = ["einstellungen", "setzen"]
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "anna")
+    r = welt.run(*befehl, "zahlung.vier_augen", "false", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    r = welt.run(*befehl, "zahlung.hoechstbetrag", "500", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "bert")
+    r = welt.run("einstellungen", "antraege", "bestaetigen", "1")
+    assert r.exit_code == 1, r.output
+    assert "veraltet" in text(r)
+    assert welt.antraege()[0].status == "veraltet"
+
+
+def test_freigabewege_nennen_die_befehle():
+    from accounti.models.auth import FREIGABEWEGE, Recht
+
+    assert "einstellungen setzen|uebernehmen" in FREIGABEWEGE[Recht.VERWALTEN]
+    assert "einstellungen geheimnis setzen|entfernen" in FREIGABEWEGE[Recht.VERWALTEN]
+    for recht in (Recht.ZAHLUNG_FREIGEBEN, Recht.STEUER_FREIGEBEN):
+        assert "einstellungen antraege bestaetigen|ablehnen" in FREIGABEWEGE[recht]
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse (A48, D8)
+# ---------------------------------------------------------------------------
+
+
+def test_geheimnis_nur_von_stdin(welt, monkeypatch):
+    """Der Befehl hat außer NAME, ``--db`` und ``--config`` keinen Parameter; der Wert
+    kommt aus stdin (genau ein Zeilenumbruch fällt weg) und steht nicht in der
+    Ausgabe."""
+    import typer
+
+    from accounti.einstellungen.leser import geheimnis
+
+    befehl = typer.main.get_command(app).commands["einstellungen"]
+    setzen = befehl.commands["geheimnis"].commands["setzen"]
+    assert {p.name for p in setzen.params} == {"name", "db", "config"}
+    setze_schluessel(monkeypatch)
+    r = welt.run(
+        "einstellungen",
+        "geheimnis",
+        "setzen",
+        "llm.api_key",
+        eingabe="sk-geheim-4711\n\n",
+        env={"ACCOUNTI_BENUTZER": "jan"},
+    )
+    assert r.exit_code == 0, r.output
+    assert "Geheimnis llm.api_key gesetzt" in text(r)
+    assert "sk-geheim" not in r.output
+    with mit_quelle(DatenbankQuelle(welt.url)):
+        assert geheimnis("llm.api_key") == "sk-geheim-4711\n"
+    r = welt.run("einstellungen", "geheimnis", "liste")
+    heute = date.today().strftime("%d.%m.%Y")
+    assert f"llm.api_key: «gesetzt am {heute} von jan»" in r.output
+    assert "versand.smtp.passwort: «nicht gesetzt»" in r.output
+    r = welt.run("einstellungen", "geheimnis", "setzen", "llm.api_key", eingabe="neu\n")
+    assert "Geheimnis llm.api_key ersetzt" in text(r)
+    r = welt.run("einstellungen", "zeigen", "llm")
+    assert (
+        "api_key: «gesetzt am" in r.output and "neu" not in r.output.split("api_key")[1]
+    )
+
+
+def test_geheimnis_verdeckt_vom_terminal(welt, monkeypatch):
+    from accounti.befehle import einstellungen as befehle_einstellungen
+    from accounti.einstellungen.leser import geheimnis
+
+    setze_schluessel(monkeypatch)
+    monkeypatch.setattr(befehle_einstellungen, "_ist_terminal", lambda: True)
+    r = welt.run(
+        "einstellungen",
+        "geheimnis",
+        "setzen",
+        "versand.smtp.passwort",
+        eingabe="Kennwort 1\nKennwort 1\n",
+    )
+    assert r.exit_code == 0, r.output
+    assert "Kennwort" not in r.output
+    with mit_quelle(DatenbankQuelle(welt.url)):
+        assert geheimnis("versand.smtp.passwort") == "Kennwort 1"
+
+
+def test_geheimnis_fehlerwege(welt, monkeypatch):
+    r = welt.run("einstellungen", "geheimnis", "setzen", "mandant.name", eingabe="x\n")
+    assert r.exit_code == 1, r.output
+    assert "kein Geheimnis" in text(r)
+    r = welt.run("einstellungen", "geheimnis", "setzen", "llm.api_key", eingabe="x\n")
+    assert r.exit_code == 1, r.output  # ohne ACCOUNTI_SCHLUESSEL
+    assert "ACCOUNTI_SCHLUESSEL" in text(r)
+    setze_schluessel(monkeypatch)
+    r = welt.run(
+        "einstellungen",
+        "geheimnis",
+        "setzen",
+        "aufgaben.benachrichtigung.webhook.url",
+        eingabe="kein-url-4711\n",
+    )
+    assert r.exit_code == 1, r.output
+    assert "kein-url-4711" not in r.output
+    r = welt.run(
+        "einstellungen", "geheimnis", "entfernen", "llm.api_key", "--grund", "weg"
+    )
+    assert r.exit_code == 1, r.output
+    assert "nicht gesetzt" in text(r)
+
+
+def test_geheimnis_mit_benutzern_braucht_code(welt, monkeypatch):
+    setze_schluessel(monkeypatch)
+    anna = welt.person("anna", Rolle.VERWALTER)
+    befehl = ["einstellungen", "geheimnis", "setzen", "llm.api_key"]
+    r = welt.run(
+        *befehl,
+        eingabe="sk-1\n",
+        env={"ACCOUNTI_BENUTZER": "anna", "ACCOUNTI_EINMALCODE": "000000"},
+    )
+    assert r.exit_code == 1, r.output
+    assert "Einmalcode falsch" in text(r)
+    r = welt.run(
+        *befehl,
+        eingabe="sk-1\n",
+        env={"ACCOUNTI_BENUTZER": "anna", "ACCOUNTI_EINMALCODE": anna.codes.pop()},
+    )
+    assert r.exit_code == 0, r.output
+    r = welt.run(
+        "einstellungen",
+        "geheimnis",
+        "entfernen",
+        "llm.api_key",
+        "--grund",
+        "Schlüssel getauscht",
+        env={"ACCOUNTI_BENUTZER": "anna", "ACCOUNTI_EINMALCODE": anna.codes.pop()},
+    )
+    assert r.exit_code == 0, r.output
+    (eintrag,) = welt.journal("geheimnis_entfernt")
+    assert eintrag.person == "anna" and "Schlüssel getauscht" in eintrag.grund
+
+
+# ---------------------------------------------------------------------------
+# Übernehmen (A43)
+# ---------------------------------------------------------------------------
+
+
+def test_uebernehmen_mit_grund(welt):
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "mandant.rechnung.zahlungsziel_tage",
+        "21",
+        "--grund",
+        "g",
+    )
+    assert r.exit_code == 0, r.output
+    r = welt.run("einstellungen", "uebernehmen", "mandant", "--grund", "g")
+    assert r.exit_code == 1, r.output
+    assert "--aus-datei" in text(r)
+    r = welt.run("einstellungen", "uebernehmen", "--aus-datei", "mandant")
+    assert r.exit_code != 0
+    r = welt.run(
+        "einstellungen",
+        "uebernehmen",
+        "--aus-datei",
+        "mandant",
+        "--grund",
+        "Datei gilt",
+    )
+    assert r.exit_code == 0, r.output
+    assert "mandant: Version 2 gespeichert" in text(r)
+    v = welt.versionen("mandant")[-1]
+    assert (v.quelle, v.grund) == ("datei_uebernahme", "Datei gilt")
+    assert v.daten["rechnung"]["zahlungsziel_tage"] == 14

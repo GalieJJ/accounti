@@ -682,10 +682,14 @@ def _geheimfeld_oder_ende(name: str) -> None:
         )
 
 
+def _ist_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
 def _lies_geheimnis() -> str:
     """Aus stdin (ohne Terminal; genau ein abschließender Zeilenumbruch fällt weg),
     sonst verdeckt mit Wiederholung."""
-    if not sys.stdin.isatty():
+    if not _ist_terminal():
         text = sys.stdin.read(GRENZE + 1)
         if len(text) > GRENZE:
             raise _fehler("Wert länger als 64 KB")
