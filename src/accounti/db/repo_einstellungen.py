@@ -333,6 +333,37 @@ def lade_geheimnisse(session: Session) -> list[GeheimnisInfo]:
     ]
 
 
+def speichere_geheimnis(
+    session: Session, name: str, chiffrat: str, *, am: datetime, von: str
+) -> tuple[GeheimnisInfo, bool]:
+    """Chiffrat setzen bzw. ersetzen — (Info, ``True`` wenn ersetzt)."""
+    zeile = session.scalars(
+        select(GeheimnisRow).where(GeheimnisRow.name == name)
+    ).one_or_none()
+    ersetzt = zeile is not None
+    if zeile is None:
+        zeile = GeheimnisRow(name=name)
+        session.add(zeile)
+    zeile.chiffrat = chiffrat
+    zeile.gesetzt_am = am
+    zeile.gesetzt_von = von[:PERSON_LAENGE]
+    session.flush()
+    info = GeheimnisInfo(name=name, gesetzt_am=am, gesetzt_von=zeile.gesetzt_von)
+    return info, ersetzt
+
+
+def loesche_geheimnis(session: Session, name: str) -> bool:
+    """Das Geheimnis löschen — ``False``, wenn es keines gab."""
+    zeile = session.scalars(
+        select(GeheimnisRow).where(GeheimnisRow.name == name)
+    ).one_or_none()
+    if zeile is None:
+        return False
+    session.delete(zeile)
+    session.flush()
+    return True
+
+
 def lade_chiffrate(session: Session) -> dict[str, str]:
     """Name → Chiffrat (für den Schnappschuss des Lesers)."""
     zeilen = session.execute(select(GeheimnisRow.name, GeheimnisRow.chiffrat))

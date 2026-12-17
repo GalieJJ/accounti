@@ -45,6 +45,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from accounti.bank.tresor import UMGEBUNG, TresorError, verschluessele
 from accounti.db.repo_einstellungen import (
     aktuelle_zeilen,
     entscheide_antrag,
@@ -54,7 +55,9 @@ from accounti.db.repo_einstellungen import (
     lade_antrag,
     lade_chiffrate,
     lege_antrag_an,
+    loesche_geheimnis,
     neueste_versionen,
+    speichere_geheimnis,
 )
 from accounti.db.tabellen_einstellungen import QUELLEN
 from accounti.einstellungen import stufen
@@ -77,6 +80,7 @@ from accounti.einstellungen.inventar import (
     MELDEPFLICHTIG,
     PERIODENFELDER,
     UMZUG,
+    Geheimfeld,
     info,
 )
 from accounti.einstellungen.leser import (
@@ -115,7 +119,7 @@ from accounti.einstellungen.pruefung import (
     validiere,
 )
 from accounti.models.auth import RECHT_TEXT, Recht
-from accounti.models.einstellungen import Antrag, Ergebnis
+from accounti.models.einstellungen import Antrag, Ergebnis, GeheimnisInfo
 from accounti.pruefung.journal import lade_journal, schreibe, schreibsperre
 from accounti.zahlung.freigabe import betriebssystem_benutzer
 
@@ -1212,6 +1216,7 @@ __all__ = [
     "Bestaetigung",
     "KonfigurationError",
     "bestaetige_antrag",
+    "entferne_geheimnis",
     "festgehaltene_standards",
     "halte_standards_fest",
     "halte_standards_nach_upgrade",
@@ -1219,8 +1224,89 @@ __all__ = [
     "recht_zum_ablehnen",
     "setze_abschnitt",
     "setze_feld",
+    "setze_geheimnis",
     "setze_periodenwert",
     "speichere",
     "uebernehme_aus_datei",
     "verfalle_antraege",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse (E4, A48, D8, D22)
+# ---------------------------------------------------------------------------
+
+
+def _geheimfeld(name: str) -> Geheimfeld:
+    feld = GEHEIMFELDER.get(name)
+    if feld is None:
+        namen = ", ".join(sorted(GEHEIMFELDER))
+        raise Einstellungsfehler(name, f"kein Geheimfeld (erlaubt: {namen})")
+    return feld
+
+
+def setze_geheimnis(
+    s: Session,
+    kuerzel: str,
+    name: str,
+    wert: str,
+    *,
+    person: str,
+    schluessel: str | None,
+    jetzt: datetime | None = None,
+) -> GeheimnisInfo:
+    """Das Geheimnis ``name`` setzen bzw. ersetzen — nur als Chiffrat (AES-GCM mit
+    ``ACCOUNTI_SCHLUESSEL``, gebunden an ``<kürzel>:<name>``, D22). Erlaubt sind die
+    Namen aus ``GEHEIMFELDER`` mit ihrer Formprüfung; keine Meldung und kein
+    Journaleintrag nennt den Wert (nur „Geheimnis <name> gesetzt/ersetzt“)."""
+    feld = _geheimfeld(name)
+    if fehler := feld.pruefe(wert):
+        raise Einstellungsfehler(name, fehler)
+    if not schluessel:
+        msg = (
+            f"{UMGEBUNG} fehlt — Geheimnisse werden nur verschlüsselt gespeichert; "
+            "einen Schlüssel erzeugt 'accounti bank schluessel'"
+        )
+        raise TresorError(msg)
+    chiffrat = verschluessele({"wert": wert}, schluessel, f"{kuerzel}:{name}")
+    schreibsperre(s.connection())
+    info, ersetzt = speichere_geheimnis(
+        s, name, chiffrat, am=jetzt or datetime.now(), von=person
+    )
+    vorgang = "ersetzt" if ersetzt else "gesetzt"
+    schreibe(
+        s,
+        f"geheimnis_{vorgang}",
+        "geheimnis",
+        name,
+        vorher={"gesetzt": True} if ersetzt else None,
+        nachher={"gesetzt": True},
+        grund=f"Geheimnis {name} {vorgang}",
+        bezug=f"geheimnis:{name}",
+        person=person,
+    )
+    return info
+
+
+def entferne_geheimnis(
+    s: Session, name: str, *, person: str, grund: str, jetzt: datetime | None = None
+) -> None:
+    """Das Geheimnis ``name`` löschen (Journal „Geheimnis <name> entfernt“ mit Grund);
+    danach gilt wieder nur der Wert im Modell."""
+    _geheimfeld(name)
+    if not grund.strip():
+        raise Einstellungsfehler(name, "Grund fehlt — Entfernen braucht einen Grund")
+    schreibsperre(s.connection())
+    if not loesche_geheimnis(s, name):
+        raise Einstellungsfehler(name, "Geheimnis nicht gesetzt — nichts zu entfernen")
+    schreibe(
+        s,
+        "geheimnis_entfernt",
+        "geheimnis",
+        name,
+        vorher={"gesetzt": True},
+        nachher=None,
+        grund=f"Geheimnis {name} entfernt: {grund}",
+        bezug=f"geheimnis:{name}",
+        person=person,
+    )

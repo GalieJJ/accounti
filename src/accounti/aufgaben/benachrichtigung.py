@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from accounti.anzeige import datum_de
 from accounti.aufgaben.anbindung import lade_anbindungen
-from accounti.aufgaben.einstellungen import AufgabenEinstellungen
+from accounti.aufgaben.einstellungen import AufgabenEinstellungen, WebhookEinstellungen
 from accounti.aufgaben.erinnerung import Erinnerung, faellige_erinnerungen
 from accounti.aufgaben.zustaendigkeit import GEMEINSAM
 from accounti.betrieb.protokoll import MEHRDEUTIGE_ADRESSE, rechner_der_adresse
@@ -48,6 +48,7 @@ from accounti.db.repo_aufgaben import (
     speichere_benachrichtigung,
     speichere_kommentar,
 )
+from accounti.einstellungen.leser import geheimnis
 from accounti.erechnung.versand import SmtpVersand, Versandweg, lade_versand
 from accounti.konfiguration import KonfigurationError
 from accounti.models.aufgaben import (
@@ -355,11 +356,13 @@ def _email_aus_konfiguration(
 def _webhook_aus_konfiguration(
     einstellungen: AufgabenEinstellungen, pfad: Path
 ) -> WebhookKanal:
-    webhook = einstellungen.benachrichtigung.webhook
-    if webhook is None:
+    webhook = einstellungen.benachrichtigung.webhook or WebhookEinstellungen()
+    # Vorrang (D8): Wert im Modell, sonst das Geheimnis (die URL trägt oft ein Token)
+    url = webhook.url or geheimnis("aufgaben.benachrichtigung.webhook.url")
+    if not url:
         msg = "aufgaben.benachrichtigung.webhook.url fehlt"
         raise KonfigurationError(msg)
-    return WebhookKanal(webhook.url, webhook.timeout_sekunden)
+    return WebhookKanal(url, webhook.timeout_sekunden)
 
 
 KANAELE: dict[str, Callable[[AufgabenEinstellungen, Path], Kanal]] = {

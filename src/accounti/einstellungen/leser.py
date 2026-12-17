@@ -40,6 +40,7 @@ import enum
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 from collections import OrderedDict
@@ -1156,3 +1157,50 @@ def zum_speichern(abschnitt: str, daten: Mapping[str, Any]) -> dict[str, Any]:
     for m in _muster(abschnitt):
         _ohne_betrieb(neu, m)
     return neu
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse (D8, D22)
+# ---------------------------------------------------------------------------
+
+# Kürzel ohne Registry (D22; wie ``models.auth.STANDARD_GESELLSCHAFT``)
+OHNE_REGISTRY = "standard"
+
+
+class GeheimnisError(KonfigurationError):
+    """Ein gesetztes Geheimnis bleibt verschlossen — Schlüssel fehlt, anderer Schlüssel
+    oder Chiffrat einer anderen Gesellschaft (D22). Die Meldung nennt nur den Namen."""
+
+
+def geheimnis(name: str, umgebung: Mapping[str, str] | None = None) -> str | None:
+    """Klartext des Geheimnisses ``name`` aus dem Schnappschuss des Stands — nur für
+    die vier Verbrauchsstellen (``inventar.GEHEIMFELDER``, Strukturtest) und nur, wenn
+    das Modell keinen Wert hat (D8). ``None``: nicht gesetzt (oder kein Stand).
+
+    Entschlüsselt mit ``ACCOUNTI_SCHLUESSEL`` (aus ``umgebung``, sonst der Umgebung
+    des Prozesses), gebunden an ``<kürzel>:<name>`` (ohne Registry ``standard``)."""
+    from accounti.bank.tresor import UMGEBUNG, TresorError, entschluessele
+
+    stand = _STAND.get()
+    if stand is None:
+        return None
+    chiffrat = stand.schnappschuss().chiffrate.get(name)
+    if chiffrat is None:
+        return None
+    schluessel = (os.environ if umgebung is None else umgebung).get(UMGEBUNG)
+    if not schluessel:
+        msg = (
+            f"Geheimnis {name} ist gesetzt, aber {UMGEBUNG} fehlt — ohne ihn bleibt es "
+            "verschlossen"
+        )
+        raise GeheimnisError(msg)
+    kuerzel = stand._wurzel().kuerzel or OHNE_REGISTRY
+    try:
+        return entschluessele(chiffrat, schluessel, f"{kuerzel}:{name}")["wert"]
+    except (TresorError, KeyError, ValueError):
+        msg = (
+            f"Geheimnis {name} lässt sich nicht entschlüsseln (anderer Schlüssel oder "
+            "Chiffrat einer anderen Gesellschaft) — neu setzen: accounti einstellungen "
+            f"geheimnis setzen {name}"
+        )
+        raise GeheimnisError(msg) from None

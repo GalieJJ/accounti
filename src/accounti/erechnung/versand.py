@@ -26,6 +26,7 @@ from accounti.belege.archiv import BelegArchiv
 from accounti.db.repository import lade_ausgangsrechnung, speichere_versandprotokoll
 from accounti.einstellungen.leser import (
     datei_vorhanden,
+    geheimnis,
     im_pruefmodus,
     lies_abschnitt,
     quelle_vorhanden,
@@ -149,6 +150,13 @@ class SmtpVersand:
 
     def sende(self, nachricht: EmailMessage) -> None:
         s = self.smtp
+        # Vorrang (D8): Wert im Modell (``${VAR}`` aus der Datei), sonst das Geheimnis
+        # der Datenbank — gelesen erst hier, vor dem Verbindungsaufbau
+        passwort = (
+            (self.passwort or geheimnis("versand.smtp.passwort"))
+            if s.benutzer
+            else None
+        )
         kontext = ssl.create_default_context()
         if s.verschluesselung == "ssl":
             klasse = self.smtp_ssl_klasse or smtplib.SMTP_SSL
@@ -160,7 +168,7 @@ class SmtpVersand:
             if s.verschluesselung == "starttls":
                 smtp.starttls(context=kontext)
             if s.benutzer:
-                smtp.login(s.benutzer, self.passwort or "")
+                smtp.login(s.benutzer, passwort or "")
             smtp.send_message(nachricht)
 
 
