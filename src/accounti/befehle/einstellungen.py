@@ -241,9 +241,9 @@ def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
             f"zweite Person mit Recht „{escape(recht)}“)"
         )
     if ergebnis.meldepflichtig:
+        # nur die Angabe — benachrichtigt wird erst mit P5 (A60)
         _zeile(
-            "Meldepflichtige Änderung (Verwalter und Freigeber erfahren sie): "
-            + escape(", ".join(ergebnis.meldepflichtig))
+            "Meldepflichtige Änderung: " + escape(", ".join(ergebnis.meldepflichtig))
         )
 
 

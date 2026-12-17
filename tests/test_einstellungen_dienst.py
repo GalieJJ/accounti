@@ -198,6 +198,65 @@ def test_version_und_journal_mit_person_vorher_nachher(u):
     assert p.in_ordnung, [b.text for b in p.befunde]
 
 
+ANDERE_IBAN = "DE02120300000000202051"
+
+
+def test_meldepflichtig_nur_was_sich_aendert(u):
+    """Prüfung P4b verhalten-1/fach-3/tests-4: ``Ergebnis.meldepflichtig`` nennt nur
+    meldepflichtige Felder, die sich gegenüber dem Stand davor ändern — bei der ersten
+    Version gegenüber der Datei, nicht den ganzen Abschnitt (der gilt nach D27 nur fürs
+    Journal)."""
+    pfad = u.konfig(MANDANT)
+    erste = setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21)
+    assert erste.versionen == {"mandant": 1} and erste.meldepflichtig == []
+    zweite = setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 30)
+    assert zweite.meldepflichtig == []
+    bank = setze(u, pfad, "mandant.bank.iban", ANDERE_IBAN)
+    assert bank.versionen == {"mandant": 3} and bank.meldepflichtig == ["mandant.bank"]
+
+
+def test_meldepflichtig_erste_version_mit_bankwechsel(u):
+    pfad = u.konfig(MANDANT)
+    ergebnis = setze(u, pfad, "mandant.bank.iban", ANDERE_IBAN)
+    assert ergebnis.versionen == {"mandant": 1}
+    assert ergebnis.meldepflichtig == ["mandant.bank"]
+
+
+def test_meldepflichtig_uebernahme_ohne_aenderung(u):
+    """Den Stand der Datei übernehmen ändert nichts, was gilt — keine Meldung, auch
+    wenn Bank und Freigabefelder in der Datei stehen."""
+    pfad = u.konfig(
+        MANDANT
+        + "zahlung:\n  vier_augen: true\n  freigeber: [anna, bert]\n"
+        + "  hoechstbetrag: 1000\n  auftraggeber: {name: Muster GmbH, "
+        + "iban: DE89370400440532013000}\n"
+    )
+    ergebnis = uebernehmen(u, pfad, ["mandant", "zahlung"])
+    assert ergebnis.versionen == {"mandant": 1, "zahlung": 1}
+    assert ergebnis.meldepflichtig == []
+
+
+def test_meldepflichtig_gegen_den_standard(u):
+    """Ohne Abschnitt in der Datei gilt vor der ersten Version der Standard: Ein Wert
+    gleich dem Standard ist keine Änderung, ein anderer schon; ebenso das Leeren der
+    Freigeberliste in einer späteren Version."""
+    pfad = u.konfig(MANDANT)
+    erste = abschnitt_setzen(
+        u,
+        pfad,
+        "zahlung",
+        {"vorlauf_tage": 5, "vier_augen": False, "freigeber": [], "auftraggeber": {}},
+    )
+    assert erste.versionen == {"zahlung": 1} and erste.meldepflichtig == []
+    zweite = setze(u, pfad, "zahlung.freigeber", ["anna", "bert"])
+    assert zweite.meldepflichtig == ["zahlung.freigeber"]
+    dritte = setze(u, pfad, "zahlung.freigeber", [])
+    assert dritte.versionen == {"zahlung": 3}
+    assert dritte.meldepflichtig == ["zahlung.freigeber"]
+    vierte = setze(u, pfad, "zahlung.hoechstbetrag", 500)
+    assert vierte.meldepflichtig == ["zahlung.hoechstbetrag"]
+
+
 def test_veraltete_version_konflikt_nichts_gespeichert(u):
     """AK28 (Fachkern): Die Änderung beruht auf Version 1, aktuell ist 2 → Konflikt
     mit Person und Zeitpunkt; nichts gespeichert."""

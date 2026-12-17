@@ -509,6 +509,16 @@ def test_bestaetigung_durch_zweite_person_mit_zahlung_freigeben(u):
         bestaetige(u, pfad, nr)
 
 
+def test_bestaetigter_antrag_meldet_nur_sein_feld(u):
+    """Prüfung P4b verhalten-1: Die Bestätigung schreibt die erste Version von
+    ``zahlung`` — gemeldet wird nur die Lockerung, nicht Freigeber und Höchstbetrag
+    aus der Datei."""
+    pfad, nr = antrag_zur_lockerung(u)
+    ergebnis = bestaetige(u, pfad, nr)
+    assert ergebnis.versionen == {"zahlung": 1}
+    assert ergebnis.meldepflichtig == ["zahlung.vier_augen"]
+
+
 def test_selbe_person_kann_nicht_bestaetigen(u):
     pfad, nr = antrag_zur_lockerung(u)
     eigene = Bestaetigung(

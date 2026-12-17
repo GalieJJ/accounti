@@ -43,11 +43,13 @@ import copy
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic_core import PydanticUndefined
 
 from accounti.bank.tresor import UMGEBUNG, TresorError, verschluessele
 from accounti.db.repo_einstellungen import (
@@ -455,11 +457,36 @@ def _unterschied(
     return {k: a.get(k) for k in geaendert}, {k: n.get(k) for k in geaendert}
 
 
-def _meldepflichtig(abschnitt: str, felder: Iterable[str]) -> set[str]:
+def _meldewert(abschnitt: str, daten: Mapping[str, Any], feld: str) -> dict[str, Any]:
+    """Was für das Feld ``abschnitt.feld`` gilt, als Blätter (``flach``): Fehlt es, der
+    Standard des Modells (ein Pflichtfeld bzw. ein Standard ohne Normalform: fehlt);
+    ``None`` und leere Zuordnungen zählen wie „fehlt“."""
+    teile = feld.split(".")
+    wert = _wert_an_stelle(daten, tuple(teile))
+    if wert is FEHLT or wert is None:
+        standard = _standardwert(abschnitt, teile)
+        try:
+            wert = None if standard is PydanticUndefined else serialisiere(standard)
+        except TypeError:
+            wert = None  # im Zweifel gilt ein gesetzter Wert als Änderung
+    return {k: v for k, v in flach({"": wert}).items() if v is not None and v != {}}
+
+
+def _meldepflichtig(
+    abschnitt: str, vorher: Mapping[str, Any], nachher: Mapping[str, Any]
+) -> set[str]:
+    """Die meldepflichtigen Felder (A60), deren geltender Wert sich ändert — gegenüber
+    dem Stand davor, bei der ersten Version gegenüber Datei bzw. Standard. Nicht der
+    ganze Inhalt der ersten Version: Der steht nur im Journal (D27; Prüfung P4b
+    verhalten-1, fach-3)."""
+    kopf = f"{abschnitt}."
     treffer = set()
-    for feld in felder:
-        voll = f"{abschnitt}.{feld}"
-        treffer |= {m for m in MELDEPFLICHTIG if voll == m or voll.startswith(f"{m}.")}
+    for m in MELDEPFLICHTIG:
+        if not m.startswith(kopf):
+            continue
+        feld = m.removeprefix(kopf)
+        if _meldewert(abschnitt, vorher, feld) != _meldewert(abschnitt, nachher, feld):
+            treffer.add(m)
     return treffer
 
 
@@ -818,6 +845,7 @@ def _speichere(
             jetzt=jetzt,
         )
         vorher, nachher = _unterschied(vorher_stand[abschnitt], daten)
+        melden |= _meldepflichtig(abschnitt, vorher_stand[abschnitt], daten)
         if abschnitt not in frisch:  # die erste Version: ihr ganzer Inhalt (D27)
             nachher = flach(daten) | nachher
         schreibe(
@@ -832,7 +860,6 @@ def _speichere(
             person=person,
         )
         ergebnis.versionen[abschnitt] = version.version
-        melden |= _meldepflichtig(abschnitt, nachher)
     ergebnis.meldepflichtig = sorted(melden)
     return ergebnis
 

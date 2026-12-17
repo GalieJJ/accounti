@@ -131,6 +131,21 @@ def test_setzen_mit_grund_neue_version(welt):
         assert lade_firma(welt.konfig).zahlungsziel_tage == 21
 
 
+def test_meldepflichtig_nur_bei_echter_aenderung(welt):
+    """Prüfung P4b verhalten-1/tests-4: Die erste Version mit unveränderter Bank meldet
+    nichts; ein Bankwechsel wird genannt — ohne Benachrichtigung zu versprechen (die
+    kommt erst mit P5)."""
+    befehl = ["einstellungen", "setzen"]
+    r = welt.run(*befehl, "mandant.rechnung.zahlungsziel_tage", "21", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    assert "mandant: Version 1 gespeichert" in text(r)
+    assert "eldepflichtig" not in r.output
+    r = welt.run(*befehl, "mandant.bank.iban", "DE02120300000000202051", "--grund", "g")
+    assert r.exit_code == 0, r.output
+    assert "Meldepflichtige Änderung: mandant.bank" in text(r)
+    assert "erfahren" not in r.output
+
+
 def test_setzen_ohne_grund_fehler(welt):
     r = welt.run("einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage", "21")
     assert r.exit_code != 0
