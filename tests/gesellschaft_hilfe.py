@@ -78,10 +78,9 @@ def zahlungslauf(u: Umgebung, kuerzel: str) -> None:
 
     from accounti.cli import app
 
-    # Stichtag = Ausführungstag: nie in der Vergangenheit, sonst scheitert die Freigabe
-    # („Ausführungstag … liegt in der Vergangenheit“) — der feste 01.12.2026 lief ab
-    stichtag = max(date(2026, 12, 1), date.today()).isoformat()
     befehl = ["zahlung", "anlegen", "--db", u.db[kuerzel]]
+    # Ausführungstag = Stichtag; ein Tag in der Vergangenheit sperrt die Freigabe.
+    stichtag = max(date(2026, 12, 1), date.today()).isoformat()
     befehl += ["--config", str(u.config[kuerzel]), "--stichtag", stichtag]
     r = CliRunner().invoke(app, [*befehl, "--von", "eva"])
     assert r.exit_code == 0, r.output
