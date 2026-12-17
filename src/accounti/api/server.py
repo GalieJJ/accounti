@@ -39,8 +39,20 @@ def starte(dienste: Dienste, host: str, port: int) -> None:  # pragma: no cover
 def einstellungsstand(dienste: Dienste) -> list[str]:
     """Je Gesellschaft eine Zeile, wenn ihre Datei von der Datenbank abweicht (Anzahl
     und Abschnittsnamen, A43, D23) bzw. die Standards sich seit dem Festhalten
-    geändert haben (D6) — nie Werte (A116)."""
-    from accounti.einstellungen.leser import mit_quelle
+    geändert haben (D6) — nie Werte (A116).
+
+    Nur eine Auskunft: Ist Datei oder Datenbank einer Gesellschaft nicht lesbar
+    (Volume fehlt, PostgreSQL kurz weg, kaputte Datei), heißt es „nicht prüfbar“ —
+    ohne Ursache, die eine URL mit Kennwort enthalten kann — und der Start geht für
+    alle Gesellschaften weiter (Plan Schritt 13, Prüfung P4b verhalten-2); jede
+    Anfrage an diese Gesellschaft scheitert dann fail-closed."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from accounti.einstellungen.leser import (
+        EinstellungenNichtLesbar,
+        EinstellungsquelleFehlt,
+        mit_quelle,
+    )
     from accounti.einstellungen.pruefung import abweichungen, standards_geaendert
     from accounti.konfiguration import KonfigurationError
 
@@ -51,7 +63,13 @@ def einstellungsstand(dienste: Dienste) -> list[str]:
                 namen = abweichungen(g.konfiguration)
             with dienste.datenbank(kuerzel) as s:
                 geaendert = standards_geaendert(s)
-        except KonfigurationError:
+        except (
+            KonfigurationError,
+            EinstellungenNichtLesbar,
+            EinstellungsquelleFehlt,
+            SQLAlchemyError,
+            OSError,
+        ):
             zeilen.append(
                 f"Einstellungen {kuerzel}: nicht prüfbar — accounti einstellungen "
                 "pruefen"
