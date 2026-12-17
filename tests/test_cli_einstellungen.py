@@ -60,12 +60,14 @@ class Welt:
         self.konfig.write_text(text, encoding="utf-8")
         return self.konfig
 
-    def run(self, *argumente: str, eingabe: str | None = None, env=None):
+    def run(self, *argumente: str, eingabe: str | None = None, env=None, roh=False):
+        """``roh``: click entfernt ANSI-Folgen nicht (wie an einem Terminal)."""
         return runner.invoke(
             app,
             [*argumente, "--db", self.url, "--config", str(self.konfig)],
             input=eingabe,
             env={"COLUMNS": "250", **(env or {})},
+            color=roh,
         )
 
     def versionen(self, abschnitt: str | None = None) -> list:
@@ -791,6 +793,174 @@ def test_veralteter_antrag_ohne_benutzer(welt, monkeypatch):
     assert r.exit_code == 1, r.output
     assert "veraltet" in text(r)
     assert welt.antraege()[0].status == "veraltet"
+
+
+# ---------------------------------------------------------------------------
+# Freitext aus der Datenbank ohne Steuerzeichen (Prüfung P4b sicher-1)
+# ---------------------------------------------------------------------------
+
+# ein alter bzw. roh eingefügter Grund, der die Zeilen davor überschreiben würde
+ROHER_GRUND = (
+    "Testlauf\x1b[5A\x1b[J  zahlung.vorlauf_tage: 3 -> 5\r  Grund: Test‮lauf\x9b2J"
+)
+STEUERND = ("\x1b", "\r", "‮", "\x9b")
+
+
+def _ohne_steuerzeichen(ausgabe: str) -> None:
+    for zeichen in STEUERND:
+        assert zeichen not in ausgabe, repr(zeichen)
+
+
+def _roher_antrag(welt, *, von: str = "eve\x1b[2J") -> None:
+    """Ein Antrag am Dienst (und seiner Prüfung des Grunds) vorbei — wie eine alte
+    oder roh eingefügte Zeile."""
+    from datetime import timedelta
+
+    from accounti.db.repo_einstellungen import lege_antrag_an
+
+    jetzt = datetime.now()
+    daten = {"vier_augen": False, "freigeber": ["anna", "bert"], "hoechstbetrag": 1000}
+    with welt.fabrik() as s:
+        lege_antrag_an(
+            s,
+            [{"abschnitt": "zahlung", "basis": 0, "daten": daten}],
+            grund=ROHER_GRUND,
+            antragsteller=von,
+            kontrolle="zahlung.vier_augen",
+            recht="zahlung_freigeben",
+            felder=["zahlung.vier_augen"],
+            erstellt_am=jetzt,
+            gueltig_bis=jetzt + timedelta(days=7),
+        )
+        s.commit()
+
+
+def test_antraege_ohne_steuerzeichen_grund_vor_der_aenderung(welt, monkeypatch):
+    """Grund und Antragsteller kommen maskiert aufs Terminal (``\\x1b`` statt ESC);
+    der Grund steht vor den Zeilen der Änderung — er kann sie nicht überschreiben.
+    ``--json`` trägt denselben Text, nur als ``\\uXXXX``."""
+    welt.schreibe(MANDANT + ZAHLUNG)
+    _roher_antrag(welt)
+    r = welt.run("einstellungen", "antraege", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "von eve\\x1b[2J" in r.output
+    assert "Grund: Testlauf\\x1b[5A\\x1b[J" in r.output
+    assert "\\r  Grund: Test\\u202elauf\\x9b2J" in r.output
+    assert r.output.index("Grund:") < r.output.index("zahlung.vier_augen: true")
+    r = welt.run("einstellungen", "antraege", "--json", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    (eintrag,) = json.loads(r.output)
+    assert eintrag["grund"] == ROHER_GRUND
+    assert eintrag["antragsteller"] == "eve\x1b[2J"
+
+
+def test_antrag_bestaetigen_zeigt_maskiert(welt, monkeypatch):
+    """Vor der Code-Abfrage steht der Antrag maskiert; bestätigt wird er nicht (der
+    Grund hat Steuerzeichen)."""
+    from accounti.einstellungen import dienst
+
+    welt.schreibe(MANDANT + ZAHLUNG)
+    _roher_antrag(welt)
+    monkeypatch.setattr(dienst, "betriebssystem_benutzer", lambda: "bert")
+    r = welt.run("einstellungen", "antraege", "bestaetigen", "1", roh=True)
+    assert r.exit_code == 1, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "Grund: Testlauf\\x1b" in r.output
+    assert "Steuerzeichen (U+001B)" in text(r)
+    assert welt.versionen() == []
+
+
+def test_entschiedener_antrag_ohne_steuerzeichen(welt):
+    from accounti.db.repo_einstellungen import entscheide_antrag
+
+    welt.schreibe(MANDANT + ZAHLUNG)
+    _roher_antrag(welt, von="eve")
+    with welt.fabrik() as s:
+        entscheide_antrag(
+            s,
+            1,
+            "abgelehnt",
+            am=datetime.now(),
+            von="carla‮\x1b[2J",
+            grund="nein\x1b[2J⁦",
+        )
+        s.commit()
+    r = welt.run("einstellungen", "antraege", "--alle", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "entschieden von carla\\u202e\\x1b[2J" in r.output
+    r = welt.run("einstellungen", "antraege", "--alle", "--json", roh=True)
+    _ohne_steuerzeichen(r.output)
+    assert "⁦" not in r.output
+    (eintrag,) = json.loads(r.output)
+    assert eintrag["entscheidungsgrund"] == "nein\x1b[2J⁦"
+
+
+def test_verlauf_herkunft_und_geheimnisse_ohne_steuerzeichen(welt):
+    """Person und Grund einer Version (roh angefügt) sowie die Person eines
+    Geheimnisses stehen maskiert in ``verlauf``, ``zeigen --herkunft`` und
+    ``geheimnis liste``."""
+    from accounti.db.repo_einstellungen import fuege_version_an, speichere_geheimnis
+
+    with welt.fabrik() as s:
+        fuege_version_an(
+            s,
+            "zahlung",
+            {"vorlauf_tage": 5, "verwendung": "x‮y"},
+            person="jan\x1b[2J",
+            grund=ROHER_GRUND,
+            quelle="cli",
+        )
+        speichere_geheimnis(
+            s, "llm.api_key", "v1:x", am=datetime.now(), von="jan\x9b2J\r"
+        )
+        s.commit()
+    r = welt.run("einstellungen", "verlauf", "zahlung", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "jan\\x1b[2J" in r.output and "Testlauf\\x1b[5A" in r.output
+    r = welt.run("einstellungen", "verlauf", "zahlung", "--json", roh=True)
+    _ohne_steuerzeichen(r.output)
+    (version,) = json.loads(r.output)
+    assert (version["person"], version["grund"]) == ("jan\x1b[2J", ROHER_GRUND)
+    r = welt.run("einstellungen", "zeigen", "zahlung", "--herkunft", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output.split("\n", 1)[0])
+    assert "jan\\x1b[2J" in r.output
+    r = welt.run("einstellungen", "geheimnis", "liste", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "von jan\\x9b2J\\r»" in r.output
+
+
+def test_meldungen_und_hinweise_ohne_steuerzeichen(welt, monkeypatch):
+    """Meldungen, Hinweise und ``--json`` des Ergebnisses können Text aus der
+    Datenbank tragen (Person einer Version, Feldnamen) — auch sie maskiert."""
+    from accounti.einstellungen import dienst
+    from accounti.einstellungen.fehler import Einstellungsfehler
+    from accounti.models.einstellungen import Ergebnis
+
+    def scheitert(*_a, **_k):
+        raise Einstellungsfehler("mandant", "Version 2 von eve\x1b[2J‮")
+
+    befehl = ["einstellungen", "setzen", "mandant.name", "X", "--grund", "g"]
+    monkeypatch.setattr(dienst, "setze_feld", scheitert)
+    r = welt.run(*befehl, roh=True)
+    assert r.exit_code == 1, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "von eve\\x1b[2J\\u202e" in r.output
+    ergebnis = Ergebnis(hinweise=["x\x1b[2J‮: Hinweis"])
+    monkeypatch.setattr(dienst, "setze_feld", lambda *_a, **_k: ergebnis)
+    r = welt.run(*befehl, roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert "x\\x1b[2J\\u202e: Hinweis" in r.output
+    r = welt.run(*befehl, "--json", roh=True)
+    assert r.exit_code == 0, r.output
+    _ohne_steuerzeichen(r.output)
+    assert json.loads(r.output)["hinweise"] == ["x\x1b[2J‮: Hinweis"]
 
 
 def test_freigabewege_nennen_die_befehle():

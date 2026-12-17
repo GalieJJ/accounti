@@ -13,7 +13,10 @@ Der Code bleibt dann unverbraucht. Ohne Benutzer läuft alles wie bisher; die Pe
 bei K3 ist dann der Anmeldename (D13).
 
 Meldungen nennen Felder, nie Werte; Geheimnisse kommen nur über stdin bzw. eine
-verdeckte Eingabe, nie als Argument (A48).
+verdeckte Eingabe, nie als Argument (A48). Freitext aus der Datenbank (Grund, Person,
+Antragsteller, Entscheidung) steht maskiert im Terminal (``anzeige.maskiere``, auch in
+``--json``): Eine alte oder roh eingefügte Zeile steuert das Terminal nicht und
+überschreibt keine Zeile davor (Prüfung P4b sicher-1).
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import typer
 from rich.markup import escape
 
+from accounti.anzeige import json_ohne_steuerzeichen, maskiere
 from accounti.befehle import DB_OPTION, KONFIG_OPTION, console
 
 if TYPE_CHECKING:
@@ -71,12 +75,22 @@ GRENZE = 64 * 1024  # Bytes für --datei und ein Geheimnis (wie leser.parse_text
 
 
 def _fehler(text: str) -> typer.Exit:
-    console.print(f"[red]{escape(text)}[/red]", soft_wrap=True)
+    console.print(f"[red]{escape(maskiere(text, zeilen=True))}[/red]", soft_wrap=True)
     return typer.Exit(1)
 
 
 def _zeile(text: str) -> None:
-    console.print(text, soft_wrap=True)
+    console.print(maskiere(text, zeilen=True), soft_wrap=True)
+
+
+def _echo(text: str) -> None:
+    """Eine Zeile mit Freitext aus der Datenbank — jedes Steuerzeichen sichtbar
+    maskiert, auch Zeilenumbruch (die Zeile bleibt eine)."""
+    typer.echo(maskiere(text))
+
+
+def _json_aus(text: str) -> None:
+    typer.echo(json_ohne_steuerzeichen(text))
 
 
 @contextmanager
@@ -225,7 +239,7 @@ def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
     from accounti.models.auth import RECHT_TEXT, Recht
 
     if json_ausgabe:
-        typer.echo(ergebnis.model_dump_json())
+        _json_aus(ergebnis.model_dump_json())
         return
     for hinweis in ergebnis.hinweise:
         _zeile(f"[yellow]{escape(hinweis)}[/yellow]")
@@ -308,7 +322,7 @@ def zeigen(
                 continue
             ausgabe[name] = {"daten": wirksam(s, config, name), "herkunft": h}
     if json_ausgabe:
-        typer.echo(
+        _json_aus(
             json.dumps(
                 {
                     name: {
@@ -324,7 +338,7 @@ def zeigen(
         return
     for name, teil in ausgabe.items():
         if herkunft:
-            typer.echo(f"# {teil['herkunft'].text()}")
+            _echo(f"# {teil['herkunft'].text()}")  # mit der Person der Version
         typer.echo(_yaml({name: teil["daten"]}), nl=False)
 
 
@@ -350,7 +364,7 @@ def verlauf(
     with _sitzung(db) as s:
         versionen = lade_verlauf(s, abschnitt)
     if json_ausgabe:
-        typer.echo(
+        _json_aus(
             json.dumps(
                 [v.model_dump(mode="json") for v in versionen],
                 ensure_ascii=False,
@@ -366,12 +380,12 @@ def verlauf(
         return
     for v in versionen:
         antrag = f", Antrag {v.antrag_id}" if v.antrag_id else ""
-        typer.echo(
+        _echo(
             f"{v.abschnitt} Version {v.version} vom {v.erstellt_am:%d.%m.%Y %H:%M}, "
             f"{v.person} ({v.quelle}{antrag}) — {v.grund}"
         )
         for a in v.aenderungen:
-            typer.echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
+            _echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
 
 
 _STUFE = {
@@ -402,7 +416,7 @@ def pruefen(
         )
     fehler = sum(b.stufe == "fehler" for b in befunde)
     if json_ausgabe:
-        typer.echo(
+        _json_aus(
             json.dumps(
                 [dataclasses.asdict(b) for b in befunde], ensure_ascii=False, indent=2
             )
@@ -579,23 +593,26 @@ def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
 
 
 def _zeige_antrag(s: Session, config: str, antrag: Antrag) -> None:
+    """Der Antrag, wie ihn die zweite Person vor dem Code sieht — jede Zeile maskiert;
+    der Grund (Freitext der antragstellenden Person) steht **vor** der Änderung, so
+    kann er sie auch nicht überschreiben (Prüfung P4b sicher-1)."""
     from accounti.models.auth import RECHT_TEXT, Recht
 
-    typer.echo(
+    _echo(
         f"Antrag {antrag.id} · {antrag.status} · von {antrag.antragsteller} am "
         f"{antrag.erstellt_am:%d.%m.%Y %H:%M} · gültig bis "
         f"{antrag.gueltig_bis:%d.%m.%Y %H:%M}"
     )
-    typer.echo(
+    _echo(
         f"  lockert {antrag.kontrolle} ({', '.join(antrag.felder)}) — bestätigt von "
         f"einer zweiten Person mit Recht „{RECHT_TEXT[Recht(antrag.recht)]}“"
     )
+    _echo(f"  Grund: {antrag.grund}")
     for zeile in _aenderungen(s, config, antrag):
-        typer.echo(f"  {zeile}")
-    typer.echo(f"  Grund: {antrag.grund}")
-    typer.echo(f"  Hash: {antrag.inhalt_hash[:12]}")
+        _echo(f"  {zeile}")
+    _echo(f"  Hash: {antrag.inhalt_hash[:12]}")
     if antrag.status != "offen" and antrag.entschieden_von:
-        typer.echo(f"  entschieden von {antrag.entschieden_von}")
+        _echo(f"  entschieden von {antrag.entschieden_von}")
 
 
 @antraege_befehl.callback(invoke_without_command=True)
@@ -617,7 +634,7 @@ def antraege(
         s.commit()
         liste = lade_antraege(s, None if alle else "offen")
         if json_ausgabe:
-            typer.echo(
+            _json_aus(
                 json.dumps(
                     [
                         {
@@ -808,4 +825,4 @@ def geheimnis_liste(
     with _sitzung(db) as s:
         stand = geheimnisstand(s, config)
     for name, marke in stand.items():
-        typer.echo(f"{name}: {marke}")
+        _echo(f"{name}: {marke}")  # mit der Person, die es gesetzt hat
