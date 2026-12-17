@@ -1391,6 +1391,44 @@ def test_geheimnis_nur_von_stdin(welt, monkeypatch):
     )
 
 
+def test_geheimnis_von_stdin_grenze_und_zeilenende(welt, monkeypatch):
+    """Prüfung P4b tests-6: Die CLI ist die einzige Größengrenze eines Geheimnisses
+    (64 KB) — darüber Exit 1, nichts gespeichert, nichts im Journal, der Wert nicht in
+    der Ausgabe; genau 64 KB gehen. Ein Windows-Zeilenende (CR LF) fällt ganz
+    weg."""
+    import io
+    from types import SimpleNamespace
+
+    from accounti.befehle import einstellungen as befehle_einstellungen
+    from accounti.db.repo_einstellungen import lade_geheimnisse
+    from accounti.einstellungen.leser import geheimnis
+
+    setze_schluessel(monkeypatch)
+    befehl = ["einstellungen", "geheimnis", "setzen", "llm.api_key"]
+    r = welt.run(*befehl, eingabe="geheim-4711" + "x" * (64 * 1024 - 10))
+    assert r.exit_code == 1, r.output
+    assert "Wert länger als 64 KB" in text(r)
+    assert "4711" not in r.output
+    with welt.fabrik() as s:
+        assert lade_geheimnisse(s) == []
+    assert welt.journal("geheimnis_gesetzt") == []
+    r = welt.run(*befehl, eingabe="y" * (64 * 1024))
+    assert r.exit_code == 0, r.output
+    with mit_quelle(DatenbankQuelle(welt.url)):
+        assert geheimnis("llm.api_key") == "y" * (64 * 1024)
+    # CliRunner liest stdin mit universellen Zeilenenden (aus CR LF wird LF), die
+    # Standardeingabe von Python unter Linux nicht (newline="\n") — also wie sie:
+    stdin = io.TextIOWrapper(
+        io.BytesIO(b"wert-4711\r\n"), encoding="utf-8", newline="\n"
+    )
+    monkeypatch.setattr(befehle_einstellungen, "sys", SimpleNamespace(stdin=stdin))
+    r = welt.run(*befehl)
+    assert r.exit_code == 0, r.output
+    assert "Geheimnis llm.api_key ersetzt" in text(r)
+    with mit_quelle(DatenbankQuelle(welt.url)):
+        assert geheimnis("llm.api_key") == "wert-4711"
+
+
 def test_geheimnis_verdeckt_vom_terminal(welt, monkeypatch):
     from accounti.befehle import einstellungen as befehle_einstellungen
     from accounti.einstellungen.leser import geheimnis
