@@ -168,9 +168,10 @@ async def zaehle(
         return ergebnis if ergebnis or not funktionen else None
 
     try:
-        return await asyncio.wait_for(
+        zaehler: dict[str, int] | None = await asyncio.wait_for(
             lesezugriff.ausfuehren(lauf), FRIST if frist is None else frist
         )
+        return zaehler
     except TimeoutError:
         FEHLER.warning("Zähler nicht verfügbar (Zeitüberschreitung)")
     except Exception as fehler:  # noqa: BLE001 - nur die Zahlen fehlen

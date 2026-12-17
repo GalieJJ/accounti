@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="docs/handbuch/README.md">Handbuch</a> ·
   <a href="#architektur">Architektur</a> ·
   <a href="docs/bauplan.md">Bauplan</a> ·
   <a href="#roadmap">Roadmap</a> ·
@@ -105,7 +106,7 @@ Was gebaut wird, steht im [Bauplan](docs/bauplan.md) — zwölf Bausteine, jeder
 | ✅ | **USt-Voranmeldung** | Kennziffern nach Vordruck 2026 aus den Buchungen (Steuerschlüssel + Automatikkonten), volle Euro wie ELSTER, Plausibilisierung (ohne Steuerschlüssel, unbestätigte USt-IdNr., Verprobung, Vormonatsvergleich, Prüfregeln des Zeitraums, offene Marktplatz-Befunde, Abweichung von der abgegebenen Anmeldung, Zeitraum noch nicht abgelaufen), Freigabe durch den Menschen; nach der Abgabe wird das Festschreiben angeboten |
 | 🟨 | **Elektronische Übermittlung** | ELSTER-Datensatz UStVA/Dauerfristverlängerung, Testmodus ohne Abgabe, ERiC-Anbindung über ctypes (mit eigener Hersteller-ID und Zertifikat), unveränderbares Protokoll, Zahllast als offener Posten beim Finanzamt; Zusammenfassende Meldung als Portaldatei |
 | ✅ | **Fristenkalender** | UStVA, Dauerfristverlängerung, Sondervorauszahlung, ZM, OSS — verschoben nach § 108 Abs. 3 AO mit Feiertagen des Bundeslands |
-| ✅ | **BWA** | Betriebswirtschaftliche Auswertung nach DATEV-Schema |
+| 🟨 | **BWA** | Betriebswirtschaftliche Auswertung nach DATEV-Schema (Berechnung vorhanden, Ausgabe über `accounti bwa` folgt) |
 | ✅ | **Anlagenbuchhaltung** | Anlagegüter mit AfA linear (monatsgenau), degressiv (2020–2022, 2024, 07/2025–2027 mit Wechsel zur linearen AfA), GWG, Sammelposten, digitale Wirtschaftsgüter, E-Fahrzeuge — Grenzbeträge mit Gültigkeitszeitraum, AfA-Tabelle, AfA-Lauf je Monat oder Jahr, Abgang mit Ergebnis, Anlagenspiegel |
 | 🟨 | **Jahresabschluss** | Kassenbuch ohne negativen Bestand, Bank-Saldenabstimmung als Abschlusssperre, Abschlussprüfungen, Summen- und Saldenliste, ARAP/PRAP-Vorschläge mit Auflösung, Einnahmenüberschussrechnung nach Anlage EÜR 2025/2026, Saldovortrag mit Jahressperre; Bilanz/GuV, Rückstellungen und Übermittlung folgen |
 
@@ -131,6 +132,9 @@ Legende: ✅ vorhanden · 🟨 teilweise · 🔲 geplant
 ## Quickstart
 
 > ⚠️ **accounti ist in aktiver Entwicklung.** Die folgenden Schritte beschreiben das Zielbild.
+
+Bedienung Schritt für Schritt — Einrichtung, Belege, Bank, Prüfen, Rechnungen, Zahlungen,
+Steuern, Abschluss, Web-Oberfläche und Betrieb: [Benutzerhandbuch](docs/handbuch/README.md).
 
 ### Voraussetzungen
 
@@ -766,7 +770,7 @@ accounti/
 │   └── api/              # REST-API + Web-UI für Supervision
 ├── config/               # Beispielkonfiguration, eigene Kontierungsregeln
 ├── tests/
-├── docs/                 # Bauplan, Architektur, Specs, Pläne
+├── docs/                 # Handbuch, Bauplan, Architektur, Specs, Pläne
 └── examples/             # Beispiel-Imports und Konfigurationen
 ```
 
