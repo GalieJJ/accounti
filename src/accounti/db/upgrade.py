@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Connection, Engine, create_engine, inspect, make_url
+from sqlalchemy import Connection, Engine, create_engine, inspect, make_url, text
 from sqlalchemy.exc import SQLAlchemyError
 
 if TYPE_CHECKING:
@@ -87,6 +87,24 @@ def _konfig(ini: Path, verbindung: Connection) -> Config:
     return cfg
 
 
+def _mit_trigger(verbindung: Connection) -> set[str]:
+    """Tabellen mit mindestens einem eigenen Trigger — je Tabelle, nicht je Name:
+    SQLite und PostgreSQL benennen die Trigger verschieden (``schutz``), die Schritte
+    misst ``schritte`` aber unter SQLite."""
+    dialekt = verbindung.dialect.name
+    if dialekt == "sqlite":
+        sql = "SELECT DISTINCT tbl_name FROM sqlite_master WHERE type = 'trigger'"
+    elif dialekt == "postgresql":  # pragma: no cover — nur Postgres
+        sql = (
+            "SELECT DISTINCT c.relname FROM pg_trigger t JOIN pg_class c ON "
+            "c.oid = t.tgrelid WHERE NOT t.tgisinternal "
+            "AND c.relnamespace = current_schema()::regnamespace"
+        )
+    else:  # pragma: no cover — andere Datenbanken
+        return set()
+    return {str(name) for (name,) in verbindung.execute(text(sql))}
+
+
 def _merkmale(verbindung: Connection) -> set[Merkmal]:
     pruefer = inspect(verbindung)
     merkmale: set[Merkmal] = set()
@@ -99,11 +117,13 @@ def _merkmale(verbindung: Connection) -> set[Merkmal]:
         for index in pruefer.get_indexes(tabelle):
             spalten = ",".join(str(s) for s in index["column_names"])
             merkmale.add(("index", tabelle, str(index["name"]), spalten))
+    merkmale |= {("trigger", tabelle) for tabelle in _mit_trigger(verbindung)}
     return merkmale
 
 
 def _struktur(merkmale: set[Merkmal]) -> set[Merkmal]:
-    return {m for m in merkmale if m[0] != "index"}
+    """Tabellen und Spalten — ohne Indizes und Trigger."""
+    return {m for m in merkmale if m[0] not in ("index", "trigger")}
 
 
 @dataclass(frozen=True)
@@ -114,7 +134,8 @@ class Schritt:
 
     def passt(self, vorhanden: set[Merkmal]) -> bool:
         """Zeigt die Datenbank diesen Schritt? Tabellen und Spalten entscheiden; nur
-        ein Schritt ohne sie wird an seinen Indizes erkannt."""
+        ein Schritt ohne sie wird an seinen Indizes und Tabellen mit Trigger erkannt
+        (P4b: ``7741b6c9930b`` bringt nur Trigger)."""
         neu, weg = set(self.neu), set(self.weg)
         if _struktur(neu) or _struktur(weg):
             neu, weg = _struktur(neu), _struktur(weg)

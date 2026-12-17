@@ -20,6 +20,9 @@ denen eine Tabelle Änderungen und Löschungen ablehnt — für ``after_create``
 
 Bisher schützt PostgreSQL Journal und Korrekturen nur über ORM-Sperre und Hash-Kette;
 sie hier nachzurüsten ist ein eigener Schritt (Plan, Grenzen).
+
+``nur_entscheiden_sql`` (P4b) schützt eine Tabelle mit **einem** Übergang aus „offen“
+— ``einstellungsantraege``: feste Spalten, kein Löschen, kein Ersetzen; Einfügen geht.
 """
 
 from __future__ import annotations
@@ -90,5 +93,102 @@ def entferne_sql(tabelle: str, dialekt: str) -> list[str]:
         return [
             f"DROP TRIGGER IF EXISTS {tabelle}_nur_anfuegen ON {tabelle}",
             f"DROP TRIGGER IF EXISTS {tabelle}_nicht_leeren ON {tabelle}",
+        ]
+    return []
+
+
+# --- Nur entscheiden: ein Übergang aus „offen“ (einstellungsantraege, P4b) ----------
+
+ENTSCHEIDEN_FUNKTION = "accounti_einstellungsantrag"
+
+
+def _nur_entscheiden_pg(fest: Sequence[str], offen: str, ende: Sequence[str]) -> str:
+    neu = ", ".join(f"NEW.{s}" for s in fest)
+    alt = ", ".join(f"OLD.{s}" for s in fest)
+    ziele = ", ".join(_literal(s) for s in ende)
+    return (
+        f"CREATE OR REPLACE FUNCTION {ENTSCHEIDEN_FUNKTION}() RETURNS trigger "
+        "LANGUAGE plpgsql AS $$ BEGIN "
+        f"IF TG_OP = 'UPDATE' THEN IF OLD.status = {_literal(offen)} "
+        f"AND NEW.status IN ({ziele}) "
+        f"AND ROW({neu}) IS NOT DISTINCT FROM ROW({alt}) THEN RETURN NEW; END IF; "
+        "RAISE EXCEPTION '% ändert sich nur einmal: aus „offen“ in einen Status, nur "
+        "Status und Entscheidung', TG_ARGV[0]; END IF; "
+        "RAISE EXCEPTION '% ist unlöschbar', TG_ARGV[0]; END $$"
+    )
+
+
+def nur_entscheiden_sql(
+    tabelle: str,
+    text: str,
+    dialekt: str,
+    *,
+    fest: Sequence[str],
+    offen: str,
+    ende: Sequence[str],
+) -> list[str]:
+    """Anweisungen für eine Tabelle, deren Zeilen sich **einmal** ändern: aus dem
+    Status ``offen`` in einen aus ``ende``, die Spalten ``fest`` (samt ``id``) dabei
+    unverändert; nie gelöscht, nie ersetzt (andere Dialekte: keine). Für
+    ``after_create`` und die Migration gleich, wiederholbar.
+
+    * **SQLite:** ``BEFORE UPDATE`` mit Bedingung, ``BEFORE DELETE`` und ``BEFORE
+      INSERT`` gegen das Ersetzen über ``id`` (wie ``nur_anfuegen_sql``).
+    * **PostgreSQL:** Funktion ``accounti_einstellungsantrag()`` (die Spalten stehen
+      darin) für UPDATE/DELETE je Zeile und TRUNCATE. ``ON CONFLICT … DO UPDATE``
+      und ``MERGE`` laufen über dieselben Trigger.
+    Einfügen bleibt erlaubt (anlegen; eine Sicherung einspielen)."""
+    if dialekt == "sqlite":
+        aendern = _literal(
+            f"{text} ändert sich nur einmal: aus „offen“ in einen Status, nur Status "
+            "und Entscheidung"
+        )
+        loeschen = _literal(f"{text} ist unlöschbar")
+        ziele = ", ".join(_literal(s) for s in ende)
+        bedingung = " OR ".join(
+            [
+                f"OLD.status IS NOT {_literal(offen)}",
+                "NEW.status IS NULL",
+                f"NEW.status NOT IN ({ziele})",
+                *(f"NEW.{s} IS NOT OLD.{s}" for s in fest),
+            ]
+        )
+        return [
+            f"CREATE TRIGGER IF NOT EXISTS {tabelle}_nur_entscheiden BEFORE UPDATE ON "
+            f"{tabelle} WHEN {bedingung} BEGIN SELECT RAISE(ABORT, {aendern}); END",
+            f"CREATE TRIGGER IF NOT EXISTS {tabelle}_nie_loeschen BEFORE DELETE ON "
+            f"{tabelle} BEGIN SELECT RAISE(ABORT, {loeschen}); END",
+            f"CREATE TRIGGER IF NOT EXISTS {tabelle}_kein_ersetzen BEFORE INSERT ON "
+            f"{tabelle} WHEN EXISTS (SELECT 1 FROM {tabelle} WHERE id = NEW.id) "
+            f"BEGIN SELECT RAISE(ABORT, {loeschen}); END",
+        ]
+    if dialekt == "postgresql":
+        argument = _literal(text)
+        return [
+            _nur_entscheiden_pg(fest, offen, ende),
+            f"DROP TRIGGER IF EXISTS {tabelle}_nur_entscheiden ON {tabelle}",
+            f"CREATE TRIGGER {tabelle}_nur_entscheiden BEFORE UPDATE OR DELETE ON "
+            f"{tabelle} FOR EACH ROW EXECUTE FUNCTION "
+            f"{ENTSCHEIDEN_FUNKTION}({argument})",
+            f"DROP TRIGGER IF EXISTS {tabelle}_nicht_leeren ON {tabelle}",
+            f"CREATE TRIGGER {tabelle}_nicht_leeren BEFORE TRUNCATE ON {tabelle} "
+            f"FOR EACH STATEMENT EXECUTE FUNCTION {ENTSCHEIDEN_FUNKTION}({argument})",
+        ]
+    return []
+
+
+def entferne_entscheiden_sql(tabelle: str, dialekt: str) -> list[str]:
+    """Die Trigger von ``nur_entscheiden_sql`` (und unter PostgreSQL ihre Funktion)
+    wieder entfernen (Downgrade)."""
+    if dialekt == "sqlite":
+        return [
+            f"DROP TRIGGER IF EXISTS {tabelle}_{name}"
+            for name in ("nur_entscheiden", "nie_loeschen", "kein_ersetzen")
+        ]
+    if dialekt == "postgresql":
+        return [
+            f"DROP TRIGGER IF EXISTS {tabelle}_nur_entscheiden ON {tabelle}",
+            f"DROP TRIGGER IF EXISTS {tabelle}_nicht_leeren ON {tabelle}",
+            f"DROP FUNCTION IF EXISTS {ENTSCHEIDEN_FUNKTION}()",
         ]
     return []

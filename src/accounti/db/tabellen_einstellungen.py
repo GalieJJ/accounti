@@ -7,8 +7,10 @@
   Version trägt den Hash ihrer Spalten und den ihres Vorgängers im selben Abschnitt
   (``repo_einstellungen.versionshash``); ``daten`` ist kanonisches JSON in Normalform.
 * ``einstellungsantraege`` — Anträge auf eine Lockerung (K3): veränderlich nur aus
-  „offen“ heraus und nur in Status und Entscheidungsfeldern, nie gelöscht — über ORM
-  und ``db.GESCHUETZT`` (D11), ohne Trigger.
+  „offen“ heraus und nur in Status und Entscheidungsfeldern, nie gelöscht, nie
+  ersetzt — über ORM, ``db.GESCHUETZT`` (D11) und seit P4b auch Trigger unter SQLite
+  und PostgreSQL (``schutz.nur_entscheiden_sql``): ``inhalt_hash`` deckt nur
+  ``aenderungen``, nicht Antragsteller, Recht, Kontrolle und Frist.
 * ``geheimnisse`` — Chiffrate (Tresor, ``ACCOUNTI_SCHLUESSEL``), je Name eines;
   veränderlich (Setzen ersetzt, Entfernen löscht).
 
@@ -36,15 +38,30 @@ from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Mapped, Mapper, mapped_column
 
 from accounti.db import Base
-from accounti.db.schutz import nur_anfuegen_sql
+from accounti.db.schutz import nur_anfuegen_sql, nur_entscheiden_sql
 from accounti.db.tabellen import UnveraenderbarError
 
 QUELLEN = ("browser", "cli", "assistent", "datei_uebernahme", "antrag")
 ANTRAGSSTATUS = ("offen", "bestaetigt", "abgelehnt", "abgelaufen", "veraltet")
 TRIGGER_TEXT = "Die Einstellungsversion"
+ANTRAG_TRIGGER_TEXT = "Der Einstellungsantrag"
 # eindeutige Schlüssel von ``einstellungen`` — der SQLite-Trigger gegen ``REPLACE``
 # prüft jeden (``db/schutz.py``; Strukturtest gegen die Tabelle)
 EINDEUTIG = (("id",), ("abschnitt", "version"), ("hash",))
+# Spalten eines Antrags, die nach dem Anlegen fest bleiben (Trigger; Strukturtest:
+# alle außer den Entscheidungsfeldern)
+ANTRAG_FEST = (
+    "id",
+    "aenderungen",
+    "inhalt_hash",
+    "grund",
+    "antragsteller",
+    "erstellt_am",
+    "gueltig_bis",
+    "kontrolle",
+    "recht",
+    "felder",
+)
 
 
 class EinstellungRow(Base):
@@ -158,5 +175,18 @@ def _antrag_nur_entscheiden(_: Mapper[Any], verbindung: Connection, ziel: Any) -
 def _version_trigger(_: object, verbindung: Connection, **__: object) -> None:
     for sql in nur_anfuegen_sql(
         "einstellungen", TRIGGER_TEXT, verbindung.dialect.name, eindeutig=EINDEUTIG
+    ):
+        verbindung.execute(sql_text(sql))
+
+
+@event.listens_for(EinstellungsantragRow.__table__, "after_create")
+def _antrag_trigger(_: object, verbindung: Connection, **__: object) -> None:
+    for sql in nur_entscheiden_sql(
+        "einstellungsantraege",
+        ANTRAG_TRIGGER_TEXT,
+        verbindung.dialect.name,
+        fest=ANTRAG_FEST,
+        offen=ANTRAGSSTATUS[0],
+        ende=ANTRAGSSTATUS[1:],
     ):
         verbindung.execute(sql_text(sql))
