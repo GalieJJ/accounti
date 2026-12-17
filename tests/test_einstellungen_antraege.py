@@ -53,6 +53,7 @@ from accounti.models.auth import Recht
 from accounti.models.elster import Meldeart, Modus, Uebermittlung
 from accounti.pruefung.journal import lade_journal, pruefe_journal
 from accounti.zahlung.konfiguration import lade_zahlung
+from tests.pg_hilfe import mit_postgresql
 from tests.test_einstellungen_dienst import MANDANT
 
 ZAHLUNG = """zahlung:
@@ -1092,3 +1093,109 @@ def test_berechtigte_zaehlt_aktive_benutzer_mit_dem_recht(tmp_path, monkeypatch)
         assert zaehle(Recht.VERWALTEN) == 1
         assert berechtigte(s, "b")(Recht.ZAHLUNG_FREIGEBEN) == 1
         assert berechtigte(s, "c")(Recht.ZAHLUNG_FREIGEBEN) == 0
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL (Prüfung P4b tests-11)
+# ---------------------------------------------------------------------------
+
+
+@mit_postgresql
+def test_antraege_entscheiden_unter_postgresql(tmp_path, pg_datenbank):
+    """Bestätigen, Ablehnen und Verfallen (abgelaufen, veraltet) schreiben über das
+    ORM (``entscheide_antrag``) gegen den Trigger ``accounti_einstellungsantrag()`` —
+    unter PostgreSQL wie unter SQLite: Status und Entscheidung ändern sich, die festen
+    Spalten (Zeitstempel mit Mikrosekunden) bleiben; ein entschiedener Antrag ist
+    danach fest; das Journal ist ohne Befund."""
+    from sqlalchemy.exc import DBAPIError
+
+    from accounti.db.tabellen_einstellungen import ANTRAG_FEST
+
+    url = pg_datenbank()
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    u = Umgebung(url, fabrik, tmp_path)
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    jetzt = datetime.now()  # mit Mikrosekunden, wie im Betrieb
+
+    def fest() -> dict[int, dict]:
+        return {a.id: {f: getattr(a, f) for f in ANTRAG_FEST} for a in u.antraege()}
+
+    # 1 bestätigt (mit dem angezeigten Hash)
+    nr = setze(u, pfad, "zahlung.vier_augen", False, jetzt=jetzt).antrag
+    assert nr == 1
+    (antrag,) = u.antraege()
+    assert antrag.erstellt_am == jetzt  # PostgreSQL behält die Mikrosekunden
+    vorher = fest()
+    ergebnis = bestaetige(
+        u,
+        pfad,
+        nr,
+        jetzt=jetzt + timedelta(minutes=1),
+        inhalt_hash=antrag.inhalt_hash,
+    )
+    assert ergebnis.versionen == {"zahlung": 1}
+    assert zahlung(u, pfad).vier_augen is False
+    # 2 abgelehnt
+    assert setze(u, pfad, "zahlung.vier_augen", True, jetzt=jetzt).antrag is None
+    nr = setze(u, pfad, "zahlung.hoechstbetrag", 9000, jetzt=jetzt).antrag
+    assert nr == 2
+    with u.fabrik() as s:
+        lehne_antrag_ab(
+            s,
+            nr,
+            person="bert",
+            grund="nicht nötig",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt + timedelta(minutes=2),
+        )
+        s.commit()
+    # 3 abgelaufen, 4 veraltet
+    alt = setze(
+        u, pfad, "zahlung.hoechstbetrag", 5000, jetzt=jetzt - timedelta(days=8)
+    ).antrag
+    neu = setze(u, pfad, "zahlung.freigeber", ["anna", "bert", "carl"], jetzt=jetzt)
+    assert (alt, neu.antrag) == (3, 4)
+    vorher |= {k: v for k, v in fest().items() if k != 1}
+    assert setze(u, pfad, "zahlung.vorlauf_tage", 5, jetzt=jetzt).versionen == {
+        "zahlung": 3
+    }
+    with u.fabrik() as s:
+        assert verfalle_antraege(s, jetzt=jetzt + timedelta(minutes=3)) == [3, 4]
+        s.commit()
+
+    antraege = u.antraege()
+    assert [(a.status, a.entschieden_von) for a in antraege] == [
+        ("bestaetigt", "bert"),
+        ("abgelehnt", "bert"),
+        ("abgelaufen", None),
+        ("veraltet", None),
+    ]
+    assert antraege[0].versionen == {"zahlung": 1}
+    assert antraege[0].entschieden_am == jetzt + timedelta(minutes=1)
+    assert antraege[1].entscheidungsgrund == "nicht nötig"
+    assert fest() == vorher
+    for vorgang in ("bestaetigt", "abgelehnt", "abgelaufen", "veraltet"):
+        assert len(u.journal(f"einstellungsantrag_{vorgang}")) == 1, vorgang
+    with u.fabrik() as s:
+        p = pruefe_journal(s)
+    assert p.in_ordnung, [b.text for b in p.befunde]
+    with u.fabrik() as s, pytest.raises(AntragError, match="bestaetigt"):
+        bestaetige_antrag(
+            s,
+            pfad,
+            1,
+            person="carl",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt,
+        )
+    for sql in (
+        "UPDATE einstellungsantraege SET status = 'offen' WHERE id = 1",
+        "UPDATE einstellungsantraege SET entscheidungsgrund = 'doch' WHERE id = 2",
+        "DELETE FROM einstellungsantraege WHERE id = 3",
+    ):
+        with pytest.raises(DBAPIError, match="Einstellungsantrag"), engine.begin() as v:
+            v.execute(text(sql))
+    engine.dispose()

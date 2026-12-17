@@ -2,7 +2,7 @@
 
 import secrets
 import tempfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -912,7 +912,13 @@ def _einstellungen_rundlauf(
         lade_versionen,
         pruefe_kette,
     )
-    from accounti.einstellungen.dienst import setze_feld, setze_geheimnis
+    from accounti.einstellungen.dienst import (
+        bestaetige_antrag,
+        lehne_antrag_ab,
+        setze_feld,
+        setze_geheimnis,
+        verfalle_antraege,
+    )
     from accounti.einstellungen.leser import (
         DatenbankQuelle,
         GeheimnisError,
@@ -921,19 +927,24 @@ def _einstellungen_rundlauf(
     )
     from accounti.pruefung.journal import pruefe_journal
     from tests.auth_hilfe import setze_schluessel
-    from tests.test_einstellungen_antraege import ANNA, MANDANT, ZAHLUNG, mit_benutzern
+    from tests.test_einstellungen_antraege import (
+        ANNA,
+        BERT,
+        MANDANT,
+        ZAHLUNG,
+        mit_benutzern,
+    )
 
     tresor = setze_schluessel(monkeypatch)
     pfad = tmp_path / "accounti.yaml"
     pfad.write_text(MANDANT + ZAHLUNG, encoding="utf-8")
     engine, fabrik = session_factory(quelle)
     init_db(engine)
-    for ziel, wert in (
-        ("mandant.rechnung.zahlungsziel_tage", 21),
-        ("zahlung.vier_augen", False),  # Lockerung bei aktiver Kontrolle: Antrag
-    ):
+    jetzt = datetime.now()
+
+    def setze(ziel: str, wert: object, am: datetime = jetzt) -> int | None:
         with mit_quelle(DatenbankQuelle(quelle)), fabrik() as s:
-            setze_feld(
+            ergebnis = setze_feld(
                 s,
                 pfad,
                 ziel,
@@ -943,8 +954,46 @@ def _einstellungen_rundlauf(
                 quelle="cli",
                 bestaetigung=ANNA,
                 berechtigte=mit_benutzern,
+                jetzt=am,
             )
             s.commit()
+        return ergebnis.antrag
+
+    # Prüfung P4b tests-11: auch entschiedene Anträge (bestätigt, abgelehnt,
+    # abgelaufen) gehen durch den Rundlauf, nicht nur ein offener
+    setze("mandant.rechnung.zahlungsziel_tage", 21)
+    bestaetigt = setze("zahlung.vier_augen", False)  # Lockerung: Antrag
+    assert bestaetigt is not None
+    with mit_quelle(DatenbankQuelle(quelle)), fabrik() as s:
+        bestaetige_antrag(
+            s,
+            pfad,
+            bestaetigt,
+            person="bert",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt,
+        )
+        s.commit()
+    assert setze("zahlung.vier_augen", True) is None  # anschalten: K1
+    abgelehnt = setze("zahlung.hoechstbetrag", 9000)
+    assert abgelehnt is not None
+    with fabrik() as s:
+        lehne_antrag_ab(
+            s,
+            abgelehnt,
+            person="bert",
+            grund="nicht nötig",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt,
+        )
+        s.commit()
+    abgelaufen = setze("zahlung.hoechstbetrag", 5000, jetzt - timedelta(days=8))
+    with fabrik() as s:
+        assert verfalle_antraege(s, jetzt=jetzt) == [abgelaufen]
+        s.commit()
+    assert setze("zahlung.vier_augen", False) is not None  # bleibt offen
     with fabrik() as s:
         setze_geheimnis(
             s,
@@ -958,8 +1007,8 @@ def _einstellungen_rundlauf(
     engine.dispose()
     ziel = tmp_path / "p4b.accounti"
     e = erstelle(quelle, None, ziel, SCHLUESSEL)
-    assert e.tabellen["einstellungen"] == 1
-    assert e.tabellen["einstellungsantraege"] == 1
+    assert e.tabellen["einstellungen"] == 3  # mandant v1, zahlung v1 und v2
+    assert e.tabellen["einstellungsantraege"] == 4
     assert e.tabellen["geheimnisse"] == 1
     roh = ziel.read_bytes()
     assert b"sk-probe-4711" not in roh and b"Muster GmbH" not in roh
@@ -974,7 +1023,17 @@ def _einstellungen_rundlauf(
         p = pruefe_journal(s)
         assert p.in_ordnung, [x.text for x in p.befunde]
         assert [v.version for v in lade_versionen(s, "mandant")] == [1]
-        assert [a.status for a in lade_antraege(s)] == ["offen"]
+        antraege = lade_antraege(s)
+        assert [(a.status, a.entschieden_von) for a in antraege] == [
+            ("bestaetigt", "bert"),
+            ("abgelehnt", "bert"),
+            ("abgelaufen", None),
+            ("offen", None),
+        ]
+        assert antraege[0].versionen == {"zahlung": 1}
+        assert antraege[1].entscheidungsgrund == "nicht nötig"
+        (version,) = [v for v in lade_versionen(s, "zahlung") if v.version == 1]
+        assert version.antrag_id == bestaetigt
     engine.dispose()
     with mit_quelle(DatenbankQuelle(ziel_db)):
         assert geheimnis("llm.api_key") == "sk-probe-4711"
