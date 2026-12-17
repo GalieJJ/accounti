@@ -47,6 +47,7 @@ from accounti.einstellungen.leser import (
     mit_quelle,
     neuer_stand,
 )
+from accounti.einstellungen.pruefung import flach
 from accounti.konfiguration import lade_buchhaltung, lade_firma
 from accounti.pruefung.journal import lade_journal, pruefe_journal
 from tests.pg_hilfe import mit_postgresql
@@ -187,7 +188,15 @@ def test_version_und_journal_mit_person_vorher_nachher(u):
     assert erster.person == "erika" and erster.grund == "Probe"
     assert erster.bezug == "einstellung:mandant:v1"
     assert json.loads(erster.vorher) == {"rechnung.zahlungsziel_tage": 14}
-    assert json.loads(erster.nachher)["rechnung.zahlungsziel_tage"] == 21
+    # D27: Das Journal der ersten Version trägt den ganzen Abschnitt, nicht nur das
+    # geänderte Feld — so kennt der fortgeschriebene Stand jedes Feld (Prüfung P4b
+    # tests-3)
+    nachher = json.loads(erster.nachher)
+    assert nachher["rechnung.zahlungsziel_tage"] == 21
+    assert nachher["name"] == "Muster GmbH"
+    assert nachher["bank.iban"] == "DE89370400440532013000"
+    assert nachher["anschrift.ort"] == "Musterstadt"
+    assert nachher == flach(u.versionen("mandant")[0].daten)
     assert json.loads(zweiter.vorher) == {"name": "Muster GmbH"}
     assert json.loads(zweiter.nachher) == {"name": "Muster AG"}
     assert json.loads(dritter.vorher) == {"rechnung.zahlungsziel_tage": 21}
