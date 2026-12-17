@@ -198,29 +198,51 @@ mehr gelesen — mit drei Ausnahmen:
 
 ```bash
 accounti einstellungen zeigen [ABSCHNITT] [--herkunft] [--json]
-accounti einstellungen setzen ZIEL [WERT] [--ab ZEITRAUM] [--datei TEIL.yaml] --grund "…"
+accounti einstellungen setzen ZIEL [WERT] [--ab ZEITRAUM] [--datei TEIL.yaml] --grund "…" [--json]
 accounti einstellungen verlauf ABSCHNITT [--json]
 accounti einstellungen pruefen [--json]
-accounti einstellungen uebernehmen --aus-datei [ABSCHNITT …] --grund "…"
-accounti einstellungen geheimnis setzen|entfernen|liste
-accounti einstellungen antraege [--alle] | antraege bestaetigen ID | antraege ablehnen ID --grund "…"
+accounti einstellungen uebernehmen [ABSCHNITT …] --aus-datei --grund "…" [--json]
+accounti einstellungen geheimnis setzen NAME            # Wert über stdin bzw. verdeckt
+accounti einstellungen geheimnis entfernen NAME --grund "…"
+accounti einstellungen geheimnis liste
+accounti einstellungen antraege [--alle] [--json]
+accounti einstellungen antraege bestaetigen NR
+accounti einstellungen antraege ablehnen NR --grund "…"
 ```
+
+`export` (vollständige YAML aller wirksamen Abschnitte) kommt mit P4c.
 
 `ZIEL` mit Punkt ist ein Feld; `WERT` ist ein YAML-Wert, Text bleibt Text, wo das Feld Text
 erwartet (`buchhaltung.bank_konto 1200` bleibt `"1200"`). Listen und Zuordnungen gehen nur als
 ganzer Abschnitt: `setzen zahlung --datei zahlung.yaml` (höchstens 64 KB, ohne Anker und Aliase,
-mit oder ohne den Abschnittsnamen als obersten Schlüssel). `--ab` gilt für Periodenfelder.
+mit oder ohne den Abschnittsnamen als obersten Schlüssel). `--ab` gilt für Periodenfelder;
+ohne `--ab` gilt ein Einzelwert für alle Zeiträume, auch frühere, die nicht gesperrt sind
+(Hinweis „…: gilt für alle Zeiträume; für einen Wechsel ab einem Zeitraum --ab angeben“).
+`--grund` ist Pflicht; Steuerzeichen darin (etwa Escape-Folgen aus einem Skript) weist accounti
+ab, erlaubt sind Text, Zeilenumbruch und Tabulator — die CLI gibt Freitext ohnehin maskiert aus.
+Ein Feldname des Programms statt des Schlüssels der Datei (`mandant.oss_roh` statt
+`mandant.oss`) wird beim Setzen abgewiesen; steht er in einer Datei oder einer alten Version,
+gilt beim Übernehmen bzw. Ändern der Schlüssel der Datei (Hinweis „…: Feldname — als … übernommen“
+bzw. „… — es gilt …, nicht übernommen“). Ein Kontenrahmen, der nur unter `mandant` steht,
+zieht dabei nach `buchhaltung.kontenrahmen`.
 
 Ohne Datenbank-Version ändert sich nach dem Update nichts. Fehlt die Datei ganz (etwa im
-Container nach der Einrichtung im Browser), gelten die Werte der Datenbank.
+Container nach der Einrichtung im Browser), gelten die Werte der Datenbank; entsteht dabei eine
+erste Version, sagt `setzen` es („Konfigurationsdatei … nicht gefunden — die erste Version
+entsteht ohne Datei“), und eine Version ohne alle Pflichtfelder nennt sie („…: Version N ist
+unvollständig, es fehlen: …“, auch in `--json` als `unvollstaendig`). `uebernehmen --aus-datei`
+ohne Datei endet mit Exit 1 („… nicht gefunden — nichts zu übernehmen“).
 `accounti einstellungen zeigen --herkunft` nennt je Abschnitt die Herkunft (Datenbank mit
 Version, Datum und Person; Datei; festgelegt; Standard). `accounti einstellungen pruefen` meldet,
 wenn die Datei vom Stand der Datenbank abweicht („es gilt die Datenbank“) — als Warnung, wenn die
 Datei **nach** der letzten Version geändert wurde; `accounti serve` nennt beim Start je
-Gesellschaft Anzahl und Namen dieser Abschnitte (nie Werte). Den Datei-Stand übernimmt
-`accounti einstellungen uebernehmen --aus-datei [ABSCHNITT] --grund "…"`. Fehler in `pruefen`
-(Hash-Kette, Version ohne Journaleintrag, Platzhalter in einer Version, ungültige Version)
-ergeben Exit 1; Warnungen und Hinweise nicht.
+Gesellschaft Anzahl und Namen dieser Abschnitte (nie Werte). Ist die Datenbank einer
+Gesellschaft dabei nicht lesbar, steht dort „Einstellungen <kürzel>: nicht prüfbar — accounti
+einstellungen pruefen“ (ohne Ursache, die eine URL mit Kennwort enthalten kann), und der Server
+startet trotzdem; Anfragen an diese Gesellschaft scheitern, bis sie wieder lesbar ist. Den
+Datei-Stand übernimmt `accounti einstellungen uebernehmen --aus-datei [ABSCHNITT] --grund "…"`.
+Fehler in `pruefen` (Hash-Kette, Version ohne Journaleintrag, Platzhalter in einer Version,
+ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht.
 
 **Verlauf.** Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts
 wird überschrieben oder gelöscht (Organisationsunterlagen, § 147 Abs. 1 Nr. 1 AO, 10 Jahre).
@@ -234,27 +256,60 @@ mandant:
   oss: { 2026-Q1: false, 2027-Q1: true }
 ```
 
-Ein Zeitraum mit freigegebener oder übermittelter Meldung, festgeschriebenem Monat oder
-abgeschlossenem Jahr ist gesperrt; Kontenrahmen und Beginn des Wirtschaftsjahres nach der ersten
-Buchung.
+Gesperrt ist eine Änderung, die den **wirksamen** Wert für einen dieser Zeiträume ändern würde:
+
+| Feld | gesperrt |
+|------|----------|
+| `buchhaltung.kontenrahmen` (auch über `mandant.kontenrahmen`), `datev.wirtschaftsjahr_beginn` | sobald es eine Buchung gibt |
+| `elster.voranmeldungszeitraum`, `elster.dauerfristverlaengerung` | je Kalenderjahr mit Freigabe oder erfolgreicher Echt-Übermittlung einer USt-VA (Monat oder Quartal) bzw. des Dauerfristantrags dieses Jahres, oder mit einem Jahresabschluss (auch wieder geöffnet), dessen Wirtschaftsjahr Monate dieses Jahres umfasst; ein festgeschriebener Monat sperrt hier nicht |
+| `mandant.oss` | je Quartal mit festgeschriebenem Monat, mit Freigabe oder Echt-Übermittlung einer USt-VA für einen Monat darin bzw. für das Quartal, oder mit einem Jahresabschluss, dessen Wirtschaftsjahr einen Monat des Quartals umfasst; der Dauerfristantrag sperrt kein Quartal |
+| `abschluss.gewinnermittlung` | je Wirtschaftsjahr mit Jahresabschluss (auch wieder geöffnet) |
+
+Die Prüfung ist fail-closed: Lässt sich der bisherige oder neue Wert nicht laden (ungültiger
+Abschnitt, auch ein Nachbar, den der Lader mitliest, oder ein `${…}` ohne Variable), gilt der
+Rohwert; lässt auch der sich nicht deuten, ist jede Änderung der Rohangaben für einen
+gesperrten Zeitraum gesperrt („…; nicht prüfbar – der bisherige Wert lässt sich nicht lesen,
+zuerst Abschnitt … reparieren (accounti einstellungen pruefen)“). Ist
+`datev.wirtschaftsjahr_beginn` nicht lesbar, sperrt ein Jahresabschluss jeden Monat, in dem sein
+Wirtschaftsjahr liegen könnte. **Grenze:** Die Sperre kennt nur, was in accounti freigegeben,
+übermittelt, festgeschrieben oder abgeschlossen ist — extern abgegebene Zeiträume (etwa
+Voranmeldungen der Steuerkanzlei vor der Umstellung auf accounti) kennt sie nicht. Einen
+Wechsel deshalb mit `--ab` ab dem ersten Zeitraum setzen, für den er gelten soll.
 
 **Bestätigung.** Mit eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle
 `verwalter` und den Einmalcode (`ACCOUNTI_EINMALCODE` für Skripte); ein Fachfehler kommt vor
 der Code-Abfrage, der Code bleibt dann unverbraucht. Wer bei aktivem `zahlung.vier_augen` eine
 Kontrolle abschwächt (Vier-Augen aus, Freigeberliste erweitern, Höchstbetrag anheben, Ersteller
-darf freigeben), stellt einen Antrag; eine zweite Person mit `zahlung_freigeben` bestätigt ihn
-mit ihrem Code (`accounti einstellungen antraege bestaetigen ID`) innerhalb von 7 Tagen. Vor der
-Code-Abfrage stehen jedes Feld alt → neu und der Anfang des Inhalts-Hashs; ändert sich der
-Abschnitt vorher, ist der Antrag veraltet. Ablehnen kann jede Person mit dem Recht der
-Kontrolle, zurückziehen die antragstellende Person (`verwalter`). Ohne Benutzer gilt der
+darf freigeben), stellt einen Antrag; eine zweite Person mit dem Recht der Kontrolle
+(`zahlung_freigeben`, „Zahlungsläufe freigeben“) bestätigt ihn mit ihrem Code (`accounti
+einstellungen antraege bestaetigen NR`) innerhalb von 7 Tagen. Das Recht leitet accounti beim
+Bestätigen aus der Kontrolle ab (nicht aus dem gespeicherten Antrag) und bewertet die Stufe der
+Änderung dabei neu. Vor der Code-Abfrage stehen der Grund, jedes Feld alt → neu und der Anfang
+des Inhalts-Hashs; ändert sich der Abschnitt vorher, ist der Antrag veraltet. Ablehnen kann
+jede Person mit dem Recht der Kontrolle, zurückziehen die antragstellende Person
+(`verwalter`). Ohne Benutzer gilt der
 Anmeldename als Person — auch dann bestätigt dieselbe Person nicht ihren eigenen Antrag. Gibt es
 keine zweite Person, bleibt nur die Festlegung in der Datei.
 
-Felder, die bestimmen, wohin ein Zugang geht — Host, Port und Verschlüsselung von SMTP
-(`versand.smtp`) und Postfächern (`belegkanaele.email[]`), `basis_url`, `erlaubte_hosts` und
-`kopfzeilen` eines Connectors, `llm.provider` und `llm.model` —, brauchen im Browser den Code bzw.
-den Verwaltungsmodus. Wer Zugänge über `${VAR}` bereitstellt und ihr Ziel allein bestimmen will,
-legt die Abschnitte fest (`einstellungen.festgelegt: [versand, belegkanaele, llm]`).
+Änderungen an `mandant.bank`, `elster.finanzamt.iban`, `zahlung.auftraggeber` und den
+Kontrollen des Zahlungsverkehrs (`vier_augen`, `ersteller_darf_freigeben`, `freigeber`,
+Höchstbeträge) meldet die CLI als „Meldepflichtige Änderung: …“; die Benachrichtigung aller
+Verwalter und Freigeber kommt mit P5. Nach einem Wechsel von `mandant.bank` weist accounti
+darauf hin, wenn `zahlung.auftraggeber.iban` danach zu keinem eigenen Konto mehr gehört
+(„… — Auftraggeber anpassen (accounti einstellungen setzen zahlung.auftraggeber …), sonst
+scheitert jede Änderung an zahlung“).
+
+Felder, die bestimmen, wohin ein Zugang oder Geld geht — Host, Port und Verschlüsselung von
+SMTP (`versand.smtp`) und Postfächern (`belegkanaele.email[]`), `basis_url`, `erlaubte_hosts` und
+`kopfzeilen` eines Connectors, `llm.provider` und `llm.model`, dazu Name und IBAN des Finanzamts
+(`elster.finanzamt`, Kreditor der Zahllast) sowie `integrationen.ermaessigte_artikel` und
+`integrationen.eu_fernverkaeufe_sonstige` (Steuersatz bzw. Lieferschwelle der Marktplatzerlöse)
+—, brauchen im Browser den Code bzw. den Verwaltungsmodus. `liste.pfad` und `datei.pfad` eines
+Connectors sind nur Pfade relativ zu `basis_url` (ohne Schema und Host, nicht mit `//`
+beginnend): Die Kopfzeilen mit Zugangsdaten gehen nur an `basis_url`. Geprüft wird beim
+Speichern, in `einstellungen pruefen` und beim Abruf; eine absolute Adresse dort ist ein Fehler.
+Wer Zugänge über `${VAR}` bereitstellt und ihr Ziel allein bestimmen will, legt die Abschnitte
+fest (`einstellungen.festgelegt: [versand, belegkanaele, llm]`).
 
 **Geheimnisse.** SMTP-Passwort, LLM-API-Schlüssel, die Webhook-Adresse der Benachrichtigung und
 die ELSTER-PIN lassen sich verschlüsselt in der Datenbank ablegen:
@@ -264,13 +319,28 @@ printf '%s' "$SMTP_PASS" | accounti -g muster einstellungen geheimnis setzen ver
 accounti -g muster einstellungen geheimnis liste       # nur Name, gesetzt am, von
 ```
 
-Der Wert kommt nur über stdin (ohne Terminal; genau ein abschließender Zeilenumbruch fällt weg)
-bzw. verdeckt mit Wiederholung, nie als Argument. Ein `${VAR}` in der Datei und die PIN-Datei
+Der Wert kommt nur über stdin (ohne Terminal; höchstens 64 KB, genau ein abschließender
+Zeilenumbruch — LF oder CR LF — fällt weg) bzw. verdeckt mit Wiederholung, nie als Argument.
+Ohne `ACCOUNTI_SCHLUESSEL` endet `geheimnis setzen` mit Exit 1 („ACCOUNTI_SCHLUESSEL fehlt —
+Geheimnisse werden nur verschlüsselt gespeichert; …“). Ein `${VAR}` in der Datei und die PIN-Datei
 (`elster.eric.pin_datei`) gehen vor; ohne PIN-Datei gilt das Geheimnis `elster.pin`, ohne
 `aufgaben.benachrichtigung.webhook.url` das gleichnamige Geheimnis. Ein Klartext-Passwort in der
 Datei verhindert, dass der Abschnitt in die Datenbank übernommen wird — vorher auf `${VAR}` oder
-ein Geheimnis umstellen. `einstellungen pruefen` warnt, wenn sich ein Geheimnis mit dem jetzigen
-`ACCOUNTI_SCHLUESSEL` nicht entschlüsseln lässt (anderer Schlüssel, andere Gesellschaft).
+ein Geheimnis umstellen. Die Webhook-Adresse der Benachrichtigung gehört ebenso als `${VAR}` oder
+Geheimnis angegeben: Eine Adresse im Klartext der Datei wirkt nur, solange `aufgaben` keine
+Version hat. Ist der Kanal `webhook` an, aber weder Adresse noch Geheimnis gesetzt, gibt
+`setzen` einen Hinweis und `einstellungen pruefen` eine Warnung („…webhook.url: Kanal webhook ist
+an, aber weder eine Adresse noch das Geheimnis dazu ist gesetzt …“). `einstellungen pruefen`
+warnt auch, wenn sich ein Geheimnis mit dem jetzigen `ACCOUNTI_SCHLUESSEL` nicht entschlüsseln
+lässt (anderer Schlüssel, andere Gesellschaft).
+
+**Was Verlauf und Trigger leisten.** Hash-Kette, Journalbezug und die Trigger gegen Ändern und
+Löschen schützen gegen Versehen und machen Änderungen über accounti nachvollziehbar; die
+Trigger verhindern, dass bestehende Versionen geändert oder gelöscht und entschiedene Anträge
+umgeschrieben werden (wer Trigger entfernen darf, umgeht auch sie).
+Wer roh in die Datenbank schreiben kann, kann aber auch eine neue Version samt Journaleintrag
+und passendem Hash anfügen — die Hash-Kette hat kein Geheimnis. Gegen Zugriff an accounti
+vorbei schützen nur die Rechte auf Server und Datenbank.
 
 **Container.** `config/` bleibt schreibgeschützt (`:ro`, `read_only: true`); Einstellungen
 ändern sich trotzdem — sie liegen in der Datenbank:
@@ -1101,4 +1171,7 @@ späteren Update `accounti db upgrade` ausführen, auch ohne neue Migration: Es 
 Standards der Einstellungen im Journal fest (`einstellung_standards`, Verfahrensdokumentation);
 bis dahin warnen `einstellungen pruefen` und der Start von `serve`. `elster.eric.pin_datei` ist
 keine Pflicht mehr (Geheimnis `elster.pin`), `aufgaben.benachrichtigung.webhook.url` darf in der
-Datei fehlen, wenn das Geheimnis gesetzt ist.
+Datei fehlen, wenn das Geheimnis gesetzt ist (`pruefen` warnt, wenn der Kanal `webhook` an ist
+und beides fehlt). `liste.pfad` und `datei.pfad` eines Connectors müssen jetzt Pfade relativ zu
+`basis_url` sein — ein absoluter oder mit `//` beginnender Pfad bricht den Abruf ab
+(`einstellungen pruefen` nennt ihn); vor dem Update prüfen.
