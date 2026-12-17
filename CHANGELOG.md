@@ -8,6 +8,40 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Einstellungen in der Datenbank: Schreiben, Anträge, Geheimnisse** (Baustein 10c, Paket
+  P4b): `accounti einstellungen zeigen|setzen|verlauf|pruefen|uebernehmen|geheimnis|antraege`.
+  Jede Änderung ist eine neue, nur anfügende Version des Abschnitts mit Person, Grund, Quelle und
+  Hash-Kette, dazu ein Journaleintrag `einstellung_geaendert` mit den geänderten Feldern (alt →
+  neu, Geheimfelder nie). Die erste Version ist der Abschnitt der Datei plus Änderung; Standards
+  werden nicht eingefroren, sondern beim Schreiben und mit `accounti db upgrade` als
+  `einstellung_standards` im Journal festgehalten. Validierung mit denselben Modellen und Ladern
+  wie beim Lesen (auch mittelbar lesende Lader; ein schon vorhandener Fehler eines anderen
+  Abschnitts blockiert nicht), unbekannte Felder mit Vorschlag, Querprüfungen der Kontofelder
+  und der Auftraggeber-IBAN; Gleichzeitigkeit über die Versionsnummer; Sperren für Kontenrahmen
+  und Wirtschaftsjahresbeginn nach der ersten Buchung und für Periodenwerte freigegebener,
+  übermittelter oder abgeschlossener Zeiträume. Bestätigungsstufen nach Spec 10c Anhang A: mit
+  eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle `verwalter` und den
+  Einmalcode (ein Fachfehler kommt vor der Code-Abfrage); wer bei aktivem
+  `zahlung.vier_augen` eine Kontrolle abschwächt, stellt einen **Antrag**
+  (`einstellungsantraege`, 7 Tage gültig), den eine zweite Person mit dem Recht der Kontrolle und
+  eigenem Code bestätigt — `antraege` und `antraege bestaetigen` zeigen vorher jedes Feld alt →
+  neu und den Anfang des Inhalts-Hashs; ein veralteter oder abgelaufener Antrag wird nie wirksam.
+  **Geheimnisse** (`versand.smtp.passwort`, `llm.api_key`,
+  `aufgaben.benachrichtigung.webhook.url`, `elster.pin`) verschlüsselt in `geheimnisse` (AES-GCM
+  mit `ACCOUNTI_SCHLUESSEL`, gebunden an Gesellschaft und Name); der Wert kommt nur über stdin
+  bzw. eine verdeckte Eingabe, ein `${VAR}` der Datei geht vor. `einstellungen zeigen --herkunft`
+  nennt je Abschnitt Datenbank (Version, Datum, Person), Datei, Festlegung oder Standard;
+  `einstellungen pruefen` meldet Fehler (Hash-Kette, Version ohne Journal, Platzhalter in einer
+  Version, ungültige Version; Exit 1), Warnungen (ungültige Datei, unbekannte Felder und
+  Abschnitte, unpassende Standards, Datei nach der letzten Version geändert, Kontenrahmen nur
+  unter `mandant`, zwei verschiedene Steuernummern, geänderte Standards, Geheimnis nicht
+  entschlüsselbar) und Hinweise — ohne Werte. `accounti serve` nennt beim Start je
+  Gesellschaft Anzahl und Namen der Abschnitte, deren Datei von der Datenbank abweicht.
+  Versionen und Anträge laufen in Sicherung und Wiederherstellung mit und stehen als
+  Organisationsunterlagen (10 Jahre, nie ausgesondert) im Aufbewahrungsbericht; Geheimnisse nur
+  als Chiffrat. Migration `7741b6c9930b_add_trigger_einstellungsantraege`: Trigger unter SQLite
+  und PostgreSQL — ein Antrag ändert sich nur einmal aus „offen“ und wird nie gelöscht oder
+  ersetzt (nur Trigger; das Downgrade geht auch mit Anträgen).
 - **Einstellungen: Lesen aus der Datenbank** (Baustein 10c, Paket P4a): Tabellen
   `einstellungen` (nur anfügende Versionen je Abschnitt mit Person, Grund, Quelle und
   Hash-Kette je Abschnitt; SQLite- und PostgreSQL-Trigger gegen Ändern und Löschen, unter
@@ -399,6 +433,15 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Geändert
 
+- `accounti journal pruefen` vergleicht Einstellungsänderungen, Anträge und festgehaltene
+  Standards feldweise — ihre Einträge tragen nur die geänderten Felder (Baustein 10c, P4b).
+- `elster.eric.pin_datei` ist keine Pflicht mehr: ohne PIN-Datei gilt das Geheimnis
+  `elster.pin` (die Datei geht vor; fehlt beides, nennt der Grund beide Wege).
+  `aufgaben.benachrichtigung.webhook.url` darf in der Datei fehlen, wenn das Geheimnis gesetzt
+  ist — „…webhook.url fehlt“ meldet dann der Kanal beim Senden statt das Modell beim Laden.
+- `models.auth.FREIGABEWEGE` (Verfahrensdokumentation) nennt `einstellungen setzen|uebernehmen`,
+  `einstellungen geheimnis setzen|entfernen` (verwalter) und `einstellungen antraege
+  bestaetigen|ablehnen` (Recht der Kontrolle).
 - **`llm.auto_buchen_schwelle`, `llm.provider` und `llm.model` wirken jetzt** (Baustein 10c,
   P4a; bisher galt immer 0,95 und das Standardmodell) — in `classify`, `bank lauf`, `POST
   /api/v1/laeufe/bank`, `opos verbuchen`, der Verfahrensdokumentation und der Prüfen-Seite. Wer
