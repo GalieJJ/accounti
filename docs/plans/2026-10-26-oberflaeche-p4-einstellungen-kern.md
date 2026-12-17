@@ -172,6 +172,27 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
     `upgrade._merkmale` nimmt deshalb „Tabelle hat Trigger“ als Merkmal auf (wie Indizes nicht
     Struktur; je Tabelle, nicht je Name, weil SQLite und PostgreSQL die Trigger verschieden
     benennen). Test `::test_db_upgrade_ohne_vermerk_auf_vor_holt_die_trigger_nach`.
+- **Abschnitt C (Schritte 12, 13, 16 und der P4b-Teil von 17):** CLI `accounti einstellungen`
+  (`befehle/einstellungen.py`: `zeigen`, `setzen`, `verlauf`, `pruefen`, `uebernehmen`,
+  `geheimnis setzen|entfernen|liste`, `antraege [bestaetigen|ablehnen]`), `einstellungen/
+  verlauf.py`, in `pruefung.py` `Herkunft`/`herkunft`/`abweichend`/`abweichungen`,
+  `wert_aus_text`, `Befund`/`pruefe_alles`, `standards_geaendert`; in `dienst.py` `wirksam` und
+  `geheimnisstand`; `leser.aktuelles_kuerzel`; Startmeldung von `serve`
+  (`api/server.einstellungsstand`); Aufbewahrung als Organisationsunterlage; Rundlauf der
+  Sicherung; Protokoll- und Gleichlauftest; Doku-Bausteine; Handprobe als Skript (nicht
+  ausgeführt). Abweichungen als „Umgesetzt“ an den Schritten 12, 13, 16 und im Stand von
+  Schritt 17. Übernommen aus B: Commit bei `AntragVerfallenError`, `BestaetigungNoetig` als
+  Meldung, `Bestaetigung.rechte` aus `auth.dienst.rechte_in`, `test_sperre_gilt_in_der_cli`,
+  Geheimnisse nur über stdin, `pruefen` warnt „Geheimnis lässt sich nicht entschlüsseln“; der
+  PostgreSQL-Test für `geheimnisse` ist der Rundlauf der Sicherung unter PostgreSQL.
+  **Vorgefunden und behoben:** vier Tests scheiterten auch auf `main` seit dem 02.12.2026
+  (`test_cli_sicherung.py::test_fremde_gesellschaft_bekommt_den_merker_des_ziels`,
+  `test_api_bestand_design.py::test_ergebnis_einer_freigabe_mit_h1_und_hinweis`,
+  `test_api_fehlerseiten.py::test_ueberschrift_passt_zum_fehler`,
+  `test_api_gesellschaften.py::test_eigene_konfiguration_je_gesellschaft`) —
+  `tests/gesellschaft_hilfe.zahlungslauf` legte den Lauf mit festem `--stichtag 2026-12-01` an,
+  der Ausführungstag lag inzwischen in der Vergangenheit (Zeitbombe im Test, nicht im Code).
+  Der Stichtag ist jetzt `max(01.12.2026, heute)`.
 
 ---
 
@@ -2160,7 +2181,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
-- [ ] **`befehle/einstellungen.py`** (`NAME = "einstellungen"`; jede Option `--db` und `--config`
+- [x] **`befehle/einstellungen.py`** (`NAME = "einstellungen"`; jede Option `--db` und `--config`
   wie `DB_OPTION`/`KONFIG_OPTION`):
 
   ```bash
@@ -2229,9 +2250,64 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_verlauf_alt_neu_ohne_geheimnis`
   - `::test_hilfe_ohne_gesellschaft` (Paket A: Hilfe ohne `-g`)
 
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen (der Code gilt):
+  - **Ablauf eines schreibenden Befehls** (`_schreibe`): Fachprobe in einer Sitzung, die
+    zurückgerollt wird, dann `befehlsrecht_oder_ende(…, vorab=probe)` (Rechte, dann Probe,
+    dann Code — ein Fachfehler kostet den Code nicht, wie `zahlung freigeben`), dann der Lauf
+    unter `geprueft_als(benutzer)`. Die Probe läuft nur mit Benutzern; ihre `Bestaetigung`
+    trägt `rechte={recht}` (die Rechteprüfung ist da schon bestanden). Danach
+    `Bestaetigung(k2=True, "einmalcode", rechte=rechte_in(…))` (aus Abschnitt B übernommen),
+    ohne Benutzer `"ohne_benutzer"` mit `aktuelle_person()`.
+  - **`berechtigte`** zählt die Rechte **vorab** in der Systemsitzung und schließt sie, bevor
+    der Dienst schreibt (ohne Registry ist es dieselbe SQLite-Datei — eine offene
+    Lese-Transaktion hielte die Schreibsperre auf).
+  - **`AntragVerfallenError`**: Status samt Journal werden committet, dann Exit 1 — auch in
+    der Fachprobe (`test_veralteter_antrag_bleibt_veraltet`, `…_ohne_benutzer`).
+    **`BestaetigungNoetig`** kann in der CLI nicht kommen (sie bestätigt immer per Code bzw.
+    „ohne Benutzer“); falls doch, eine Meldung mit Verweis auf `ACCOUNTI_EINMALCODE`.
+  - **Meldungen:** Antrag mit `RECHT_TEXT` („…mit Recht „Zahlungsläufe freigeben““, nicht
+    „Zahlungen freigeben“); meldepflichtige Felder und Hinweise des Dienstes gelb; `--json`
+    gibt das `Ergebnis` aus. `bestaetigen` meldet „Antrag N bestätigt“ und die Version,
+    `ablehnen` „abgelehnt“ bzw. „zurückgezogen“.
+  - **`zeigen`** ohne Abschnitt: alle Datenbank-Abschnitte, deren Herkunft nicht „Standard“
+    ist; Betriebsabschnitt und unbekannter Abschnitt → Exit 1. YAML über `typer.echo`, mit
+    `--herkunft` je Abschnitt `# <Herkunft.text()>`; `--json` als
+    `{abschnitt: {daten, herkunft}}`. Die Werte liefert **`dienst.wirksam(s, pfad,
+    abschnitt)`** (mit Sitzung: „gesetzt am … von …“ braucht die Geheimnisse der Datenbank),
+    die Markierungen `dienst.geheimnisstand(s, pfad)` (auch `geheimnis liste`).
+  - **`WERT`** liest `pruefung.wert_aus_text(ziel, text)` (braucht die Modelltypen, D17).
+    `--datei` nimmt den Abschnitt mit oder ohne seinen Namen als obersten Schlüssel; ein
+    `ZIEL` mit Punkt, `WERT` oder `--ab` zusammen mit `--datei` → Exit 1.
+  - **`verlauf`** über das neue Modul `einstellungen/verlauf.py` (`verlauf(s, abschnitt=None,
+    *, bis=None) -> list[Versionsdiff]`, Modelle `Feldaenderung`/`Versionsdiff` in
+    `models/einstellungen.py`); Zeilen `feld: alt → neu` mit JSON-Werten, `—` für „fehlt“.
+  - **`antraege`** ist eine Gruppe mit Callback (`invoke_without_command`, `--alle`, `--json`):
+    vor der Liste `verfalle_antraege` (committet). `bestaetigen` zeigt den Antrag (Felder alt →
+    neu: alt = Basisversion bzw. der Datei-Abschnitt bei Basis 0; Hash `[:12]`) vor Rechten und
+    Code und übergibt den angezeigten `inhalt_hash`.
+  - **`geheimnis setzen`** prüft den Namen vor stdin und Rechten; stdin höchstens 64 KB,
+    `\r\n` bzw. `\n` am Ende fällt weg; am Terminal `typer.prompt(hide_input,
+    confirmation_prompt)` (über `_ist_terminal`, im Test ersetzbar). Ausgabe „gesetzt“ bzw.
+    „ersetzt“, nie der Wert. Kürzel aus `aktueller_kontext().kuerzel`.
+  - **`uebernehmen`** ohne `--aus-datei` → Exit 1 (in P4b die einzige Quelle).
+  - **`FREIGABEWEGE`** (`models/auth.py`, Verfahrensdoku) nennen die neuen Befehle.
+  - `tests/test_lader_umbau.py::KEIN_LADER` um `dienst.wirksam`/`geheimnisstand` (und die
+    Prüffunktionen aus Schritt 13) ergänzt — sie rufen `lies_abschnitt`, sind aber keine Lader.
+  - **Tests:** alle der Liste; dazu `::test_k2_mit_code_und_recht`, `::test_fachfehler_vor_dem_code`,
+    `::test_zeigen_mit_herkunft_und_json`, `::test_sperre_gilt_in_der_cli` (aus Schritt 8),
+    `::test_antraege_zeigt_aenderung_und_hash`, `::test_antrag_ohne_benutzer_zaehlt_der_anmeldename`,
+    `::test_veralteter_antrag_*`, `::test_freigabewege_nennen_die_befehle`,
+    `::test_geheimnis_verdeckt_vom_terminal`, `::test_geheimnis_fehlerwege`,
+    `::test_geheimnis_mit_benutzern_braucht_code`. `test_liste_nur_ueber_datei` setzt eine
+    **kürzere** Freigeberliste (eine längere wäre bei aktivem Vier-Augen ein Antrag).
+    TDD: die erste Gruppe rot („No such command“), die Fälle für Anträge und Geheimnisse kamen
+    nach dem Code — Mutationsprobe (10 Mutanten, alle rot): Commit bei Verfall, Fachprobe,
+    Anzeige vor dem Code, Zeilenumbruch von stdin, Rechte aus `rechte_in`, Recht zum Ablehnen,
+    Text-Vorrang, Markierung der Geheimfelder, Terminal-Weiche.
+
 ### Schritt 13 — Herkunft, Abweichung, `pruefen` (A43 Fachkern, A53, A122) · P4b
 
-- [ ] **`pruefung.herkunft`** (D9, D23; auf `leser.herkunft_roh`) und **`pruefung.pruefe_alles`**,
+- [x] **`pruefung.herkunft`** (D9, D23; auf `leser.herkunft_roh`) und **`pruefung.pruefe_alles`**,
   dazu der CLI-Befehl `einstellungen pruefen` (aus Schritt 12 hierher, M9). Die Befunde sind:
   - Validierungsfehler je wirksamem Abschnitt (Datei-Werte nach D16 als Warnung)
   - gebrochene Hash-Kette bzw. Lücke in den Versionen (Fehler)
@@ -2280,6 +2356,53 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_vollstaendig_false_nennt_felder`
   - `::test_empfehlung_vier_augen`
   - `::test_herkunft_jeder_art`
+
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen:
+  - **`Befund(stufe, abschnitt, text)`** (frozen dataclass), **`pruefe_alles(s, pfad, *,
+    name_der_registry=None, kuerzel=None) -> list[Befund]`**, Fehler zuerst. `kuerzel` ohne
+    Angabe aus dem Stand (neu `leser.aktuelles_kuerzel()`, auch von `leser.geheimnis`
+    genutzt); die CLI gibt `aktueller_kontext().kuerzel` und den Namen der Registry mit.
+  - **Gültigkeit:** alle Prüflader einmal im Prüfmodus plus `querpruefungen` über die
+    wirksamen Abschnitte. Fehler in einem Abschnitt aus der Datenbank → Fehler („(Version n)“),
+    aus der Datei → Warnung, in einem **nicht eingerichteten** Abschnitt (Herkunft Standard,
+    etwa `versand` fehlt) → Hinweis „(nicht eingerichtet)“ — sonst warnte jede Installation
+    ohne Versand. Fehlende Pflichtfelder einer unvollständigen Version stehen nur unter
+    „unvollständig“; Fehler an Platzhalterstellen der Datei → Hinweis „nicht prüfbar“.
+    Unpassende Standards (Hinweise von `querpruefungen`) → Warnung.
+  - **Platzhalter in Versionen** über **alle** Versionen (nicht nur die neueste), verglichen
+    mit den Platzhalterstellen der heutigen Datei.
+  - **Standards:** neu `standards_geaendert(s) -> {abschnitt: [felder]}` (auch für `serve`),
+    eine Warnung je Abschnitt mit den Feldnamen.
+  - **`llm`-Hinweis** nur, solange `llm` aus der Datei kommt, und nur für Felder, die vom
+    Standard abweichen — mit Feldnamen, **ohne Wert** (Plan: „0,80 wirkt seit …“).
+  - **Unbekannte Felder:** `inventar.UMZUG` (`mandant.kontenrahmen`) ausgenommen, dafür die
+    eigene Warnung (N1). Zwei Steuernummern unter Abschnitt `elster`.
+  - **Geheimnisse** entschlüsselt `pruefe_alles` direkt mit `bank.tresor.entschluessele`
+    (`leser.geheimnis` darf nur an den vier Verbrauchsstellen stehen, Strukturtest); ohne
+    `ACCOUNTI_SCHLUESSEL` eine eigene Warnung.
+  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant).
+  - **`serve`:** `api/server.einstellungsstand(dienste) -> list[str]`, gelb auf stderr nach
+    der Prüfung der Benutzer: je Gesellschaft „Einstellungen <kürzel>: n Abschnitt(e) weichen
+    von der Datei ab (…) — es gilt die Datenbank; Einzelheiten: accounti einstellungen
+    pruefen“ und die Standards-Zeile; mit Kürzel statt Name (der Name stammt aus `mandant`).
+    Ist die Datenbank nicht lesbar: „nicht prüfbar“, der Start geht weiter.
+    `test_serve_meldet_abweichung_ohne_werte` prüft Ausgabe **und** `caplog`.
+  - **CLI `pruefen`:** Zeilen „Fehler|Warnung|Hinweis <abschnitt>: <text>“, Summe, `--json`
+    (Liste der Befunde), Exit 1 bei mindestens einem Fehler.
+  - **Tests:** alle der Liste außer `::test_empfehlung_vier_augen` (P4c);
+    `::test_abweichung_sichtbar_und_uebernehmen_erzeugt_version` heißt
+    `::test_uebernehmen_beseitigt_die_abweichung` (CLI-Teil: `test_cli_einstellungen.py::
+    test_uebernehmen_mit_grund`). Dazu `::test_abweichung_normalisiert`,
+    `::test_ungueltige_version_fehler_ungueltige_datei_warnung`, `::test_abweichung_ist_hinweis`,
+    `::test_datei_befunde`, `::test_geheimnis_nicht_entschluesselbar_warnung`,
+    `::test_keine_werte_in_befunden`, `::test_unpassender_standard_nur_warnung`,
+    `::test_nicht_eingerichteter_abschnitt_ist_hinweis`,
+    `::test_beispielkonfiguration_ohne_fehler_und_warnung` (AK80) und
+    `test_cli_einstellungen.py::test_pruefen_geheimnis_nicht_entschluesselbar`. TDD: 13 rot
+    gegen einen Stummel (`pruefe_alles` → `[]`), CLI rot („No such command“), `serve` rot;
+    die übrigen nach dem Code mit Mutationsprobe (10 Mutanten; drei überlebten zuerst und
+    führten zu schärferen Tests: Platzhalter an umbenannter Stelle, `llm` mit Standardwert,
+    gleicher Name in der Registry).
 
 ### Schritt 14 — Export und Rundlauf (A50) · P4c
 
@@ -2339,7 +2462,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 16 — Sicherung und Aufbewahrung (A52) · P4b
 
-- [ ] **Sicherung**: Die neuen Tabellen laufen über `Base.metadata` automatisch mit, es gibt keine
+- [x] **Sicherung**: Die neuen Tabellen laufen über `Base.metadata` automatisch mit, es gibt keine
   Ausnahmeliste. **Aufbewahrung**: `Unterlage.ORGANISATION` (10 Jahre, `_NR1`) und `BESTAND` um
   `einstellungen` (`erstellt_am`) und `einstellungsantraege` (`erstellt_am`) ergänzt. Die Zeile
   sagt „wird nicht ausgesondert (Verlauf der Verfahrensdokumentation)“ statt eines Datums.
@@ -2351,17 +2474,30 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_..._postgresql` (`@mit_postgresql`; Trigger blockieren das Einspielen nicht)
   - `tests/test_betrieb_aufbewahrung.py::test_einstellungsversionen_als_organisationsunterlagen`
 
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen:
+  - **Aufbewahrung:** `Unterlage.ORGANISATION` mit `Frist(…, 10, _NR1)`, `NICHT_AUSSONDERN`
+    (Unterlage → Hinweistext) und `Zeile.hinweis`; der Bericht setzt für sie `aussonderbar`
+    auf 0 und trägt den Hinweis, die CLI zeigt ihn statt der Zahl
+    (`::test_aufbewahrung_cli_zeigt_den_hinweis_statt_einer_zahl`). Beide Tests rot vor dem
+    Code.
+  - **Sicherung:** mit anderem Schlüssel `leser.GeheimnisError` „nicht entschlüsseln“ statt
+    `TresorError` (wie Abschnitt B); der Rundlauf vergleicht `einstellungen`,
+    `einstellungsantraege`, `geheimnisse` und `journal` Zeile für Zeile, prüft Kette, Journal
+    und `geheimnis()` unter der Ziel-Datenbank. Die Tests waren sofort grün (die Tabellen
+    liefen schon mit); Mutationsprobe: `geheimnisse` bzw. `einstellungsantraege` in
+    `sicherung.AUSGELASSEN` → rot. Die PostgreSQL-Variante läuft gegen den Container.
+
 ### Schritt 17 — Abschluss · je PR
 
-- [ ] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
+- [x] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
   Architektur, Betrieb, `config/accounti.example.yaml`), je PR der dort vermerkte Teil (D28).
   `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c).
-- [ ] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
+- [x] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
   `tests/test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll`. Über `setzen`,
   `uebernehmen`, `geheimnis setzen`, Antrag, `serve`-Start mit Abweichung und Fehlerwege prüft
   er, dass IBAN, Steuernummer, USt-IdNr., E-Mail, Namen und Geheimnis nicht in der
   Protokollausgabe stehen.
-- [ ] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
+- [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
 - [ ] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
@@ -2390,6 +2526,31 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   (`ERLAUBT` nur wie im Plan). Die gegnerische Prüfung von P4a ist erledigt; ihre Befunde und
   der Umgang stehen unter „Prüfbefunde und Umgang“, die Berichtigungen an den Schritten 2–6, in
   D4, D10, D18, Sicherheit, Migration und Grenzen (jeweils „nach der gegnerischen Prüfung“).
+
+  *Stand P4b (Abschnitt C):* Doku-Bausteine des P4b-Teils eingearbeitet — README
+  (Feature-Zeile ohne „Verfahrensdokumentation zu jedem Stichtag“, Abschnitt „Einstellungen“
+  ohne `export`), CHANGELOG („Hinzugefügt“: Schreiben, Anträge, Geheimnisse, CLI, `pruefen`,
+  Startmeldung, Sicherung/Aufbewahrung, Migration `7741b6c9930b`; „Geändert“: Journalprüfung
+  feldweise, `elster.eric.pin_datei` und `aufgaben.benachrichtigung.webhook.url` optional,
+  `FREIGABEWEGE`), `docs/bauplan.md` (P4a und P4b, offen P4c), `docs/architektur.md`
+  (`dienst.py`, `stufen.py`, `pruefung.py`, `verlauf.py`, Datenmodell der drei Tabellen,
+  Sicherheit, Erweiterungspunkt mit `stufen.py`, `HAUPTLADER` und `einstellung_standards`;
+  „API-Keys nie in der Datenbank“ → „nie im Klartext“), `docs/betrieb.md` (Abschnitt
+  „Einstellungen: Datei und Datenbank“ ohne Vier-Augen für Steuermeldungen und ohne Export,
+  dafür mit der Befehlsübersicht, `WERT`/`--datei`, `pruefen`-Exit und dem Weg des Antrags;
+  Sicherung, Aufbewahrung, Upgrade-Block P4b), Vorlage (Kommentare: Geheimnis statt
+  `${VAR}`/PIN-Datei/Webhook-Adresse, Hinweis auf `pruefen`). Spec Anhang A stand schon
+  (Abschnitt B). `i18n/en.yaml`: keine neuen Web-Texte in P4b. **Abweichung Container-Beispiel:**
+  `docker compose exec app accounti einstellungen …` statt `run --rm app …` (wie die übrigen
+  Beispiele in `docs/betrieb.md`; `run` ginge ebenso). **Handprobe:** Skript
+  `.claude/arbeit/s/p4b/handprobe/handprobe.sh` geschrieben, **nicht** ausgeführt (eigenes
+  Projekt `accounti-test-p4b`, Image `accounti-test-p4b:lokal`, Port 8497 nur auf
+  127.0.0.1, `mem_limit: 512m` auch für PostgreSQL, `config/:ro`, `read_only`, `OCR=nein`;
+  Compose ≥ 2.24.4 für `!override`/`!reset`; bricht bei fremden Containern ab; am Ende
+  `down -v`, das Image bleibt). Protokoll- und Gleichlauftest waren sofort grün
+  (Schutztests); Mutationsprobe: Werte per `logging` im Dienst bzw. beim Geheimnis → rot;
+  `quelle`, `WERT` ohne `wert_aus_text`, `grund` in der CLI verändert → Gleichlauf rot. Die
+  Fehlermeldungen der Fehlerwege enthalten keine Werte (auch per `logging` ausgegeben grün).
 
 ---
 
