@@ -185,11 +185,16 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
   Meldung, `Bestaetigung.rechte` aus `auth.dienst.rechte_in`, `test_sperre_gilt_in_der_cli`,
   Geheimnisse nur über stdin, `pruefen` warnt „Geheimnis lässt sich nicht entschlüsseln“; der
   PostgreSQL-Test für `geheimnisse` ist der Rundlauf der Sicherung unter PostgreSQL.
-  **Vorgefunden und behoben:** vier Tests scheiterten auch auf `main` seit dem 02.12.2026
+  **Vorgefunden und behoben:** zehn Tests scheiterten auch auf `main` seit dem 02.12.2026
   (`test_cli_sicherung.py::test_fremde_gesellschaft_bekommt_den_merker_des_ziels`,
   `test_api_bestand_design.py::test_ergebnis_einer_freigabe_mit_h1_und_hinweis`,
   `test_api_fehlerseiten.py::test_ueberschrift_passt_zum_fehler`,
-  `test_api_gesellschaften.py::test_eigene_konfiguration_je_gesellschaft`) —
+  `test_api_gesellschaften.py::test_eigene_konfiguration_je_gesellschaft`,
+  `test_api_web_nachpruefung.py::test_zahlungslauf_doppelklick_409_ohne_fehlversuch` und
+  fünf in `test_api_rechte_matrix.py`: `test_akzeptanz_3_betrachter_nichts_buchhalter_kein_zahlungslauf`,
+  `test_vier_augen_im_browser`, `test_freigabe_gilt_nur_fuer_den_angezeigten_inhalt`,
+  `test_ersteller_darf_freigeben_im_browser_mit_der_serverkonfiguration`,
+  `test_freigabe_im_browser_steht_geprueft_im_journal`) —
   `tests/gesellschaft_hilfe.zahlungslauf` legte den Lauf mit festem `--stichtag 2026-12-01` an,
   der Ausführungstag lag inzwischen in der Vergangenheit (Zeitbombe im Test, nicht im Code).
   Der Stichtag ist jetzt `max(01.12.2026, heute)`.
