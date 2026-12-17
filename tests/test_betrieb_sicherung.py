@@ -896,3 +896,106 @@ def test_rundlauf_mit_vorlieben(tmp_path):
         ("leo", "de", "auto", 0, 0, 1),
         (SCHEMA_STAND,),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Baustein 10c P4b: Einstellungsversionen, Anträge, Geheimnisse (A52, AK35)
+# ---------------------------------------------------------------------------
+
+
+def _einstellungen_rundlauf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quelle: str, ziel_db: str
+) -> None:
+    from accounti.bank.tresor import neuer_schluessel
+    from accounti.db.repo_einstellungen import (
+        lade_antraege,
+        lade_versionen,
+        pruefe_kette,
+    )
+    from accounti.einstellungen.dienst import setze_feld, setze_geheimnis
+    from accounti.einstellungen.leser import (
+        DatenbankQuelle,
+        GeheimnisError,
+        geheimnis,
+        mit_quelle,
+    )
+    from accounti.pruefung.journal import pruefe_journal
+    from tests.auth_hilfe import setze_schluessel
+    from tests.test_einstellungen_antraege import ANNA, MANDANT, ZAHLUNG, mit_benutzern
+
+    tresor = setze_schluessel(monkeypatch)
+    pfad = tmp_path / "accounti.yaml"
+    pfad.write_text(MANDANT + ZAHLUNG, encoding="utf-8")
+    engine, fabrik = session_factory(quelle)
+    init_db(engine)
+    for ziel, wert in (
+        ("mandant.rechnung.zahlungsziel_tage", 21),
+        ("zahlung.vier_augen", False),  # Lockerung bei aktiver Kontrolle: Antrag
+    ):
+        with mit_quelle(DatenbankQuelle(quelle)), fabrik() as s:
+            setze_feld(
+                s,
+                pfad,
+                ziel,
+                wert,
+                person="anna",
+                grund="Probe",
+                quelle="cli",
+                bestaetigung=ANNA,
+                berechtigte=mit_benutzern,
+            )
+            s.commit()
+    with fabrik() as s:
+        setze_geheimnis(
+            s,
+            "standard",
+            "llm.api_key",
+            "sk-probe-4711",
+            person="anna",
+            schluessel=tresor,
+        )
+        s.commit()
+    engine.dispose()
+    ziel = tmp_path / "p4b.accounti"
+    e = erstelle(quelle, None, ziel, SCHLUESSEL)
+    assert e.tabellen["einstellungen"] == 1
+    assert e.tabellen["einstellungsantraege"] == 1
+    assert e.tabellen["geheimnisse"] == 1
+    roh = ziel.read_bytes()
+    assert b"sk-probe-4711" not in roh and b"Muster GmbH" not in roh
+    w = stelle_wieder_her(ziel, ziel_db, None, SCHLUESSEL)
+    assert w.tabellen == e.tabellen
+    vorher, nachher = tabelleninhalt(quelle), tabelleninhalt(ziel_db)
+    for name in ("einstellungen", "einstellungsantraege", "geheimnisse", "journal"):
+        assert nachher[name] == vorher[name], name
+    engine, fabrik = session_factory(ziel_db)
+    with fabrik() as s:
+        assert pruefe_kette(s) == []
+        p = pruefe_journal(s)
+        assert p.in_ordnung, [x.text for x in p.befunde]
+        assert [v.version for v in lade_versionen(s, "mandant")] == [1]
+        assert [a.status for a in lade_antraege(s)] == ["offen"]
+    engine.dispose()
+    with mit_quelle(DatenbankQuelle(ziel_db)):
+        assert geheimnis("llm.api_key") == "sk-probe-4711"
+        anderer = {"ACCOUNTI_SCHLUESSEL": neuer_schluessel()}
+        with pytest.raises(GeheimnisError, match="nicht entschlüsseln") as fehler:
+            geheimnis("llm.api_key", anderer)
+        assert "sk-probe" not in str(fehler.value)
+
+
+def test_einstellungen_antraege_geheimnisse_im_rundlauf(tmp_path, monkeypatch):
+    """AK35: Versionen, Anträge und Geheimnisse kommen vollständig zurück; die Kette
+    ist gültig, das Geheimnis mit demselben Schlüssel lesbar, mit anderem nicht."""
+    _einstellungen_rundlauf(
+        tmp_path, monkeypatch, url(tmp_path / "quelle.db"), url(tmp_path / "ziel.db")
+    )
+
+
+@mit_postgresql
+def test_einstellungen_antraege_geheimnisse_im_rundlauf_postgresql(
+    tmp_path, monkeypatch, pg_datenbank
+):
+    """Die Trigger (nur anfügen, Status nur aus „offen“) blockieren das Einspielen
+    nicht."""
+    _einstellungen_rundlauf(tmp_path, monkeypatch, pg_datenbank(), pg_datenbank())

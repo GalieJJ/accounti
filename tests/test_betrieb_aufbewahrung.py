@@ -26,6 +26,7 @@ from accounti.models import Beleg, Buchungssatz
         (Unterlage.RECHNUNG, 8),  # § 14b UStG
         (Unterlage.HANDELSBRIEF, 6),
         (Unterlage.SONSTIGE, 6),
+        (Unterlage.ORGANISATION, 10),  # Einstellungen (P4b)
     ],
 )
 def test_fristen(unterlage, jahre):
@@ -342,3 +343,104 @@ def test_kontierungstabellen_im_bericht(tmp_path):
         assert zeilen[name].frist.unterlage is Unterlage.BUCH, name
         assert zeilen[name].frist.jahre == 10, name
         assert zeilen[name].gesamt == 1, name
+
+
+def test_einstellungsversionen_als_organisationsunterlagen(tmp_path):
+    """P4b (A52): Einstellungsversionen und Anträge sind Organisationsunterlagen
+    (§ 147 Abs. 1 Nr. 1 AO, 10 Jahre) — sie werden nie ausgesondert, auch nicht nach
+    Ablauf der Frist: Sie sind der Verlauf der Verfahrensdokumentation. Geheimnisse
+    sind keine Unterlage."""
+    from accounti.db.repo_einstellungen import (
+        fuege_version_an,
+        lege_antrag_an,
+        speichere_geheimnis,
+    )
+
+    alt = datetime(2010, 3, 1)
+    engine, fabrik = session_factory(f"sqlite:///{tmp_path / 'a.db'}")
+    init_db(engine)
+    with fabrik() as s:
+        for tage in (14, 21):
+            fuege_version_an(
+                s,
+                "mandant",
+                {"rechnung": {"zahlungsziel_tage": tage}},
+                person="jan",
+                grund="Probe",
+                quelle="cli",
+                jetzt=alt,
+            )
+        lege_antrag_an(
+            s,
+            [{"abschnitt": "zahlung", "basis": 0, "daten": {}}],
+            grund="Probe",
+            antragsteller="jan",
+            kontrolle="zahlung.vier_augen",
+            recht="zahlung_freigeben",
+            felder=["zahlung.vier_augen"],
+            erstellt_am=alt,
+            gueltig_bis=datetime(2010, 3, 8),
+        )
+        speichere_geheimnis(s, "llm.api_key", "x", am=alt, von="jan")
+        s.commit()
+        zeilen = {z.bezeichnung: z for z in bericht(s, date(2026, 10, 20))}
+    engine.dispose()
+    for name, anzahl in (("Einstellungsversionen", 2), ("Änderungsanträge", 1)):
+        z = zeilen[name]
+        assert z.frist.unterlage is Unterlage.ORGANISATION, name
+        assert (z.frist.jahre, z.frist.grundlage) == (
+            10,
+            "§ 147 Abs. 1 Nr. 1, Abs. 3 AO",
+        )
+        assert (z.gesamt, z.aeltester) == (anzahl, date(2010, 3, 1)), name
+        assert z.aussonderbar == 0, name  # 2010 + 10 Jahre — trotzdem nicht
+        assert (
+            z.hinweis == "wird nicht ausgesondert (Verlauf der Verfahrensdokumentation)"
+        )
+    assert zeilen["Buchungen"].hinweis is None
+    assert not any("eheimnis" in name for name in zeilen)
+
+
+def test_aufbewahrung_cli_zeigt_den_hinweis_statt_einer_zahl(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from accounti.cli import app
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT"):
+        monkeypatch.delenv(name, raising=False)
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    with fabrik() as s:
+        fuege_version_an(
+            s,
+            "mandant",
+            {},
+            person="jan",
+            grund="g",
+            quelle="cli",
+            jetzt=datetime(2010, 3, 1),
+        )
+        s.commit()
+    engine.dispose()
+    konfig = tmp_path / "accounti.yaml"
+    konfig.write_text("mandant: {name: Probe}\n", encoding="utf-8")
+    r = CliRunner().invoke(
+        app,
+        [
+            "betrieb",
+            "aufbewahrung",
+            "--stichtag",
+            "2026-10-20",
+            "--db",
+            url,
+            "--config",
+            str(konfig),
+        ],
+        env={"COLUMNS": "250"},
+    )
+    assert r.exit_code == 0, r.output
+    zeile = next(z for z in r.output.splitlines() if "Einstellungsversionen" in z)
+    assert "wird nicht ausgesondert" in zeile
