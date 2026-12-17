@@ -421,7 +421,9 @@ def _pruefe_sperre(
     Zeitraum nur der einmalige Stornovermerk."""
     if not geloescht and (not neu or _nur_stornovermerk(neu, gespeichert)):
         return
-    tage = {gespeichert["datum"], neu.get("datum")} - {None}
+    tage: set[date] = {
+        tag for tag in (gespeichert["datum"], neu.get("datum")) if tag is not None
+    }
     for tag in sorted(tage):
         if (fehler := sperrfehler(verbindung, tag, cache)) is not None:
             raise fehler
