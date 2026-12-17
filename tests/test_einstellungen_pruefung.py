@@ -496,3 +496,72 @@ def test_beispielkonfiguration_ohne_fehler_und_warnung(u):
     u.konfig(beispiel.read_text(encoding="utf-8"))
     befunde = u.befunde()
     assert [b for b in befunde if b.stufe != "hinweis"] == [], _alle(befunde)
+
+
+# ---------------------------------------------------------------------------
+# Eingerichtete Bankkonten in pruefen, Auftraggeber nach einem Bankwechsel
+# (Prüfung P4b verhalten-4)
+# ---------------------------------------------------------------------------
+
+ZWEITKONTO = "DE02120300000000202051"
+
+
+def _eingerichtet(u: Umgebung, iban: str = ZWEITKONTO, sachkonto: str = "1210"):
+    from accounti.db.repository import speichere_bankkonto
+    from accounti.models import Bankkonto
+
+    with u.fabrik() as s:
+        speichere_bankkonto(
+            s, Bankkonto(iban=iban, bezeichnung="Zweitkonto", sachkonto=sachkonto)
+        )
+        s.commit()
+
+
+def test_eingerichtetes_konto_ist_in_pruefen_ein_eigenes(u):
+    """Was ``speichere`` mit eingerichteten Konten annimmt, meldet ``pruefen`` nicht
+    als Fehler: die Auftraggeber-IBAN eines über ``bank verbinde`` eingerichteten
+    Kontos und dessen Sachkonto als ``buchhaltung.bank_konto``."""
+    _eingerichtet(u)
+    _eingerichtet(u, iban="DE12500105170648489890", sachkonto="1810")
+    u.setze("zahlung.auftraggeber", {"name": "Muster GmbH", "iban": ZWEITKONTO})
+    u.setze("buchhaltung.bank_konto", "1810")
+    befunde = u.befunde()
+    assert _je(befunde, "fehler") == [], _alle(befunde)
+
+
+def test_bankwechsel_macht_auftraggeber_ungueltig_hinweis(u):
+    """Ein Wechsel von ``mandant.bank`` macht einen gespeicherten Auftraggeber (die
+    alte Firmen-IBAN) ungültig: Speichern gelingt mit einem Hinweis darauf, ohne
+    Werte; ``pruefen`` meldet den Fehler. Nur ein neu entstehender Fehler gibt den
+    Hinweis — nicht jede weitere Änderung an ``mandant``; bleibt der Auftraggeber
+    gültig (ein eingerichtetes Konto), gibt es keinen."""
+    from accounti.einstellungen.dienst import setze_feld
+
+    u.setze("zahlung.auftraggeber", {"name": "Muster GmbH", "iban": IBAN})
+
+    def mandant(feld: str, wert: str) -> list[str]:
+        with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+            ergebnis = setze_feld(
+                s,
+                u.pfad,
+                f"mandant.{feld}",
+                wert,
+                person="jan",
+                grund="Bankwechsel",
+                quelle="cli",
+                bestaetigung=OHNE,
+                berechtigte=ohne_benutzer,
+            )
+            s.commit()
+        assert ergebnis.versionen
+        return [h for h in ergebnis.hinweise if "zahlung.auftraggeber" in h]
+
+    hinweise = mandant("bank.iban", "DE12500105170648489890")
+    assert len(hinweise) == 1, hinweise
+    assert "mandant.bank" in hinweise[0]
+    assert IBAN not in hinweise[0] and "DE12500105170648489890" not in hinweise[0]
+    assert any("zahlung.auftraggeber.iban" in f for f in _je(u.befunde(), "fehler"))
+    assert mandant("name", "Muster AG") == []  # schon vorher ungültig
+    _eingerichtet(u, iban=IBAN)  # die alte Firmen-IBAN als eingerichtetes Konto
+    assert mandant("bank.iban", ZWEITKONTO) == []
+    assert _je(u.befunde(), "fehler") == []

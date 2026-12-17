@@ -608,7 +608,9 @@ def querpruefungen(
     """Kontofelder (Form, Sachkontenlänge, Kontoart je Feld), die IBAN des
     Auftraggebers und die Connectoren nach ihrem Typ in den geänderten Abschnitten —
     unter der Überlagerung. Fehler für gesetzte Werte, Hinweise für unpassende
-    Standards."""
+    Standards und für einen gespeicherten Auftraggeber, den erst eine Änderung an
+    ``mandant`` ungültig macht (Prüfung P4b verhalten-4). Eingerichtete Bankkonten
+    (``bank verbinde``) zählen nur mit Sitzung ``s``."""
     from accounti.abschluss.kontenrahmen import (
         Kontenart,
         KontenrahmenError,
@@ -618,7 +620,26 @@ def querpruefungen(
 
     pfad = Path(pfad)
     ergebnis = Pruefergebnis()
+    eingerichtet: dict[str, str | None] = {}
+    if s is not None:
+        from accounti.db.repository import lade_bankkonten
+
+        eingerichtet = {k.sachkonto: k.iban for k in lade_bankkonten(s)}
+    nur_mandant = "mandant" in abschnitte and "zahlung" not in abschnitte
+    auftraggeber_vorher: list[Feldfehler] = []
+    if nur_mandant:
+        with pruefmodus():
+            auftraggeber_vorher = _auftraggeber(
+                pfad, lies_abschnitt(pfad, "zahlung"), eingerichtet
+            )
     with pruefmodus(), ueberlagert(abschnitte):
+        if nur_mandant and not auftraggeber_vorher:
+            for f in _auftraggeber(pfad, lies_abschnitt(pfad, "zahlung"), eingerichtet):
+                ergebnis.hinweise.append(
+                    f"{f.feld}: nach dieser Änderung an mandant.bank {f.text} — "
+                    "Auftraggeber anpassen (accounti einstellungen setzen "
+                    "zahlung.auftraggeber …), sonst scheitert jede Änderung an zahlung"
+                )
         try:
             kr = lade_kontenrahmen(lade_buchhaltung(pfad).kontenrahmen)
         except (KonfigurationError, KontenrahmenError):
@@ -629,11 +650,6 @@ def querpruefungen(
             )
         except ValueError:
             laenge = 4
-        eingerichtet: dict[str, str | None] = {}
-        if s is not None:
-            from accounti.db.repository import lade_bankkonten
-
-            eingerichtet = {k.sachkonto: k.iban for k in lade_bankkonten(s)}
         for abschnitt in abschnitte:
             name = HAUPTLADER.get(abschnitt)
             try:
@@ -1015,17 +1031,21 @@ def _befunde_versionen(s: Session, pfad: Path) -> list[Befund]:
     return befunde
 
 
-def _befunde_gueltigkeit(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]:
+def _befunde_gueltigkeit(
+    s: Session, pfad: Path, arten: Mapping[str, Herkunft]
+) -> list[Befund]:
     """Alle Lader auf dem wirksamen Stand (Prüfmodus) und die Querprüfungen: ein
     Fehler in einer Version ist ein Fehler, einer in der Datei oder im Standard eine
     Warnung (D16). Fehlende Pflichtfelder einer unvollständigen Version meldet
-    ``_befunde_versionen``; Stellen mit Platzhalter der Datei sind nicht prüfbar."""
+    ``_befunde_versionen``; Stellen mit Platzhalter der Datei sind nicht prüfbar. Die
+    Querprüfungen kennen die eingerichteten Bankkonten wie beim Speichern (Prüfung
+    P4b verhalten-4)."""
     namen = [n for n, i in ABSCHNITTE.items() if i.ziel != "datei"]
     with pruefmodus():
         lauf = _lauf(prueflader(), pfad, set(namen))
     platzhalter = _platzhalterstellen(pfad, set(namen))
     quer = querpruefungen(
-        None,
+        s,
         pfad,
         {
             a: lies_abschnitt(pfad, a)
@@ -1267,7 +1287,7 @@ def pruefe_alles(
     arten = {n: herkunft(pfad, n) for n, i in ABSCHNITTE.items() if i.ziel != "datei"}
     befunde = [
         *_befunde_versionen(s, pfad),
-        *_befunde_gueltigkeit(pfad, arten),
+        *_befunde_gueltigkeit(s, pfad, arten),
         *_befunde_datei(s, pfad, arten),
         *_befunde_fachlich(pfad, arten, name_der_registry),
         *_befunde_standards(s),
