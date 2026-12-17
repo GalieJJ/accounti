@@ -2382,6 +2382,16 @@ Spaltenlegende:
 | Kanalzugänge, Webhook-Token | Datenbank (2) | bleibt | Belege & Anbindungen | K2 | — |
 | Benutzer, Rollen, Token | Systemdatenbank (10a) | bleibt | Benutzer & Rollen | K2; Vergabe von `freigeber` oder `verwalter` zusätzlich mit Benachrichtigung (A60) | — |
 
+**Weitere K2-Felder** (Ergänzungen zur Tabelle, Plan
+`docs/plans/2026-10-26-oberflaeche-p4-einstellungen-kern.md`):
+
+- **Ziel eines Zugangs** (Ergänzung 26.10.2026, P4 D26): `versand.smtp.host`, `.port`,
+  `.verschluesselung`; `belegkanaele.email[].host`, `.port`, `.verschluesselung`;
+  `belegkanaele.connectoren[].basis_url`, `.erlaubte_hosts`, `.kopfzeilen`; `llm.provider`,
+  `llm.model`. Grund: Wer sie ändert, lenkt einen gespeicherten Zugang (Tresor, Geheimnis,
+  `${VAR}`) oder die Bankumsätze an einen anderen Server, ohne das Geheimnis zu sehen;
+  `verschluesselung: keine` schickte das Passwort im Klartext. `benutzer` bleibt K1.
+
 ## Anhang B — Klare Sprache
 
 | heute (10b-1) | Standardansicht 10c | Fachansicht / Details |

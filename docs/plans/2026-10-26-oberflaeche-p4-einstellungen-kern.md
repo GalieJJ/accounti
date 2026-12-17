@@ -126,8 +126,10 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
 - **Entscheidungen des Nutzers (04.11.2026):** D6 „Nur Datei + Änderung“ (der Vorschlag;
   Standards nicht eingefroren, Ausgleich über `einstellung_standards`, Offener Punkt 5);
   D26 bestätigt (Ziel-Host-Felder K2).
-- **Kopf der Migrationen** unverändert `83dfa5750c7f` = `SCHEMA_STAND`; P4b bringt keine
-  Migration (wie geplant).
+- **Kopf der Migrationen** ~~unverändert `83dfa5750c7f` = `SCHEMA_STAND`; P4b bringt keine
+  Migration (wie geplant).~~ **Abweichung (Abschnitt B):** P4b bringt die Migration
+  `7741b6c9930b` an `83dfa5750c7f` (nur Trigger für `einstellungsantraege`, siehe unten);
+  `SCHEMA_STAND` = `7741b6c9930b`.
 - **Signaturen auf `main`** wie in P4a beschrieben; für den Schreibweg zusätzlich gelesen:
   `repo_einstellungen.fuege_version_an` (Schreibsperre, Hash), `journal.schreibe`
   (ohne Zeitparameter), `leser.Stand.binde(…, sofort=False)` im Web,
@@ -141,6 +143,35 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
   Offen für die Abschnitte B und C: Schritte 9 (Stufen, Anträge; dann `bestaetigung` und
   `berechtigte` an `speichere`, Spec-Ergänzung Anhang A zu D26), 10, 12 (samt
   `test_sperre_gilt_in_der_cli`), 13, 16 und der P4b-Teil von Schritt 17.
+- **Abschnitt B (Schritte 9 und 10, Trigger für `einstellungsantraege`):** Stufen und Anträge
+  (`stufen.py`, `Bestaetigung`, Pflichtparameter `bestaetigung`/`berechtigte` an `speichere`,
+  `bestaetige_antrag`, `lehne_antrag_ab`, `recht_zum_ablehnen`, `verfalle_antraege`,
+  `auth.dienst.berechtigte`), Spec-Ergänzung Anhang A zu D26, Geheimnisse (`setze_geheimnis`,
+  `entferne_geheimnis`, `leser.geheimnis`, vier Verbrauchsstellen). Abweichungen als
+  „Umgesetzt“ an den Schritten 9 und 10.
+  - **Trigger für `einstellungsantraege`** (Nacharbeit aus der Prüfung von P4a; bisher Grenzen
+    db-1 „keine Trigger, nur ORM und `GESCHUETZT`“). *Entscheidung: ja.* Grund: `inhalt_hash`
+    (N14) deckt nur `aenderungen`. Roh änderbar blieben `antragsteller` (die Prüfung „zweite
+    Person“ vergleicht genau damit — wer die Spalte umschreibt, bestätigt seinen eigenen
+    Antrag), `recht`, `kontrolle`, `gueltig_bis`; ein abgelehnter Antrag ließe sich roh wieder
+    öffnen und bestätigen, ein Antrag löschen, obwohl er Organisationsunterlage ist
+    (Schritt 16). Das widerspricht D10 („nur anfügen auch gegen rohes SQL“) für den Teil, der
+    das Vier-Augen-Prinzip trägt. `schutz.nur_entscheiden_sql`: SQLite `BEFORE UPDATE` mit
+    Bedingung (alter Status `offen`, neuer einer der anderen, feste Spalten unverändert),
+    `BEFORE DELETE`, `BEFORE INSERT` gegen `REPLACE` über `id`; PostgreSQL Funktion
+    `accounti_einstellungsantrag()` für UPDATE/DELETE je Zeile und TRUNCATE (Upsert und MERGE
+    laufen darüber). Einfügen bleibt erlaubt (anlegen, Sicherung einspielen). Die festen
+    Spalten (`ANTRAG_FEST`) hält ein Strukturtest gleich „alle außer den
+    Entscheidungsfeldern“. Eigene Migration `7741b6c9930b` an `83dfa5750c7f`; das Downgrade
+    entfernt nur Trigger und Funktion und geht deshalb auch mit Anträgen. Tests:
+    `test_einstellungen_tabellen.py::test_antrag_gegen_rohes_sql_sqlite`, `::test_trigger_*`
+    (PostgreSQL), `test_migration_einstellungsantraege.py` (feste `REV`/`VOR`).
+  - **`db upgrade` und ein Schritt nur mit Triggern:** Ohne Tabellen und Spalten hatte der
+    Schritt keine Merkmale, `Schritt.passt` war immer wahr — eine Datenbank ohne Vermerk auf
+    `83dfa5750c7f` wäre als `7741b6c9930b` abgeleitet worden, ohne die Trigger je zu bekommen.
+    `upgrade._merkmale` nimmt deshalb „Tabelle hat Trigger“ als Merkmal auf (wie Indizes nicht
+    Struktur; je Tabelle, nicht je Name, weil SQLite und PostgreSQL die Trigger verschieden
+    benennen). Test `::test_db_upgrade_ohne_vermerk_auf_vor_holt_die_trigger_nach`.
 
 ---
 
@@ -472,7 +503,8 @@ Stelle, an der der Plan von der Spec abweicht oder sie präzisiert.
       „veraltet“.
     - Erst die Bestätigung schreibt die Versionen (`quelle="antrag"`, `antrag_id`).
     - `einstellungsantraege` ist veränderlich, aber nur aus `offen` heraus und nur in Status und
-      Entscheidungsfeldern (ORM-Sperre). Jede Statusänderung steht im Journal.
+      Entscheidungsfeldern (ORM-Sperre; seit P4b auch Trigger unter SQLite und PostgreSQL,
+      Migration `7741b6c9930b`). Jede Statusänderung steht im Journal.
 12. **D12 — Rechte in der CLI wie 10a.**
     - **Schreibende Befehle:** `setzen`, `uebernehmen`, `geheimnis setzen|entfernen` brauchen
       mit eingerichteten Benutzern `VERWALTEN` und den Einmalcode. In der CLI gibt es keinen
@@ -1910,7 +1942,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 9 — Bestätigungsstufen und Anträge (E6, A39 Anträge) · P4b
 
-- [ ] **`einstellungen/stufen.py`**: Anhang A als Daten. K2-Felder je Abschnitt, K3-Lockerungen mit
+- [x] **`einstellungen/stufen.py`**: Anhang A als Daten. K2-Felder je Abschnitt, K3-Lockerungen mit
   Kontrolle und Recht. Vergleicher:
   - `aus` (an → aus)
   - `an` (aus → an)
@@ -1922,7 +1954,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   entschieden). Die K3-Regeln, die an `elster.vier_augen` hängen (Schwelle senken,
   Prüfregeln abschalten), stehen schon hier in den Daten; sie greifen erst, wenn P4c das Feld
   bringt (bis dahin ist die Kontrolle nie an).
-- [ ] **K2:** `speichere` mit `bestaetigung.k2 is False` und K2-Feld → `BestaetigungNoetig(K2)`.
+- [x] **K2:** `speichere` mit `bestaetigung.k2 is False` und K2-Feld → `BestaetigungNoetig(K2)`.
   **K3:** Antrag nach D11 (Journal `einstellung_beantragt`, objekt_typ `einstellungsantrag`).
   `bestaetige_antrag`:
   - prüft Status `offen`, Ablauf (7 Tage → `abgelaufen`) und Basisversionen (→ `veraltet`)
@@ -1937,7 +1969,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Kontrolle lehnt ab (D12, N7). Auch `uebernehme_aus_datei` und `setze_abschnitt` laufen durch
   `stufe`: Ein Datei-Stand mit `zahlung.vier_augen: false`, während die Datenbank `true` hat, wird
   ein Antrag (N8).
-- [ ] **Kein Aussperren** (A125) gehört zu `elster.vier_augen` und kommt mit P4c (Schritt 11):
+- [x] **Kein Aussperren** (A125) gehört zu `elster.vier_augen` und kommt mit P4c (Schritt 11):
   `elster.vier_augen` aus → an mit eingerichteten Benutzern nur, wenn
   `berechtigte(Recht.STEUER_FREIGEBEN) ≥ 2` (aktive Benutzer mit dem Recht in der Gesellschaft,
   aus der Systemdatenbank). Sonst Feldfehler mit dem Text aus A125. `berechtigte` gibt `None`
@@ -1973,14 +2005,51 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Die Tests zu `elster.vier_augen` (Schwelle senken, Prüfregeln erweitern, ausschalten,
   einschalten) stehen in Schritt 11 (P4c).
 
+  **Umgesetzt (P4b, Abschnitt B)** — Abweichungen und Ergänzungen:
+  - **`Bestaetigung(k2, verfahren, rechte)`**: dazu das Verfahren `sitzung` (angemeldet ohne
+    Code; `k2=False`, für P5) und `rechte` (Rechte der per Code bestätigten Person in der
+    Gesellschaft). `k2` muss zum Verfahren passen (sonst `ValueError`). `bestaetigung` und
+    `berechtigte` sind **Pflicht** an `speichere` (auch über `setze_*` und
+    `uebernehme_aus_datei`) — kein Standard, der still „bestätigt“ hieße.
+  - **Fail-closed „ohne Benutzer“:** `verfahren="ohne_benutzer"`, obwohl `berechtigte` Benutzer
+    meldet, ist ein Fehler — und umgekehrt. Ohne Benutzer zählt bei K3 der Anmeldename über die
+    UID (`zahlung.freigabe.betriebssystem_benutzer`, D13) für Antragsteller und Bestätiger, nie
+    `person`.
+  - **Rechte im Dienst, nicht nur in der CLI** (Plan: D12 in der CLI): `bestaetige_antrag` und
+    `lehne_antrag_ab` prüfen selbst Verfahren `einmalcode` (nicht `verwaltungsmodus`, nicht
+    `sitzung`) und das nötige Recht in `bestaetigung.rechte` — so kann es P5 nicht vergessen.
+    `recht_zum_ablehnen(antrag, person)` nennt das Recht vor der Code-Abfrage (N7).
+  - **Signaturen:** `bestaetige_antrag(s, pfad, antrag_id, *, person, bestaetigung,
+    berechtigte, inhalt_hash=None, jetzt=None)` — `inhalt_hash` ist der angezeigte Hash (N14:
+    Inhalt geändert → „an accounti vorbei“, angezeigter Hash weicht ab → „nicht der angezeigte
+    Antrag“); `lehne_antrag_ab(s, antrag_id, *, person, grund, bestaetigung, berechtigte,
+    jetzt=None)`; neu `verfalle_antraege(s, *, jetzt=None)` (für die Liste, Schritt 12).
+  - **Verfallen:** Abgelaufen bzw. veraltet schreibt `bestaetige_antrag` den Status samt Journal
+    (`einstellungsantrag_abgelaufen|veraltet`, Person `accounti`) und wirft
+    `AntragVerfallenError` (Name nach Konvention `…Error`); der Aufrufer committet. Eine Sperre
+    (`GesperrtError`) beim Bestätigen lässt den Antrag offen.
+  - **Mehrere Kontrollen in einer Änderung** (etwa `zahlung.vier_augen` und eine
+    `elster`-Lockerung): `Einstellungsfehler` „je Kontrolle getrennt beantragen“ — ein Antrag
+    hat genau ein Recht.
+  - **Kein Aussperren schon jetzt, datengetrieben:** `stufen.NUR_MIT_ZWEITER_PERSON` (heute nur
+    `elster.vier_augen`); der Mechanismus und `auth.dienst.berechtigte(s, gesellschaft)` sind
+    da, wirksam wird er mit dem Feld in P4c. Getestet über ein eingesetztes
+    `zahlung.vier_augen`.
+  - **Stufe des alten und neuen Stands** über den Hauptlader (`pruefmodus`, `ueberlagert`),
+    fällt er aus, über die Rohabschnitte (`stufen` deutet Rohwerte fail-closed);
+    `test_lader_umbau.KEIN_LADER` kennt `dienst._Vergleich._lies`.
+  - Version aus einem Antrag: Person und Grund der antragstellenden Person, `quelle="antrag"`,
+    `antrag_id`; Journal `einstellungsantrag_bestaetigt` mit Antragsteller und Bestätiger.
+  - Spec-Ergänzung Anhang A zu D26 eingetragen (Doku-Baustein „Spec 10c, Anhang A“).
+
 ### Schritt 10 — Geheimnisse (E4, A48) · P4b
 
-- [ ] **`setze_geheimnis`/`entferne_geheimnis`**: Chiffrat mit `verschluessele({"wert": …},
+- [x] **`setze_geheimnis`/`entferne_geheimnis`**: Chiffrat mit `verschluessele({"wert": …},
   schluessel, f"{kuerzel}:{name}")`. Erlaubte Namen stehen in `GEHEIMFELDER` mit Prüffunktion
   (URL-Form für den Webhook). Ohne `ACCOUNTI_SCHLUESSEL` folgt eine `TresorError`-Meldung für den
   Betreiber. Das Journal schreibt nur „Geheimnis `<name>` ersetzt/entfernt“, ohne Wert und ohne
   Chiffrat.
-- [ ] **`leser.geheimnis(name)`** entschlüsselt aus dem Schnappschuss (D8). Verbrauchsstellen:
+- [x] **`leser.geheimnis(name)`** entschlüsselt aus dem Schnappschuss (D8). Verbrauchsstellen:
   - `VersandDienst` mit `passwort = smtp.passwort or geheimnis("versand.smtp.passwort")`
   - `LLMEngine` mit `api_key = llm.api_key or geheimnis("llm.api_key")`
   - Webhook-Kanal mit `url = webhook.url or geheimnis("aufgaben.benachrichtigung.webhook.url")`
@@ -2006,6 +2075,30 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_webhook_url_als_geheimnis`
   - `::test_ohne_schluessel_meldung`
   - `::test_bezug_bindet_an_gesellschaft` (Chiffrat aus a in b eingespielt → `TresorError`)
+
+  **Umgesetzt (P4b, Abschnitt B)** — Abweichungen und Ergänzungen:
+  - **Lesefehler als `leser.GeheimnisError`** (eine `KonfigurationError`) statt `TresorError`:
+    Schlüssel fehlt, anderer Schlüssel oder Chiffrat einer anderen Gesellschaft — die Befehle
+    melden das wie jeden Konfigurationsfehler, die Meldung nennt nur den Namen und den Weg
+    „einstellungen geheimnis setzen“. Beim **Setzen** ohne Schlüssel bleibt es `TresorError`.
+  - `setze_geheimnis(…, schluessel: str | None, …)`: `None` → `TresorError` für den Betreiber.
+    Journal `geheimnis_gesetzt|ersetzt|entfernt` (objekt_typ `geheimnis`, Zustand nur
+    `{"gesetzt": true}`), `entferne_geheimnis` mit Grund; nicht gesetzt → Fehler.
+  - `geheimnis(name, umgebung=None)`: `umgebung` für `waehle_uebermittler(…, umgebung)`.
+  - **PIN:** der neue Helfer `elster.uebermittlung._pin` ist die Verbrauchsstelle
+    (`GEHEIMFELDER["elster.pin"].verbrauch`); Strukturtest
+    `::test_gelesen_nur_an_den_verbrauchsstellen` hält die vier Stellen fest. Ein
+    verschlossenes `elster.pin` ergibt einen Grund („PIN nicht verfügbar — …“), keine Ausnahme.
+  - **SMTP:** gelesen in `SmtpVersand.sende` vor dem Verbindungsaufbau, nur mit
+    `smtp.benutzer`; **LLM:** in `LLMEngine.__init__` (der Befehl baut sie unter seinem Stand).
+  - **Webhook:** mit `url` optional entfällt die Modellprüfung „Kanal webhook braucht
+    webhook.url“ (das Modell sieht das Geheimnis nie); die Meldung „…webhook.url fehlt“ kommt
+    vom Kanal. Der Fall in `test_aufgaben_einstellungen::test_fehler_werden_benannt` ist
+    entfernt.
+  - `test_zeigen_und_export_ohne_wert` prüft Modell, Abschnitt und die Liste der Geheimnisse;
+    die Befehle `zeigen`/`export` selbst kommen mit Schritt 12.
+  - `test_nur_geheimfelder_mit_pruefung` (Name außerhalb `GEHEIMFELDER`, leer, URL-Form; keine
+    Meldung nennt den Wert) ergänzt.
 
 ### Schritt 11 — Vier-Augen für Steuermeldungen (A125) · P4c
 
@@ -2496,6 +2589,11 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   ab P4c auch `einstellungen export` (G-N5).
 - **Keine Datenmigration.** Bestehende Installationen bleiben unverändert, bis jemand speichert
   (A53). `elster.vier_augen` braucht keine Migration (A125, D19).
+- **P4b: `7741b6c9930b` an `83dfa5750c7f`** — nur Trigger für `einstellungsantraege`
+  (`schutz.nur_entscheiden_sql`, Abschnitt „Umsetzung P4b“). `init_db` auf einer Datenbank mit
+  der Tabelle legt sie nicht neu an, `after_create` feuert nicht — die Trigger kommen dort nur
+  über `db upgrade`. `db upgrade` ohne Vermerk erkennt den Schritt an „Tabelle hat Trigger“.
+  Downgrade entfernt nur Trigger und Funktion (Anträge bleiben).
 - **Reihenfolge beim Update:** Sicherung → `db upgrade` → Start. Läuft ein Befehl des neuen
   Abbilds vorher, legt `init_db` die Tabellen samt Triggern selbst an. Das ist unkritisch.
 
@@ -2604,8 +2702,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   `ustid_pruefungen`, `kassenbuch`, die ELSTER-, Zahlungs- und Abschlussprotokolle,
   `verrechnungen` u. a. haben unter SQLite nur `BEFORE UPDATE`/`BEFORE DELETE`; `REPLACE INTO`
   ersetzt dort weiter Zeilen. Nachrüsten über `nur_anfuegen_sql(…, eindeutig=…)` mit eigener
-  Migration ist ein eigener Schritt. `einstellungsantraege` hat keine Trigger (nur ORM und
-  `GESCHUETZT`, D11), `geheimnisse` ist bewusst veränderlich.
+  Migration ist ein eigener Schritt. ~~`einstellungsantraege` hat keine Trigger (nur ORM und
+  `GESCHUETZT`, D11)~~ **P4b:** `einstellungsantraege` hat Trigger (Migration `7741b6c9930b`);
+  `geheimnisse` ist bewusst veränderlich.
 - **Entwicklungs-Datenbanken des PR-Stands vor der Prüfung** bekommen den Trigger
   `einstellungen_kein_ersetzen` nicht nach (`after_create` feuert nur beim Anlegen, die Migration
   ist gestempelt). Unveröffentlicht, betrifft nur Test- und Vorschau-Datenbanken; Abhilfe:
@@ -3012,6 +3111,8 @@ Migration: Es hält geänderte Standards der Einstellungen im Journal fest (Verf
 ```
 
 ### Spec 10c, Anhang A (Ergänzung, P4b; **Spec-Ergänzung**, D26)
+
+**Eingetragen (P4b, Abschnitt B):** unter der Tabelle von Anhang A als „Weitere K2-Felder“.
 
 **Ergänzt** in Anhang A der Spec (`docs/specs/2026-10-26-oberflaeche-einrichtung.md`) bei den
 K2-Feldern, mit Datum und Verweis auf diesen Plan:
