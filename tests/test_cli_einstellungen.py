@@ -464,6 +464,149 @@ def test_datei_mit_anker_abgewiesen(welt, tmp_path):
     assert welt.versionen() == []
 
 
+_GROSS = b"name: " + b"x" * (64 * 1024) + b"\n"
+
+
+@pytest.mark.parametrize(
+    ("argumente", "inhalt", "meldung"),
+    [
+        pytest.param(
+            ["setzen", "mandant.name", "--grund", "g"],
+            None,
+            "WERT fehlt — ein Feld mit Wert, Listen und Zuordnungen über setzen "
+            "ABSCHNITT --datei TEIL.yaml",
+            id="wert_fehlt",
+        ),
+        pytest.param(
+            ["setzen", "zahlung", "--datei", "{teil}", "--grund", "g"],
+            b"- anna-4711\n- eva\n",
+            "{teil}: eine Zuordnung (Abschnitt zahlung) erwartet",
+            id="datei_liste",
+        ),
+        pytest.param(
+            ["setzen", "zahlung", "--datei", "{teil}", "--grund", "g"],
+            b"nur text 4711\n",
+            "{teil}: eine Zuordnung (Abschnitt zahlung) erwartet",
+            id="datei_text",
+        ),
+        pytest.param(
+            ["setzen", "zahlung", "--datei", "{teil}", "--grund", "g"],
+            b"4711\n",
+            "{teil}: eine Zuordnung (Abschnitt zahlung) erwartet",
+            id="datei_zahl",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--ab", "2027", "--grund", "g"],
+            b"name: Neu 4711 GmbH\n",
+            "--datei setzt einen ganzen Abschnitt: nur ABSCHNITT angeben",
+            id="datei_mit_ab",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "Neu", "--datei", "{teil}", "--grund", "g"],
+            b"name: Neu 4711 GmbH\n",
+            "--datei setzt einen ganzen Abschnitt: nur ABSCHNITT angeben",
+            id="datei_mit_wert",
+        ),
+        pytest.param(
+            ["setzen", "mandant.name", "--datei", "{teil}", "--grund", "g"],
+            b"name: Neu 4711 GmbH\n",
+            "--datei setzt einen ganzen Abschnitt: nur ABSCHNITT angeben",
+            id="datei_mit_feld",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--grund", "g"],
+            None,
+            "{teil}: nicht lesbar (",
+            id="datei_fehlt",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--grund", "g"],
+            _GROSS,
+            "{teil}: größer als 64 KB",
+            id="datei_zu_gross",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--grund", "g"],
+            b"name: \xff\xfe 4711\n",
+            "{teil}: kein UTF-8",
+            id="datei_kein_utf8",
+        ),
+        pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--grund", "g"],
+            b"name: Muster\nbank: [kennwort-4711\n",
+            "{teil}: Zeile 3, Spalte 1: kein gültiges YAML (",
+            id="datei_kein_yaml",
+        ),
+        pytest.param(
+            ["zeigen", "gibtsnicht"],
+            None,
+            "gibtsnicht: unbekannter Abschnitt",
+            id="zeigen_unbekannt",
+        ),
+        pytest.param(
+            ["verlauf", "gibtsnicht"],
+            None,
+            "gibtsnicht: unbekannter Abschnitt",
+            id="verlauf_unbekannt",
+        ),
+        pytest.param(
+            ["uebernehmen", "mandant", "--grund", "g"],
+            None,
+            "Quelle fehlt — einstellungen uebernehmen --aus-datei …",
+            id="quelle_fehlt",
+        ),
+        pytest.param(
+            ["antraege", "bestaetigen", "99"],
+            None,
+            "Antrag 99 gibt es nicht",
+            id="antrag_fehlt_bestaetigen",
+        ),
+        pytest.param(
+            ["antraege", "ablehnen", "99", "--grund", "g"],
+            None,
+            "Antrag 99 gibt es nicht",
+            id="antrag_fehlt_ablehnen",
+        ),
+        pytest.param(
+            ["geheimnis", "entfernen", "mandant.name", "--grund", "g"],
+            None,
+            "mandant.name: kein Geheimnis — möglich sind ",
+            id="geheimnis_entfernen_kein_geheimnis",
+        ),
+    ],
+)
+def test_cli_fehlertabelle(welt, argumente, inhalt, meldung):
+    """Prüfung P4b tests-5, tests-7: Jede Meldung der CLI für eine falsche Eingabe
+    endet mit Exit 1 und ihrem Text — kein Traceback, keine Version, kein Antrag,
+    kein Wert aus der Eingabe in der Ausgabe. ``--datei`` mit ``--ab`` (tests-5),
+    einem Wert oder einem Feld wird abgewiesen, bevor die Datei gelesen wird."""
+    teil = welt.ordner / "teil.yaml"
+    if inhalt is not None:
+        teil.write_bytes(inhalt)
+    r = welt.run("einstellungen", *(a.format(teil=teil) for a in argumente))
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception  # kein Traceback
+    assert meldung.format(teil=teil) in text(r)
+    assert "4711" not in text(r).replace(str(teil), "")
+    assert welt.versionen() == []
+    assert welt.antraege() == []
+
+
+def test_cli_meldungen_ohne_daten(welt):
+    """Prüfung P4b tests-7: die Meldungen ohne Fehler — kein Exit 1."""
+    r = welt.run("einstellungen", "verlauf", "mandant")
+    assert r.exit_code == 0, r.output
+    assert "mandant: noch keine Version — es gilt die Datei bzw. der Standard" in text(
+        r
+    )
+    r = welt.run("einstellungen", "antraege")
+    assert r.exit_code == 0, r.output
+    assert text(r) == "keine offenen Anträge"
+    r = welt.run("einstellungen", "antraege", "--alle")
+    assert r.exit_code == 0, r.output
+    assert text(r) == "keine Anträge"
+
+
 def test_eigener_platzhalter_abgewiesen(welt):
     """H1: ein ``${…}``, das nicht so in der Datei steht, gäbe Umgebungsvariablen
     preis — abgewiesen, keine Version."""
