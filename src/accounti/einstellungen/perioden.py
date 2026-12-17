@@ -237,8 +237,9 @@ class _Sperrgruende:
 
 
 def _sperrgruende(session: Any) -> _Sperrgruende:
-    """Buchungen überhaupt; Jahre mit Freigabe bzw. Echt-Übermittlung (USt-VA,
-    Dauerfrist); Quartale mit festgeschriebenem Monat bzw. übermittelter USt-VA;
+    """Buchungen überhaupt; Jahre und Quartale mit Freigabe bzw. Echt-Übermittlung
+    (USt-VA je Monat oder Quartal, Dauerfrist nur das Jahr — A46: „freigegebene oder
+    übermittelte Meldung“, Prüfung P4b fach-4); Quartale mit festgeschriebenem Monat;
     Wirtschaftsjahre mit Jahresabschluss (auch wieder geöffnet)."""
     from sqlalchemy import select
 
@@ -249,20 +250,20 @@ def _sperrgruende(session: Any) -> _Sperrgruende:
     from accounti.models.elster import Modus
 
     g = _Sperrgruende()
-    for f in lade_freigaben(session):
-        g.jahre.setdefault(int(f.zeitraum[:4]), []).append(
-            f"{f.art.value} {f.zeitraum} freigegeben"
-        )
-    for u in lade_uebermittlungen(session, modus=Modus.ECHT):
-        if not u.erfolgreich:
-            continue
-        grund = f"{u.art.value} {u.zeitraum} übermittelt"
-        g.jahre.setdefault(int(u.zeitraum[:4]), []).append(grund)
-        if _QUARTAL.match(u.zeitraum):
-            g.quartale.setdefault(u.zeitraum, []).append(grund)
-        elif re.match(r"^\d{4}-\d{2}$", u.zeitraum):  # Monat einer USt-VA
-            tag = date(int(u.zeitraum[:4]), int(u.zeitraum[5:]), 1)
+
+    def meldung(zeitraum: str, grund: str) -> None:
+        g.jahre.setdefault(int(zeitraum[:4]), []).append(grund)
+        if _QUARTAL.match(zeitraum):
+            g.quartale.setdefault(zeitraum, []).append(grund)
+        elif re.match(r"^\d{4}-\d{2}$", zeitraum):  # Monat einer USt-VA
+            tag = date(int(zeitraum[:4]), int(zeitraum[5:]), 1)
             g.quartale.setdefault(quartal_von(tag), []).append(grund)
+
+    for f in lade_freigaben(session):
+        meldung(f.zeitraum, f"{f.art.value} {f.zeitraum} freigegeben")
+    for u in lade_uebermittlungen(session, modus=Modus.ECHT):
+        if u.erfolgreich:
+            meldung(u.zeitraum, f"{u.art.value} {u.zeitraum} übermittelt")
     for monat, gesperrt in session.execute(
         select(PeriodenabschlussRow.monat, PeriodenabschlussRow.gesperrt)
     ):
@@ -360,8 +361,8 @@ def pruefe_sperren(
     * ``elster.voranmeldungszeitraum`` und ``elster.dauerfristverlaengerung`` für ein
       Jahr mit Freigabe oder erfolgreicher Echt-Übermittlung (USt-VA, Dauerfrist)
       oder mit Jahresabschluss;
-    * ``mandant.oss`` für ein Quartal mit festgeschriebenem Monat, übermittelter
-      USt-VA darin oder im Jahresabschluss;
+    * ``mandant.oss`` für ein Quartal mit festgeschriebenem Monat, freigegebener oder
+      übermittelter USt-VA darin oder im Jahresabschluss;
     * ``abschluss.gewinnermittlung`` für ein Wirtschaftsjahr mit Jahresabschluss.
 
     Fail-closed (Prüfung P4b fach-1): Scheitert ein Lader auf einer Seite — der

@@ -611,3 +611,54 @@ def test_rohwert_unter_dem_feldnamen_zaehlt(db, tmp_path):
         "2026",
     )
     assert _versionen(fabrik) == []
+
+
+# ---------------------------------------------------------------------------
+# Freigaben sperren auch das Quartal (A46, Prüfung P4b fach-4)
+# ---------------------------------------------------------------------------
+
+
+def _freigegeben(fabrik, zeitraum: str, art=Meldeart.USTVA) -> None:
+    with fabrik() as s:
+        speichere_freigabe(
+            s,
+            Freigabe(
+                art=art,
+                zeitraum=zeitraum,
+                inhalt_hash=zeitraum.ljust(64, "a"),
+                werte="{}",
+                freigegeben_von="chef",
+            ),
+        )
+        s.commit()
+
+
+@pytest.mark.parametrize(
+    ("freigabe", "quartal"),
+    [("2026-07", "2026-Q3"), ("2026-Q2", "2026-Q2")],
+    ids=["monat", "quartal"],
+)
+def test_oss_quartal_mit_nur_freigegebener_ustva(db, tmp_path, freigabe, quartal):
+    """A46 sperrt einen Zeitraum „mit freigegebener oder übermittelter Meldung“: Eine
+    freigegebene, noch nicht übermittelte USt-VA sperrt ``mandant.oss`` für ihr
+    Quartal wie eine Übermittlung — die anderen Quartale bleiben frei."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, MANDANT_OHNE_OSS + "  oss: false\n")
+    _freigegeben(fabrik, freigabe)
+    with pytest.raises(GesperrtError) as fehler:
+        _setze(db, pfad, "mandant.oss", True)
+    assert (fehler.value.feld, fehler.value.zeitraum) == ("mandant.oss", quartal)
+    assert f"UStVA {freigabe} freigegeben" in fehler.value.grund
+    assert _versionen(fabrik) == []
+    ergebnis = _setze(db, pfad, "mandant.oss", True, ab="2026-Q4")
+    assert ergebnis.versionen == {"mandant": 1}
+
+
+def test_dauerfrist_freigabe_sperrt_kein_quartal(db, tmp_path):
+    """Eine Freigabe für ein ganzes Jahr (Dauerfrist) sperrt das Jahr, kein Quartal —
+    wie die Übermittlung."""
+    url, fabrik = db
+    pfad = _konfig(tmp_path, MANDANT_OHNE_OSS + "  oss: false\n")
+    _freigegeben(fabrik, "2026", art=Meldeart.DAUERFRIST)
+    ergebnis = _setze(db, pfad, "mandant.oss", True)
+    assert ergebnis.versionen == {"mandant": 1}
