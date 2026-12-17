@@ -79,6 +79,8 @@ def zahlungslauf(u: Umgebung, kuerzel: str) -> None:
     from accounti.cli import app
 
     befehl = ["zahlung", "anlegen", "--db", u.db[kuerzel]]
-    befehl += ["--config", str(u.config[kuerzel]), "--stichtag", "2026-12-01"]
+    # Ausführungstag = Stichtag; ein Tag in der Vergangenheit sperrt die Freigabe.
+    stichtag = max(date(2026, 12, 1), date.today()).isoformat()
+    befehl += ["--config", str(u.config[kuerzel]), "--stichtag", stichtag]
     r = CliRunner().invoke(app, [*befehl, "--von", "eva"])
     assert r.exit_code == 0, r.output
