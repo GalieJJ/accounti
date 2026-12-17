@@ -23,9 +23,10 @@ from accounti.einstellungen.perioden import (
     Voranmeldungszeitraum,
     pruefe,
     quartal_von,
+    rohwert,
     wert_fuer,
 )
-from accounti.konfiguration import STANDARD_PFAD, KonfigurationError
+from accounti.konfiguration import STANDARD_PFAD, Firma, KonfigurationError
 
 __all__ = [
     "BUNDESLAENDER",
@@ -277,9 +278,10 @@ def lade_elster_konten(pfad: str | Path = STANDARD_PFAD) -> ElsterEinstellungen:
 def lade_oss(pfad: str | Path, zeitraum: date) -> bool:
     """``mandant.oss`` im Quartal von ``zeitraum`` (Periodenwert ab Quartal, Baustein
     10c P4) — nachsichtig gelesen (fehlt der Mandant, gilt: kein OSS); ein ungültiger
-    Periodenwert ist ein ``KonfigurationError`` mit Pfad."""
+    Periodenwert ist ein ``KonfigurationError`` mit Pfad. Gelesen wie ``Firma``: auch
+    unter dem Feldnamen, der Alias gewinnt (``rohwert``, Prüfung P4b sicher-2)."""
     pfad = Path(pfad)
-    roh = lies_abschnitt(pfad, "mandant").get("oss")
+    roh = rohwert(lies_abschnitt(pfad, "mandant"), Firma, "oss_roh")
     try:
         wert = _OSS(roh) if roh is not None else False
     except ValueError as fehler:

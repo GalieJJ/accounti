@@ -161,6 +161,22 @@ def pruefe(art: Art, typ: Any) -> Callable[[Any], Any]:
     return pruefe_wert
 
 
+def rohwert(werte: Mapping[str, Any], modell: type[BaseModel], feld: str) -> Any:
+    """Der Rohwert des Modellfelds ``feld`` in ``werte`` so, wie ``modell`` ihn liest:
+    unter dem Datei-Schlüssel (Alias), sonst — nimmt das Modell den Feldnamen an
+    (``populate_by_name``) — unter dem Feldnamen; stehen beide da, gewinnt der Alias
+    (wie bei Pydantic); ``None``, wenn keiner dasteht. Für nachsichtige Leser, die
+    das Modell nicht bauen (``lade_oss`` …): Sie lesen sonst einen anderen Wert als
+    das Modell (Prüfung P4b sicher-2)."""
+    alias = modell.model_fields[feld].alias or feld
+    if alias in werte:
+        return werte[alias]
+    konfig = modell.model_config
+    if konfig.get("validate_by_name") or konfig.get("populate_by_name"):
+        return werte.get(feld)
+    return None
+
+
 class Periodenmodell(BaseModel):
     """Basis eines Modells mit Periodenwerten: Rohfelder auch über ihren Namen
     befüllbar (``populate_by_name``), und ``model_copy(update=…)`` nimmt auch den

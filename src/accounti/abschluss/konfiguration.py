@@ -41,6 +41,7 @@ from accounti.einstellungen.perioden import (
     Periodenmodell,
     WirtschaftsjahrGewinnermittlung,
     pruefe,
+    rohwert,
     wert_fuer,
 )
 from accounti.konfiguration import (
@@ -330,8 +331,13 @@ def gewinnermittlung_angegeben(pfad: str | Path, wj: int) -> str | None:
     Endes), wenn sie ausdrücklich in der Konfiguration steht (``bilanz`` oder ``euer``,
     auch als Periodenwert) — sonst ``None`` (der Standard ``euer`` gilt dann nur dort,
     wo er nichts riskiert). Nachsichtig: einen ungültigen Wert meldet
-    ``lade_abschluss``."""
-    wert = lies_abschnitt(Path(pfad), "abschluss").get("gewinnermittlung")
+    ``lade_abschluss``. Gelesen wie das Modell: auch unter dem Feldnamen, der Alias
+    gewinnt (``rohwert``, Prüfung P4b sicher-2)."""
+    wert = rohwert(
+        lies_abschnitt(Path(pfad), "abschluss"),
+        AbschlussEinstellungen,
+        "gewinnermittlung_roh",
+    )
     if wert is None:
         return None
     try:

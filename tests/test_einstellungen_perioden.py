@@ -259,3 +259,96 @@ def test_gueltige_text_schluessel_wie_bisher():
         "2027-Q1": True,
     }
     assert pruefe("jahr", str)({"2999": "monat"}) == {2999: "monat"}
+
+
+# ---------------------------------------------------------------------------
+# Leser sind sich einig (Prüfung P4b sicher-2)
+# ---------------------------------------------------------------------------
+
+_FIRMA = {
+    "name": "Muster GmbH",
+    "anschrift": {"strasse": "W 1", "plz": "1", "ort": "O"},
+    "ust_id": "DE123456789",
+    "email": "r@m.example",
+    "kontakt": {"name": "E", "telefon": "1", "email": "e@m.example"},
+    "bank": {"iban": "DE89370400440532013000"},
+}
+_OSS_ROH = [
+    ({}, False),
+    ({"oss": True}, True),
+    ({"oss_roh": True}, True),  # Feldname (populate_by_name)
+    ({"oss": False, "oss_roh": True}, False),  # beide: der Alias gewinnt
+    ({"oss_roh": True, "oss": False}, False),
+    ({"oss": True, "oss_roh": False}, True),
+    ({"oss_roh": {"2026-Q1": False, "2026-Q3": True}}, True),
+]
+
+
+def _stand(tmp_path: Path, quelle: str, abschnitt: str, roh: dict, basis: dict):
+    """Pfad der Datei und (bei ``version``) die Datenbank mit dem Rohstand als
+    Version — an accounti vorbei geschrieben, wie ein Rohstand aus P4b-Vorversionen."""
+    import yaml
+
+    from accounti.db import init_db, session_factory
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    pfad = tmp_path / "accounti.yaml"
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    daten = {**basis, **roh}
+    if quelle == "datei":
+        pfad.write_text(yaml.safe_dump({abschnitt: daten}), encoding="utf-8")
+    else:
+        pfad.write_text(yaml.safe_dump({abschnitt: basis}), encoding="utf-8")
+        with fabrik() as s:
+            fuege_version_an(s, abschnitt, daten, person="x", grund="roh", quelle="cli")
+            s.commit()
+    engine.dispose()
+    return pfad, url
+
+
+@pytest.mark.parametrize("quelle", ["datei", "version"])
+@pytest.mark.parametrize(("roh", "erwartet"), _OSS_ROH)
+def test_oss_leser_sind_sich_einig(tmp_path, quelle, roh, erwartet):
+    """Prüfung P4b sicher-2: ``Firma.oss_am`` (E-Rechnung), ``lade_oss`` (USt-VA,
+    Fristen, Sperren) und ``lade_steuerangaben`` (Integrationen) lesen denselben
+    Rohstand gleich — auch unter dem Feldnamen ``oss_roh`` und mit beiden
+    Schlüsseln (der Alias gewinnt wie bei Pydantic), aus Datei und Version."""
+    from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+    from accounti.elster.konfiguration import lade_oss
+    from accounti.integrationen.einstellungen import lade_steuerangaben
+    from accounti.konfiguration import lade_firma
+
+    pfad, url = _stand(tmp_path, quelle, "mandant", roh, _FIRMA)
+    tag = date(2026, 8, 15)
+    with mit_quelle(DatenbankQuelle(url)):
+        firma = lade_firma(pfad).oss_am(tag)
+        ustva = lade_oss(pfad, tag)
+        integrationen = lade_steuerangaben(pfad, tag)[0]
+    assert (firma, ustva, integrationen) == (erwartet, erwartet, erwartet)
+
+
+@pytest.mark.parametrize("quelle", ["datei", "version"])
+@pytest.mark.parametrize(
+    ("roh", "erwartet"),
+    [
+        ({"gewinnermittlung": "bilanz"}, "bilanz"),
+        ({"gewinnermittlung_roh": "bilanz"}, "bilanz"),  # Feldname
+        ({"gewinnermittlung": "euer", "gewinnermittlung_roh": "bilanz"}, "euer"),
+    ],
+)
+def test_gewinnermittlung_leser_sind_sich_einig(tmp_path, quelle, roh, erwartet):
+    """Wie bei OSS: ``gewinnermittlung_angegeben`` (Verfahrensdoku, CLI) liest wie
+    ``AbschlussEinstellungen.gewinnermittlung_fuer``."""
+    from accounti.abschluss.konfiguration import (
+        gewinnermittlung_angegeben,
+        lade_abschluss,
+    )
+    from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+
+    pfad, url = _stand(tmp_path, quelle, "abschluss", roh, {})
+    with mit_quelle(DatenbankQuelle(url)):
+        modell = lade_abschluss(pfad).gewinnermittlung_fuer(2026)
+        angegeben = gewinnermittlung_angegeben(pfad, 2026)
+    assert (modell, angegeben) == (erwartet, erwartet)

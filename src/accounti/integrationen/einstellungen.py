@@ -27,10 +27,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from accounti.einstellungen.leser import lies_abschnitt
-from accounti.einstellungen.perioden import pruefe, quartal_von, wert_fuer
+from accounti.einstellungen.perioden import pruefe, quartal_von, rohwert, wert_fuer
 from accounti.konfiguration import (
     STANDARD_PFAD,
     Buchhaltung,
+    Firma,
     KonfigurationError,
     lade_buchhaltung,
 )
@@ -360,11 +361,12 @@ _OSS = pruefe("quartal", bool)
 
 def _steuerangaben(pfad: Path) -> tuple[bool | dict[str, bool], str]:
     """(``mandant.oss`` als Periodenwert, Land des Firmensitzes), nachsichtig — ein
-    ungültiger Periodenwert ist ein ``KonfigurationError`` mit Pfad."""
+    ungültiger Periodenwert ist ein ``KonfigurationError`` mit Pfad; ``oss`` gelesen
+    wie ``Firma`` (``rohwert``, Prüfung P4b sicher-2)."""
     mandant = lies_abschnitt(pfad, "mandant")
     anschrift = mandant.get("anschrift")
     land = anschrift.get("land") if isinstance(anschrift, dict) else None
-    roh = mandant.get("oss")
+    roh = rohwert(mandant, Firma, "oss_roh")
     try:
         oss = _OSS(roh) if roh is not None else False
     except ValueError as fehler:
