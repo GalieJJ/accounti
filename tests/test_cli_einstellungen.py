@@ -402,6 +402,48 @@ def test_ab_fuer_periodenwert(welt):
     assert "Periodenfeld" in text(r)
 
 
+@pytest.mark.parametrize(
+    ("feld", "wert", "ab", "danach"),
+    [
+        ("elster.voranmeldungszeitraum", "quartal", "2027", "monat"),
+        ("elster.dauerfristverlaengerung", "true", "2027", "false"),
+        ("mandant.oss", "true", "2027-Q1", "false"),
+        ("abschluss.gewinnermittlung", "bilanz", "2027", "euer"),
+    ],
+)
+def test_einzelwert_fuer_periodenfeld_mit_hinweis(welt, feld, wert, ab, danach):
+    """Prüfung P4b fach-7: Ein Einzelwert für ein Periodenfeld gilt für alle
+    Zeiträume (E3) — auch für Jahre, die außerhalb von accounti gemeldet wurden und
+    deshalb nicht gesperrt sind. ``setzen`` ohne ``--ab`` sagt das; mit ``--ab`` und
+    für andere Felder kein Hinweis."""
+    from accounti.einstellungen.inventar import PERIODENFELDER
+
+    assert feld in PERIODENFELDER
+    hinweis = (
+        f"{feld}: gilt für alle Zeiträume; für einen Wechsel ab einem Zeitraum --ab "
+        "angeben"
+    )
+    r = welt.run("einstellungen", "setzen", feld, wert, "--grund", "g")
+    assert r.exit_code == 0, r.output
+    assert hinweis in text(r)
+    abschnitt = feld.split(".")[0]
+    assert len(welt.versionen(abschnitt)) == 1
+    r = welt.run("einstellungen", "setzen", feld, danach, "--ab", ab, "--grund", "g")
+    assert r.exit_code == 0, r.output
+    assert len(welt.versionen(abschnitt)) == 2
+    assert "gilt für alle Zeiträume" not in r.output
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "mandant.rechnung.zahlungsziel_tage",
+        "30",
+        "--grund",
+        "g",
+    )
+    assert r.exit_code == 0, r.output
+    assert "gilt für alle Zeiträume" not in r.output
+
+
 def test_datei_mit_anker_abgewiesen(welt, tmp_path):
     teil = tmp_path / "mandant.yaml"
     teil.write_text(

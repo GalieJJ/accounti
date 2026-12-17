@@ -505,6 +505,7 @@ def setzen(
     aktive Kontrolle gelockert wird, ein Antrag."""
     from accounti.einstellungen import dienst
     from accounti.einstellungen.fehler import Einstellungsfehler
+    from accounti.einstellungen.inventar import PERIODENFELDER
     from accounti.einstellungen.pruefung import wert_aus_text
     from accounti.models.auth import Recht
 
@@ -540,6 +541,14 @@ def setzen(
             0,
             f"Konfigurationsdatei {config} nicht gefunden — die erste Version "
             "entsteht ohne Datei",
+        )
+    gespeichert = ergebnis.versionen or ergebnis.antrag is not None
+    if datei is None and ab is None and ziel in PERIODENFELDER and gespeichert:
+        # E3: ein Einzelwert gilt immer — auch für Zeiträume, die außerhalb von
+        # accounti gemeldet und darum nicht gesperrt sind (Prüfung P4b fach-7)
+        ergebnis.hinweise.append(
+            f"{ziel}: gilt für alle Zeiträume; für einen Wechsel ab einem Zeitraum "
+            "--ab angeben"
         )
     _gib_aus(ergebnis, json_ausgabe, db)
 
