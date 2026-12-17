@@ -565,3 +565,81 @@ def test_bankwechsel_macht_auftraggeber_ungueltig_hinweis(u):
     _eingerichtet(u, iban=IBAN)  # die alte Firmen-IBAN als eingerichtetes Konto
     assert mandant("bank.iban", ZWEITKONTO) == []
     assert _je(u.befunde(), "fehler") == []
+
+
+# ---------------------------------------------------------------------------
+# Kanal webhook ohne Adresse und ohne Geheimnis (Prüfung P4b fach-8)
+# ---------------------------------------------------------------------------
+
+WEBHOOK = "aufgaben.benachrichtigung.webhook.url"
+
+
+def _aufgaben(u: Umgebung, daten: dict) -> list[str]:
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = setze_abschnitt(
+            s,
+            u.pfad,
+            "aufgaben",
+            daten,
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=OHNE,
+            berechtigte=ohne_benutzer,
+        )
+        s.commit()
+    assert ergebnis.versionen
+    return [h for h in ergebnis.hinweise if WEBHOOK in h]
+
+
+def test_webhook_ohne_adresse_und_geheimnis_warnt(u, monkeypatch):
+    """Kanal ``webhook`` an, weder Adresse noch Geheimnis: Speichern gelingt mit
+    einem Hinweis, ``pruefen`` warnt (ohne Werte). Mit Geheimnis bzw. Adresse oder
+    ohne den Kanal schweigen beide."""
+    from accounti.bank.tresor import neuer_schluessel
+
+    hinweise = _aufgaben(u, {"benachrichtigung": {"kanaele": ["webhook"]}})
+    assert len(hinweise) == 1 and "Geheimnis" in hinweise[0], hinweise
+    (befund,) = [b for b in u.befunde() if WEBHOOK in b.text]
+    assert (befund.stufe, befund.abschnitt) == ("warnung", "aufgaben")
+    assert "accounti einstellungen geheimnis setzen" in befund.text
+
+    schluessel = neuer_schluessel()
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", schluessel)
+    geheim = "https://hooks.example/t/geheim-4711"
+    with u.fabrik() as s:
+        setze_geheimnis(
+            s, "standard", WEBHOOK, geheim, person="jan", schluessel=schluessel
+        )
+        s.commit()
+    assert not any(WEBHOOK in b.text for b in u.befunde())
+    assert _aufgaben(u, {"benachrichtigung": {"kanaele": ["webhook", "email"]}}) == []
+    assert geheim not in _alle(u.befunde())
+
+
+def test_webhook_ohne_kanal_oder_mit_adresse_still(u, monkeypatch):
+    """Eine Adresse der Datei (ohne Version im Klartext, mit Version als ``${…}``)
+    zählt; ohne Kanal ``webhook`` gibt es nichts zu melden."""
+    aufgaben = "aufgaben:\n  benachrichtigung:\n    kanaele: [webhook]\n"
+    u.konfig(MANDANT + aufgaben + "    webhook: {url: 'https://hooks.example/a'}\n")
+    assert not any(WEBHOOK in b.text for b in u.befunde())
+    monkeypatch.setenv("ACCOUNTI_PROBE_HOOK", "https://hooks.example/b")
+    u.konfig(MANDANT + aufgaben + "    webhook: {url: '${ACCOUNTI_PROBE_HOOK}'}\n")
+    assert _aufgaben(u, {"benachrichtigung": {"kanaele": ["webhook"]}}) == []
+    assert not any(WEBHOOK in b.text for b in u.befunde())
+    u.konfig(MANDANT)
+    assert _aufgaben(u, {"benachrichtigung": {"kanaele": ["email"]}}) == []
+    assert not any(WEBHOOK in b.text for b in u.befunde())
+
+
+def test_webhook_ohne_adresse_in_der_datei_warnt(u):
+    """Auch ohne Version: steht der Kanal nur in der Datei, warnt ``pruefen``. Eine
+    Adresse im Klartext der Datei wirkt neben einer Version nicht (D8: die Version
+    trägt kein Geheimnis, darüber liegen nur Platzhalter) — auch das meldet der
+    Hinweis beim Speichern."""
+    aufgaben = "aufgaben:\n  benachrichtigung:\n    kanaele: [webhook]\n"
+    u.konfig(MANDANT + aufgaben)
+    (befund,) = [b for b in u.befunde() if WEBHOOK in b.text]
+    assert befund.stufe == "warnung"
+    u.konfig(MANDANT + aufgaben + "    webhook: {url: 'https://hooks.example/a'}\n")
+    assert len(_aufgaben(u, {"benachrichtigung": {"kanaele": ["webhook"]}})) == 1

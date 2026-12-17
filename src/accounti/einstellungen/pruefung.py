@@ -633,6 +633,8 @@ def querpruefungen(
                 pfad, lies_abschnitt(pfad, "zahlung"), eingerichtet
             )
     with pruefmodus(), ueberlagert(abschnitte):
+        if "aufgaben" in abschnitte:
+            ergebnis.hinweise += _webhook_ohne_adresse(s, pfad)
         if nur_mandant and not auftraggeber_vorher:
             for f in _auftraggeber(pfad, lies_abschnitt(pfad, "zahlung"), eingerichtet):
                 ergebnis.hinweise.append(
@@ -691,6 +693,42 @@ def querpruefungen(
             if abschnitt == "belegkanaele":
                 ergebnis.fehler += _connector_regeln(roh)
     return ergebnis
+
+
+_WEBHOOK = "aufgaben.benachrichtigung.webhook.url"
+
+
+def _webhook_ohne_adresse(s: Session | None, pfad: Path) -> list[str]:
+    """Kanal ``webhook`` an, aber weder ``aufgaben.benachrichtigung.webhook.url`` noch
+    das Geheimnis dazu gesetzt (Prüfung P4b fach-8): Das Modell sieht Geheimnisse nie
+    (D8), der Kanal scheitert erst beim Versand. Ein Hinweis (in ``pruefen`` eine
+    Warnung), kein Fehler — ohne Werte. Ohne Sitzung (keine Geheimnisse sichtbar)
+    nichts; scheitert der Lader, meldet das ``validiere``."""
+    if s is None:
+        return []
+    from accounti.db.repo_einstellungen import lade_chiffrate
+
+    try:
+        wirksam = serialisiere(aufloesen(HAUPTLADER["aufgaben"])(pfad))
+    except KonfigurationError:
+        return []
+    benachrichtigung = (
+        wirksam.get("benachrichtigung") if isinstance(wirksam, Mapping) else None
+    )
+    if not isinstance(benachrichtigung, Mapping):
+        return []
+    if "webhook" not in (benachrichtigung.get("kanaele") or []):
+        return []
+    webhook = benachrichtigung.get("webhook")
+    if isinstance(webhook, Mapping) and webhook.get("url"):
+        return []
+    if _WEBHOOK in lade_chiffrate(s):
+        return []
+    return [
+        f"{_WEBHOOK}: Kanal webhook ist an, aber weder eine Adresse noch das "
+        "Geheimnis dazu ist gesetzt — Erinnerungen kommen dort nicht an (accounti "
+        f"einstellungen geheimnis setzen {_WEBHOOK})"
+    ]
 
 
 def _connector_regeln(roh: Mapping[str, Any]) -> list[Feldfehler]:
@@ -1050,7 +1088,8 @@ def _befunde_gueltigkeit(
         {
             a: lies_abschnitt(pfad, a)
             for a in sorted(
-                {m.partition(".")[0] for m in KONTOFELDER} | {"zahlung", "belegkanaele"}
+                {m.partition(".")[0] for m in KONTOFELDER}
+                | {"zahlung", "belegkanaele", "aufgaben"}
             )
             if arten[a].art != "standard"
         },
