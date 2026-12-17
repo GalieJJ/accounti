@@ -236,7 +236,6 @@ def _schreibe(db: str, config: str, recht: Recht, aktion: Aktion) -> Any:
 
 def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
     from accounti.db.repo_einstellungen import lade_antrag
-    from accounti.models.auth import RECHT_TEXT, Recht
 
     if json_ausgabe:
         _json_aus(ergebnis.model_dump_json())
@@ -248,11 +247,11 @@ def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
     if ergebnis.antrag is not None:
         with _sitzung(db) as s:
             antrag = lade_antrag(s, ergebnis.antrag)
-        recht = RECHT_TEXT[Recht(antrag.recht)] if antrag is not None else "?"
+        wer = _recht_text(antrag) if antrag is not None else "eine zweite Person"
         _zeile(
             f"[yellow]Antrag {ergebnis.antrag} angelegt[/yellow] — bestätigen: "
-            f"accounti einstellungen antraege bestaetigen {ergebnis.antrag} (eine "
-            f"zweite Person mit Recht „{escape(recht)}“)"
+            f"accounti einstellungen antraege bestaetigen {ergebnis.antrag} "
+            f"({escape(wer)})"
         )
     if ergebnis.meldepflichtig:
         # nur die Angabe — benachrichtigt wird erst mit P5 (A60)
@@ -592,12 +591,26 @@ def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
     return zeilen
 
 
+def _recht_text(antrag: Antrag) -> str:
+    """„eine zweite Person mit Recht „…““ — das Recht aus der Kontrolle des Antrags,
+    nicht aus der Spalte ``recht`` (Prüfung P4b sicher-3); passt die Spalte nicht
+    dazu oder ist die Kontrolle unbekannt, steht es dabei."""
+    from accounti.einstellungen.stufen import KONTROLLEN
+    from accounti.models.auth import RECHT_TEXT
+
+    recht = KONTROLLEN.get(antrag.kontrolle)
+    if recht is None:
+        return "eine zweite Person — Kontrolle unbekannt, nicht bestätigbar"
+    text = f"eine zweite Person mit Recht „{RECHT_TEXT[recht]}“"
+    if antrag.recht != recht.value:
+        text += " — das Recht des Antrags passt nicht dazu, nicht bestätigbar"
+    return text
+
+
 def _zeige_antrag(s: Session, config: str, antrag: Antrag) -> None:
     """Der Antrag, wie ihn die zweite Person vor dem Code sieht — jede Zeile maskiert;
     der Grund (Freitext der antragstellenden Person) steht **vor** der Änderung, so
     kann er sie auch nicht überschreiben (Prüfung P4b sicher-1)."""
-    from accounti.models.auth import RECHT_TEXT, Recht
-
     _echo(
         f"Antrag {antrag.id} · {antrag.status} · von {antrag.antragsteller} am "
         f"{antrag.erstellt_am:%d.%m.%Y %H:%M} · gültig bis "
@@ -605,7 +618,7 @@ def _zeige_antrag(s: Session, config: str, antrag: Antrag) -> None:
     )
     _echo(
         f"  lockert {antrag.kontrolle} ({', '.join(antrag.felder)}) — bestätigt von "
-        f"einer zweiten Person mit Recht „{RECHT_TEXT[Recht(antrag.recht)]}“"
+        f"{_recht_text(antrag)}"
     )
     _echo(f"  Grund: {antrag.grund}")
     for zeile in _aenderungen(s, config, antrag):
@@ -675,11 +688,15 @@ def bestaetigen(
 ) -> None:
     """Einen Antrag bestätigen — eine zweite Person mit dem Recht der Kontrolle und
     eigenem Code; Änderung und Hash stehen vor der Code-Abfrage da."""
-    from accounti.einstellungen.dienst import bestaetige_antrag
-    from accounti.models.auth import Recht
+    from accounti.einstellungen.dienst import bestaetige_antrag, recht_zum_bestaetigen
+    from accounti.einstellungen.fehler import AntragError
 
     antrag = _antrag_oder_ende(db, config, nr, zeigen=True)
     angezeigt = antrag.inhalt_hash  # der Dienst vergleicht ihn (N14)
+    try:  # aus der Kontrolle, nicht aus der Spalte (sicher-3)
+        recht = recht_zum_bestaetigen(antrag)
+    except AntragError as fehler:
+        raise _fehler(str(fehler)) from fehler
 
     def aktion(s: Session, h: _Handelnd) -> Ergebnis:
         return bestaetige_antrag(
@@ -692,7 +709,7 @@ def bestaetigen(
             inhalt_hash=angezeigt,
         )
 
-    ergebnis = _schreibe(db, config, Recht(antrag.recht), aktion)
+    ergebnis = _schreibe(db, config, recht, aktion)
     _zeile(f"[green]Antrag {nr} bestätigt[/green]")
     _gib_aus(ergebnis, False, db)
 

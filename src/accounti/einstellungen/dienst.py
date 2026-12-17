@@ -815,7 +815,7 @@ def _speichere(
         _pruefe_aussperren(vergleich, berechtigte)
         if gesperrt := pruefe_sperren(s, pfad, {}, geaendert):
             raise gesperrt[0]
-        bewertung = _bewerte(vergleich) if bestaetigung is not None else None
+        bewertung = _bewerte(vergleich)  # auch beim Antrag: neu bewertet (sicher-3)
         vorher_stand = {
             ab: frisch[ab].daten
             if ab in frisch
@@ -826,7 +826,9 @@ def _speichere(
             ab: abschnitt_hash(datei_abschnitt(pfad, ab)) for ab in geaendert
         }
 
-    if bewertung is not None and bewertung.stufe == "K3":
+    if antrag is not None:
+        _passt_zum_antrag(antrag, bewertung)
+    elif bewertung.stufe == "K3":
         return _beantrage(
             s,
             geaendert,
@@ -838,12 +840,7 @@ def _speichere(
             jetzt=jetzt,
             hinweise=hinweise,
         )
-    if (
-        bewertung is not None
-        and bestaetigung is not None
-        and bewertung.stufe == "K2"
-        and not bestaetigung.k2
-    ):
+    elif bewertung.stufe == "K2" and bestaetigung is not None and not bestaetigung.k2:
         raise BestaetigungNoetig("K2", list(bewertung.k2))
 
     halte_standards_fest(s)  # vor der ersten Version der Transaktion (D6)
@@ -1042,11 +1039,58 @@ def uebernehme_aus_datei(
 # ---------------------------------------------------------------------------
 
 
+def recht_zum_bestaetigen(antrag: Antrag) -> Recht:
+    """Das Recht, das den Antrag bestätigt (D12): das seiner Kontrolle
+    (``stufen.KONTROLLEN``), nicht die gespeicherte Spalte ``recht``. Ist die Kontrolle
+    unbekannt oder passt die Spalte nicht dazu (an accounti vorbei angelegt):
+    ``AntragError`` — fest, bevor der Code abgefragt wird (fail-closed, Prüfung P4b
+    sicher-3)."""
+    recht = stufen.KONTROLLEN.get(antrag.kontrolle)
+    if recht is None:
+        raise AntragError(
+            antrag.id,
+            "unbekannte Kontrolle — an accounti vorbei angelegt; ablehnen und neu "
+            "beantragen",
+        )
+    if antrag.recht != recht.value:
+        raise AntragError(
+            antrag.id,
+            f"Recht passt nicht zur Kontrolle {antrag.kontrolle} (bestätigt mit "
+            f"‚{RECHT_TEXT[recht]}‘) — an accounti vorbei angelegt; ablehnen und neu "
+            "beantragen",
+        )
+    return recht
+
+
 def recht_zum_ablehnen(antrag: Antrag, person: str) -> Recht:
     """Das Recht, mit dem ``person`` den Antrag ablehnt (D12, N7) — fest, bevor der
     Code abgefragt wird: Die antragstellende Person zieht mit ``VERWALTEN`` zurück,
-    jede andere braucht das Recht der Kontrolle."""
-    return Recht.VERWALTEN if person == antrag.antragsteller else Recht(antrag.recht)
+    jede andere braucht das Recht der Kontrolle (aus ``KONTROLLEN``, nicht aus der
+    Spalte ``recht``; bei unbekannter Kontrolle ``VERWALTEN``)."""
+    if person == antrag.antragsteller:
+        return Recht.VERWALTEN
+    return stufen.KONTROLLEN.get(antrag.kontrolle, Recht.VERWALTEN)
+
+
+def _passt_zum_antrag(antrag: Antrag, bewertung: stufen.Bewertung) -> None:
+    """Beim Bestätigen ist die Stufe neu bewertet: Die Änderung muss genau die
+    Kontrolle des Antrags mit genau seinen Feldern lockern. Sonst bräuchte sie ein
+    anderes Recht (K2 bzw. K1: ``VERWALTEN``, kein Antrag) oder „lockert …“ zeigte
+    etwas anderes, als geschieht — fail-closed abgewiesen (Prüfung P4b sicher-3)."""
+    if bewertung.stufe != "K3":
+        raise AntragError(
+            antrag.id,
+            f"lockert {antrag.kontrolle} nicht — neu bewertet {bewertung.stufe} "
+            f"(Recht ‚{RECHT_TEXT[Recht.VERWALTEN]}‘, kein Antrag); ablehnen",
+        )
+    if bewertung.kontrollen != {antrag.kontrolle} or set(bewertung.k3) != set(
+        antrag.felder
+    ):
+        raise AntragError(
+            antrag.id,
+            f"lockert nicht genau {antrag.kontrolle} mit den Feldern des Antrags — "
+            "ablehnen und neu beantragen",
+        )
 
 
 def _entscheidende_person(
@@ -1149,8 +1193,9 @@ def bestaetige_antrag(
     _gelesener_stand(s)
     schreibsperre(s.connection())  # erst sperren, dann den Antrag frisch lesen
     antrag = _offen(s, antrag_id)
+    recht = recht_zum_bestaetigen(antrag)
     wer = _entscheidende_person(
-        antrag, person, bestaetigung, berechtigte, lambda _: Recht(antrag.recht)
+        antrag, person, bestaetigung, berechtigte, lambda _: recht
     )
     if wer == antrag.antragsteller:
         raise AntragError(
@@ -1335,6 +1380,7 @@ __all__ = [
     "halte_standards_nach_upgrade",
     "lehne_antrag_ab",
     "recht_zum_ablehnen",
+    "recht_zum_bestaetigen",
     "setze_abschnitt",
     "setze_feld",
     "setze_geheimnis",

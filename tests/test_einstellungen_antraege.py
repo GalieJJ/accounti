@@ -21,7 +21,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
 from accounti.db import init_db, session_factory
-from accounti.db.repo_einstellungen import lade_antraege, lade_versionen
+from accounti.db.repo_einstellungen import (
+    lade_antraege,
+    lade_versionen,
+    lege_antrag_an,
+)
 from accounti.db.repo_elster import speichere_uebermittlung
 from accounti.einstellungen import dienst, stufen
 from accounti.einstellungen.dienst import (
@@ -735,6 +739,128 @@ def test_bestaetigung_prueft_sperren_erneut(u):
     with pytest.raises(GesperrtError):
         bestaetige(u, pfad, nr)
     assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+# ---------------------------------------------------------------------------
+# Recht des Antrags aus der Kontrolle (Prüfung P4b sicher-3)
+# ---------------------------------------------------------------------------
+
+CARL = Bestaetigung(k2=True, verfahren="einmalcode", rechte=frozenset({Recht.BUCHEN}))
+VERWALTER = Bestaetigung(
+    k2=True, verfahren="einmalcode", rechte=frozenset({Recht.VERWALTEN})
+)
+# eine K2-Änderung (Bankverbindung), keine Lockerung
+NEUE_BANK = [
+    {
+        "abschnitt": "mandant",
+        "basis": 0,
+        "daten": {**MANDANT_DATEN, "bank": {"iban": "DE02120300000000202051"}},
+    }
+]
+
+
+def _roher_antrag(
+    u: Umgebung,
+    aenderungen: list,
+    *,
+    recht: str,
+    kontrolle: str = "zahlung.vier_augen",
+    felder: tuple[str, ...] = ("mandant.bank.iban",),
+) -> int:
+    """Ein Antrag am Dienst vorbei (Einfügen erlauben die Trigger, D10)."""
+    with u.fabrik() as s:
+        antrag = lege_antrag_an(
+            s,
+            aenderungen,
+            grund="roh",
+            antragsteller="eve",
+            kontrolle=kontrolle,
+            recht=recht,
+            felder=felder,
+            erstellt_am=JETZT,
+            gueltig_bis=JETZT + dienst.GUELTIG,
+        )
+        s.commit()
+    return antrag.id
+
+
+def test_recht_aus_der_kontrolle_nicht_aus_der_zeile(u):
+    """Das Recht, das bestätigt, folgt aus der Kontrolle (``KONTROLLEN``), nicht aus
+    der Spalte ``recht``: Ein roh eingefügter Antrag mit ``recht='buchen'`` für eine
+    K2-Änderung wird weder von carl (nur BUCHEN) noch von bert (Recht der Kontrolle)
+    bestätigt — die Spalte passt nicht zur Kontrolle (fail-closed)."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    nr = _roher_antrag(u, NEUE_BANK, recht="buchen")
+    with pytest.raises(AntragError, match="Recht passt nicht zur Kontrolle"):
+        bestaetige(u, pfad, nr, person="carl", bestaetigung=CARL)
+    with pytest.raises(AntragError, match="Recht passt nicht zur Kontrolle"):
+        bestaetige(u, pfad, nr, person="bert", bestaetigung=BERT)
+    assert u.versionen() == [] and u.antraege()[0].status == "offen"
+    (antrag,) = u.antraege()
+    assert recht_zum_ablehnen(antrag, "carl") is Recht.ZAHLUNG_FREIGEBEN
+    with pytest.raises(AntragError):  # ablehnen mit BUCHEN geht auch nicht
+        lehne_ab(u, nr, person="carl", bestaetigung=CARL)
+    assert lehne_ab(u, nr, person="bert", bestaetigung=BERT).status == "abgelehnt"
+
+
+def test_neu_bewertete_stufe_muss_zum_antrag_passen(u):
+    """Recht und Kontrolle passen zusammen, aber die Änderung lockert die Kontrolle
+    nicht — neu bewertet ist sie K2 (Recht VERWALTEN), nicht K3: abgewiesen, auch für
+    eine Person mit beiden Rechten."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    nr = _roher_antrag(u, NEUE_BANK, recht="zahlung_freigeben")
+    beide = Bestaetigung(
+        k2=True,
+        verfahren="einmalcode",
+        rechte=frozenset({Recht.VERWALTEN, Recht.ZAHLUNG_FREIGEBEN}),
+    )
+    for bestaetigung in (BERT, beide):
+        with pytest.raises(AntragError, match="lockert zahlung.vier_augen nicht"):
+            bestaetige(u, pfad, nr, bestaetigung=bestaetigung)
+    # Kontrolle stimmt, Felder nicht: Die Anzeige „lockert …“ wäre falsch
+    zahlung = {
+        "vier_augen": False,
+        "freigeber": ["anna", "bert"],
+        "hoechstbetrag": 1000,
+    }
+    nr = _roher_antrag(
+        u,
+        [{"abschnitt": "zahlung", "basis": 0, "daten": zahlung}],
+        recht="zahlung_freigeben",
+        felder=("zahlung.vorlauf_tage",),
+    )
+    with pytest.raises(AntragError, match="mit den Feldern des Antrags"):
+        bestaetige(u, pfad, nr)
+    assert u.versionen() == []
+    assert [a.status for a in u.antraege()] == ["offen", "offen"]
+
+
+def test_unbekannte_kontrolle_wird_nicht_bestaetigt(u):
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    nr = _roher_antrag(u, NEUE_BANK, recht="verwalten", kontrolle="mandant.bank")
+    with pytest.raises(AntragError, match="Kontrolle"):
+        bestaetige(u, pfad, nr, person="anna", bestaetigung=VERWALTER)
+    (antrag,) = u.antraege()
+    assert antrag.status == "offen" and u.versionen() == []
+    assert recht_zum_ablehnen(antrag, "anna") is Recht.VERWALTEN
+
+
+def test_regulaerer_antrag_passt_zu_seiner_kontrolle(u):
+    """Gegenprobe: Ein über den Dienst gestellter Antrag (auch roh nachgebaut, gleich
+    dem regulären) wird wie bisher bestätigt."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    zahlung = {
+        "vier_augen": False,
+        "freigeber": ["anna", "bert"],
+        "hoechstbetrag": 1000,
+    }
+    nr = _roher_antrag(
+        u,
+        [{"abschnitt": "zahlung", "basis": 0, "daten": zahlung}],
+        recht="zahlung_freigeben",
+        felder=("zahlung.vier_augen",),
+    )
+    assert bestaetige(u, pfad, nr).versionen == {"zahlung": 1}
 
 
 # ---------------------------------------------------------------------------

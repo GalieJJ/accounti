@@ -811,9 +811,16 @@ def _ohne_steuerzeichen(ausgabe: str) -> None:
         assert zeichen not in ausgabe, repr(zeichen)
 
 
-def _roher_antrag(welt, *, von: str = "eve\x1b[2J") -> None:
-    """Ein Antrag am Dienst (und seiner Prüfung des Grunds) vorbei — wie eine alte
-    oder roh eingefügte Zeile."""
+def _roher_antrag(
+    welt,
+    *,
+    von: str = "eve\x1b[2J",
+    grund: str = ROHER_GRUND,
+    recht: str = "zahlung_freigeben",
+    aenderungen: list | None = None,
+) -> None:
+    """Ein Antrag am Dienst (und seinen Prüfungen) vorbei — wie eine alte oder roh
+    eingefügte Zeile."""
     from datetime import timedelta
 
     from accounti.db.repo_einstellungen import lege_antrag_an
@@ -823,11 +830,11 @@ def _roher_antrag(welt, *, von: str = "eve\x1b[2J") -> None:
     with welt.fabrik() as s:
         lege_antrag_an(
             s,
-            [{"abschnitt": "zahlung", "basis": 0, "daten": daten}],
-            grund=ROHER_GRUND,
+            aenderungen or [{"abschnitt": "zahlung", "basis": 0, "daten": daten}],
+            grund=grund,
             antragsteller=von,
             kontrolle="zahlung.vier_augen",
-            recht="zahlung_freigeben",
+            recht=recht,
             felder=["zahlung.vier_augen"],
             erstellt_am=jetzt,
             gueltig_bis=jetzt + timedelta(days=7),
@@ -961,6 +968,53 @@ def test_meldungen_und_hinweise_ohne_steuerzeichen(welt, monkeypatch):
     assert r.exit_code == 0, r.output
     _ohne_steuerzeichen(r.output)
     assert json.loads(r.output)["hinweise"] == ["x\x1b[2J‮: Hinweis"]
+
+
+def test_roher_antrag_recht_aus_der_kontrolle(welt, monkeypatch):
+    """Prüfung P4b sicher-3: Das Recht zum Bestätigen folgt aus der Kontrolle, nicht
+    aus der Spalte ``recht`` — ein roh eingefügter Antrag mit ``recht='buchen'`` für
+    eine Bankänderung wird abgewiesen, bevor jemand einen Code eingibt; eine
+    unbekannte Angabe bringt Anzeige und Bestätigung nicht zum Absturz."""
+    import yaml
+
+    personen = _mit_freigebern(welt, monkeypatch)
+    mandant = yaml.safe_load(MANDANT)["mandant"]
+    bank = [
+        {
+            "abschnitt": "mandant",
+            "basis": 0,
+            "daten": {**mandant, "bank": {"iban": "DE02120300000000202051"}},
+        }
+    ]
+    _roher_antrag(welt, von="eve", grund="roh", recht="buchen", aenderungen=bank)
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        env={"ACCOUNTI_BENUTZER": "dora"},
+        eingabe="",
+    )
+    assert r.exit_code == 1, r.output
+    assert "Recht passt nicht zur Kontrolle zahlung.vier_augen" in text(r)
+    assert "Einmalcode für" not in r.output
+    _roher_antrag(welt, von="eve", grund="roh", recht="irgendwas")
+    r = welt.run("einstellungen", "antraege")
+    assert r.exit_code == 0, r.output
+    assert "Antrag 2 · offen" in r.output
+    assert "Recht „Zahlungsläufe freigeben“" in r.output
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "2",
+        env={"ACCOUNTI_BENUTZER": "bert"},
+        eingabe="",
+    )
+    assert r.exit_code == 1, r.output
+    assert "Recht passt nicht" in text(r) and "Einmalcode für" not in r.output
+    assert welt.versionen() == []
+    assert personen["bert"].codes  # kein Code verbraucht
 
 
 def test_freigabewege_nennen_die_befehle():
