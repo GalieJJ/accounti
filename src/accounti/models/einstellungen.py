@@ -5,6 +5,7 @@
 * **Antrag** — eine Änderung, die eine zweite Person bestätigt (K3).
 * **GeheimnisInfo** — Name und Herkunft eines Geheimnisses, nie das Chiffrat.
 * **Ergebnis** — was ``einstellungen.dienst.speichere`` geschrieben hat (P4b).
+* **Versionsdiff** — eine Version als Feldänderungen alt → neu (``verlauf``, P4b).
 """
 
 from __future__ import annotations
@@ -77,3 +78,25 @@ class Ergebnis(BaseModel):
     antrag: int | None = None
     meldepflichtig: list[str] = Field(default_factory=list)
     hinweise: list[str] = Field(default_factory=list)
+
+
+class Feldaenderung(BaseModel):
+    """Ein Feld einer Version: alt → neu (``None``: fehlte bzw. fehlt)."""
+
+    feld: str  # Punktpfad im Abschnitt (``rechnung.zahlungsziel_tage``)
+    alt: Any = None
+    neu: Any = None
+
+
+class Versionsdiff(BaseModel):
+    """Eine Version mit ihren geänderten Feldern gegenüber der vorigen (bei Version 1:
+    der ganze Inhalt) — ohne Geheimnisse (``einstellungen.verlauf``)."""
+
+    abschnitt: str
+    version: int
+    erstellt_am: datetime
+    person: str
+    grund: str
+    quelle: Quelle
+    antrag_id: int | None = None
+    aenderungen: list[Feldaenderung] = Field(default_factory=list)

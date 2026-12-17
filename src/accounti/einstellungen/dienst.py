@@ -39,6 +39,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -54,6 +56,7 @@ from accounti.db.repo_einstellungen import (
     lade_antraege,
     lade_antrag,
     lade_chiffrate,
+    lade_geheimnisse,
     lege_antrag_an,
     loesche_geheimnis,
     neueste_versionen,
@@ -1310,3 +1313,60 @@ def entferne_geheimnis(
         bezug=f"geheimnis:{name}",
         person=person,
     )
+
+
+# ---------------------------------------------------------------------------
+# Anzeige (CLI ``zeigen``, ab P5 die Seiten): Geheimfelder nur als Markierung (A48)
+# ---------------------------------------------------------------------------
+
+_VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def _markierung(
+    wert: Any, info: GeheimnisInfo | None, umgebung: Mapping[str, str]
+) -> str:
+    if isinstance(wert, str) and (namen := _VARIABLE.findall(wert)):
+        da = "gesetzt" if all(n in umgebung for n in namen) else "nicht gesetzt"
+        return f"«aus Umgebungsvariable {', '.join(namen)} ({da})»"
+    if wert is not FEHLT and wert is not None and wert != "":
+        return "«in der Datei gesetzt»"
+    if info is not None:
+        return f"«gesetzt am {info.gesetzt_am:%d.%m.%Y} von {info.gesetzt_von}»"
+    return "«nicht gesetzt»"
+
+
+def geheimnisstand(
+    s: Session, pfad: str | Path, umgebung: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Je Geheimfeld, woher der Wert kommt — als Markierung, nie der Wert: „«aus
+    Umgebungsvariable SMTP_PASS (gesetzt)»“ (ein ``${VAR}`` der Datei geht vor),
+    „«gesetzt am 21.10.2026 von jan»“ oder „«nicht gesetzt»“."""
+    umgebung = os.environ if umgebung is None else umgebung
+    gesetzt = {g.name: g for g in lade_geheimnisse(s)}
+    stand: dict[str, str] = {}
+    for feld in GEHEIMFELDER:
+        abschnitt, _, rest = feld.partition(".")
+        wert = wert_an(lies_abschnitt(pfad, abschnitt), tuple(rest.split(".")))
+        stand[feld] = _markierung(wert, gesetzt.get(feld), umgebung)
+    return stand
+
+
+def wirksam(s: Session, pfad: str | Path, abschnitt: str) -> dict[str, Any]:
+    """Der wirksame Abschnitt für Anzeigen (``lies_abschnitt``, Platzhalter als Text)
+    mit den Geheimfeldern als Markierung (``geheimnisstand``) — nie ein Geheimnis."""
+    daten = lies_abschnitt(pfad, abschnitt)
+    for feld, marke in geheimnisstand(s, pfad).items():
+        kopf, _, rest = feld.partition(".")
+        if kopf != abschnitt:
+            continue
+        knoten: Any = daten
+        *weg, blatt = rest.split(".")
+        for teil in weg:
+            if not isinstance(knoten, dict):
+                break
+            if not isinstance(knoten.get(teil), dict):
+                knoten[teil] = {}
+            knoten = knoten[teil]
+        if isinstance(knoten, dict):
+            knoten[blatt] = marke
+    return daten

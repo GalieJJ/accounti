@@ -14,6 +14,9 @@
   Auftraggebers — Fehler nur für gesetzte Werte, ein unpassender Standard ist ein
   Hinweis.
 * ``standards`` hält fest, was die Lader ohne jede Angabe liefern (D6).
+* ``herkunft`` sagt, woher ein Abschnitt kommt, und ob die Datei abweicht — verglichen
+  werden die Modell-Ausgaben ohne Betriebs-, Platzhalter- und Geheimfelder (A43, D23).
+* ``wert_aus_text`` liest den ``WERT`` der CLI (Text, wo das Modell Text erwartet, D17).
 """
 
 from __future__ import annotations
@@ -32,11 +35,11 @@ from decimal import Decimal
 from functools import cache
 from pathlib import Path
 from types import UnionType
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
-from accounti.einstellungen.fehler import Feldfehler
+from accounti.einstellungen.fehler import Einstellungsfehler, Feldfehler
 from accounti.einstellungen.inventar import (
     ABSCHNITTE,
     BETRIEBSFELD_NAMEN,
@@ -49,14 +52,20 @@ from accounti.einstellungen.inventar import (
 )
 from accounti.einstellungen.leser import (
     FEHLT,
+    Art,
     KonfigurationError,
+    datei_abschnitt,
+    gespeichert,
+    herkunft_roh,
     lies_abschnitt,
     mit_quelle,
     normalform,
+    parse_text,
     pfadtext,
     platzhalterblaetter,
     pruefmodus,
     ueberlagert,
+    zum_speichern,
 )
 
 if TYPE_CHECKING:
@@ -675,12 +684,167 @@ def standards() -> dict[str, dict[str, Any]]:
     return copy.deepcopy(_standards_einmal())
 
 
+# ---------------------------------------------------------------------------
+# Herkunft und Abweichung (A43, D23)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Herkunft:
+    """Woher ein Abschnitt kommt (``leser.herkunft_roh``) — dazu, ob die Datei den
+    Abschnitt hat (``datei``), normalisiert vom Stand der Datenbank abweicht
+    (``abweichend``) und nach der letzten Version geändert wurde
+    (``datei_geaendert``). Beides nur bei Art ``datenbank``."""
+
+    abschnitt: str
+    art: Art
+    version: int | None = None
+    erstellt_am: datetime | None = None
+    person: str | None = None
+    datei: str | None = None
+    abweichend: bool = False
+    datei_geaendert: bool = False
+
+    def text(self) -> str:
+        """Eine Zeile ohne Werte, z. B. „mandant: Datenbank, Version 4 vom
+        21.10.2026, jan“ (Skizze 7)."""
+        if self.art == "datenbank":
+            am = f" vom {self.erstellt_am:%d.%m.%Y}" if self.erstellt_am else ""
+            zeile = f"{self.abschnitt}: Datenbank, Version {self.version}{am}"
+            zeile += f", {self.person}" if self.person else ""
+            if self.abweichend:
+                zeile += " — die Datei weicht ab, es gilt der Stand aus der Datenbank"
+            return zeile
+        if self.art == "datei":
+            return (
+                f"{self.abschnitt}: Datei {self.datei} (noch keine Version in der "
+                "Datenbank)"
+            )
+        if self.art == "festgelegt":
+            return (
+                f"{self.abschnitt}: Datei {self.datei}, dort festgelegt "
+                "(einstellungen) — Versionen der Datenbank gelten nicht"
+            )
+        if self.art == "betrieb":
+            return f"{self.abschnitt}: Datei {self.datei} (Betriebsabschnitt)"
+        return f"{self.abschnitt}: Standard (weder in der Datei noch in der Datenbank)"
+
+
+def _vergleichsform(
+    abschnitt: str, daten: Mapping[str, Any], pfad: Path
+) -> dict[str, Any]:
+    """``daten`` so, wie sie wirken: die Ausgabe des Hauptladers unter Überlagerung
+    (sonst die Normalform), flach, ohne Betriebs-, Platzhalter- und Geheimfelder."""
+    roh = zum_speichern(abschnitt, daten)
+    name = HAUPTLADER.get(abschnitt)
+    if name is not None:
+        try:
+            with pruefmodus(), ueberlagert({abschnitt: roh}):
+                wert = serialisiere(aufloesen(name)(pfad))
+        except KonfigurationError:
+            wert = None
+        if isinstance(wert, Mapping):
+            return _ohne_betrieb_und_geheimnis(abschnitt, flach(wert))
+    return _ohne_betrieb_und_geheimnis(abschnitt, flach(normalform(roh)))
+
+
+def abweichend(pfad: str | Path, abschnitt: str) -> bool:
+    """Weicht der Abschnitt der Datei normalisiert vom gespeicherten Stand ab (D23)?
+    Ein Abschnitt, der in der Datei fehlt, weicht nicht ab."""
+    pfad = Path(pfad)
+    datei = datei_abschnitt(pfad, abschnitt)
+    if datei is None:
+        return False
+    gespeichert_, version = gespeichert(pfad, abschnitt)
+    if version == 0:
+        return False
+    return _vergleichsform(abschnitt, datei, pfad) != _vergleichsform(
+        abschnitt, gespeichert_, pfad
+    )
+
+
+def herkunft(pfad: str | Path, name: str) -> Herkunft:
+    """Woher der Abschnitt ``name`` kommt (A43) — ohne Werte."""
+    roh = herkunft_roh(pfad, name)
+    if roh.art != "datenbank":
+        aus_datei = roh.art in ("datei", "festgelegt", "betrieb")
+        return Herkunft(name, roh.art, datei=str(pfad) if aus_datei else None)
+    return Herkunft(
+        name,
+        roh.art,
+        version=roh.version,
+        erstellt_am=roh.erstellt_am,
+        person=roh.person,
+        datei=str(pfad) if roh.datei_hash is not None else None,
+        abweichend=abweichend(pfad, name),
+        datei_geaendert=roh.datei_hash is not None
+        and roh.datei_hash != roh.version_datei_hash,
+    )
+
+
+# ---------------------------------------------------------------------------
+# WERT der CLI (D17)
+# ---------------------------------------------------------------------------
+
+
+def _ist_text(typ: Any) -> bool:
+    if typ is str:
+        return True
+    if get_origin(typ) is Annotated:
+        return _ist_text(get_args(typ)[0])
+    if get_origin(typ) in (Union, UnionType):
+        teile = [a for a in get_args(typ) if a is not type(None)]
+        return bool(teile) and all(_ist_text(a) for a in teile)
+    return False
+
+
+def _feldtyp(abschnitt: str, teile: list[str]) -> Any:
+    """Typ des Modellfelds an ``teile`` (Datei-Schlüssel bzw. Feldname) — ``None``,
+    wenn das Modell die Stelle nicht kennt."""
+    m: type[BaseModel] | None = modell(abschnitt)
+    typ: Any = None
+    for teil in teile:
+        if m is None:
+            return None
+        felder = _felder_von(m)
+        if teil not in felder:
+            return None
+        typ = felder[teil]
+        modelle = _modelle_in(typ)
+        m = modelle[0] if modelle else None
+    return typ
+
+
+def wert_aus_text(ziel: str, text: str) -> Any:
+    """Der ``WERT`` von ``einstellungen setzen ZIEL WERT`` (D17): Erwartet das Modell
+    an dieser Stelle Text, gilt der Text wörtlich (``1200``, ``0880``, ``no`` bleiben
+    Text); sonst der YAML-Skalar. Listen und Zuordnungen gehen nur als ganzer Abschnitt
+    (``--datei``)."""
+    abschnitt, _, rest = ziel.partition(".")
+    if rest and _ist_text(_feldtyp(abschnitt, rest.split("."))):
+        return text
+    try:
+        wert = parse_text(text)
+    except KonfigurationError as fehler:
+        raise Einstellungsfehler(ziel, f"kein YAML-Wert ({fehler})") from None
+    if isinstance(wert, dict | list):
+        raise Einstellungsfehler(
+            ziel,
+            "Listen und Zuordnungen nur als ganzer Abschnitt "
+            "(setzen ABSCHNITT --datei TEIL.yaml)",
+        )
+    return wert
+
+
 __all__ = [
     "HAUPTLADER",
     "OHNE_PRUEFUNG",
+    "Herkunft",
     "Pruefergebnis",
+    "abweichend",
     "aufloesen",
     "flach",
+    "herkunft",
     "modell",
     "prueflader",
     "querpruefungen",
@@ -688,4 +852,5 @@ __all__ = [
     "standards",
     "unbekannte_felder",
     "validiere",
+    "wert_aus_text",
 ]

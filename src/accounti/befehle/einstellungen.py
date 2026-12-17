@@ -1,0 +1,762 @@
+"""``accounti einstellungen`` — Einstellungen in der Datenbank (Baustein 10c P4b,
+Spec A43, A48, A49; Plan Schritt 12, 13, D12, D13, D17).
+
+Lesend: ``zeigen``, ``verlauf``, ``pruefen``, ``antraege``, ``geheimnis liste`` —
+ohne Rechteprüfung (10a: Wer die CLI aufrufen kann, kann die Datenbank lesen).
+
+Schreibend: ``setzen``, ``uebernehmen``, ``geheimnis setzen|entfernen`` brauchen mit
+eingerichteten Benutzern ``VERWALTEN`` und **immer** den Einmalcode — in der CLI gibt
+es keinen Verwaltungsmodus (E6, D12). ``antraege bestaetigen`` braucht das Recht der
+Kontrolle und eine zweite Person; ``antraege ablehnen`` bestimmt das Recht aus Antrag
+und Person (N7). Ein Fachfehler kommt vor der Code-Abfrage (Fachprobe, zurückgerollt):
+Der Code bleibt dann unverbraucht. Ohne Benutzer läuft alles wie bisher; die Person
+bei K3 ist dann der Anmeldename (D13).
+
+Meldungen nennen Felder, nie Werte; Geheimnisse kommen nur über stdin bzw. eine
+verdeckte Eingabe, nie als Argument (A48).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import typer
+from rich.markup import escape
+
+from accounti.befehle import DB_OPTION, KONFIG_OPTION, console
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from accounti.einstellungen.dienst import Berechtigte, Bestaetigung
+    from accounti.models.auth import Recht
+    from accounti.models.einstellungen import Antrag, Ergebnis
+
+NAME = "einstellungen"
+befehl = typer.Typer(
+    help="Einstellungen in der Datenbank: zeigen, setzen, Verlauf, Anträge, "
+    "Geheimnisse.",
+    no_args_is_help=True,
+)
+geheimnis_befehl = typer.Typer(
+    help="Geheimnisse (SMTP-Passwort, API-Schlüssel, Webhook-Adresse, ELSTER-PIN) — "
+    "nur verschlüsselt, Wert nur über stdin.",
+    no_args_is_help=True,
+)
+befehl.add_typer(geheimnis_befehl, name="geheimnis")
+antraege_befehl = typer.Typer(
+    help="Anträge (K3): Lockerungen einer aktiven Kontrolle, bestätigt von einer "
+    "zweiten Person."
+)
+befehl.add_typer(antraege_befehl, name="antraege")
+
+GRUND_OPTION = typer.Option(
+    ..., "--grund", help="Grund der Änderung (Pflicht, steht im Journal)"
+)
+JSON_OPTION = typer.Option(False, "--json", help="Maschinenlesbar")
+DATEI_OPTION = typer.Option(
+    None, "--datei", help="ganzer Abschnitt aus einer YAML-Datei (höchstens 64 KB)"
+)
+ABSCHNITTE_ARGUMENT = typer.Argument(
+    None, help="Abschnitte (ohne: alle der Datei, außer festgelegten)"
+)
+GRENZE = 64 * 1024  # Bytes für --datei und ein Geheimnis (wie leser.parse_text)
+
+
+def _fehler(text: str) -> typer.Exit:
+    console.print(f"[red]{escape(text)}[/red]", soft_wrap=True)
+    return typer.Exit(1)
+
+
+def _zeile(text: str) -> None:
+    console.print(text, soft_wrap=True)
+
+
+@contextmanager
+def _sitzung(db: str) -> Iterator[Session]:
+    from accounti.db import init_db, session_factory
+
+    engine, fabrik = session_factory(db)
+    init_db(engine)
+    try:
+        with fabrik() as s:
+            yield s
+    finally:
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Wer handelt (D12, D13)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Handelnd:
+    """Person für Dienst und Journal, ihre Bestätigung und die Zählung der
+    Berechtigten; ``geprueft``: der per Code bestätigte Benutzername."""
+
+    person: str
+    bestaetigung: Bestaetigung
+    berechtigte: Berechtigte
+    geprueft: str | None
+
+
+def _berechtigte(db: str) -> Berechtigte:
+    """Aktive Benutzer je Recht in der Gesellschaft (``None``: keine eingerichtet) —
+    vorab gezählt; die Systemsitzung ist zu, bevor der Dienst die Schreibsperre holt
+    (ohne Registry ist sie dieselbe SQLite-Datei)."""
+    from accounti.auth.cli import gesellschaft_fuer_rechte, systemsitzung
+    from accounti.auth.dienst import berechtigte
+    from accounti.auth.fehler import AuthError
+    from accounti.konfiguration import KonfigurationError
+    from accounti.models.auth import Recht
+
+    try:
+        kuerzel = gesellschaft_fuer_rechte()
+        with systemsitzung(db) as s:
+            zaehle = berechtigte(s, kuerzel)
+            zahlen = {r: zaehle(r) for r in Recht}
+    except (AuthError, KonfigurationError) as fehler:
+        raise _fehler(str(fehler)) from fehler
+    return zahlen.__getitem__
+
+
+def _handelnd(
+    db: str,
+    config: str,
+    recht: Recht,
+    probe: Callable[[_Handelnd], None] | None = None,
+) -> _Handelnd:
+    """Rechteprüfung wie 10a: mit Benutzern ``recht`` und Einmalcode, vorher die
+    Fachprobe ``probe`` (ein Fachfehler kostet den Code nicht). Ohne Benutzer: die
+    Person wie bisher, Bestätigung „ohne Benutzer“."""
+    from accounti.auth.cli import (
+        befehlsrecht_oder_ende,
+        gesellschaft_fuer_rechte,
+        systemsitzung,
+    )
+    from accounti.auth.dienst import rechte_in
+    from accounti.einstellungen.dienst import Bestaetigung
+    from accounti.pruefung.person import aktuelle_person
+
+    berechtigte = _berechtigte(db)
+    person = aktuelle_person()
+    vorab = None
+    if probe is not None:
+        # die Probe läuft nur mit Benutzern, nach der Rechteprüfung: das Recht ist da
+        zur_probe = _Handelnd(
+            person,
+            Bestaetigung(k2=True, verfahren="einmalcode", rechte=frozenset({recht})),
+            berechtigte,
+            person,
+        )
+
+        def vorab() -> None:
+            probe(zur_probe)
+
+    benutzer = befehlsrecht_oder_ende(db, config, recht, person, vorab=vorab)
+    if benutzer is None:
+        return _Handelnd(
+            person, Bestaetigung(k2=True, verfahren="ohne_benutzer"), berechtigte, None
+        )
+    with systemsitzung(db) as s:
+        rechte = frozenset(rechte_in(s, benutzer.id, gesellschaft_fuer_rechte()))
+    return _Handelnd(
+        benutzer.name,
+        Bestaetigung(k2=True, verfahren="einmalcode", rechte=rechte),
+        berechtigte,
+        benutzer.name,
+    )
+
+
+Aktion = Callable[["Session", _Handelnd], Any]
+
+
+def _fuehre_aus(db: str, aktion: Aktion, h: _Handelnd, *, probe: bool = False) -> Any:
+    """``aktion`` in einer Sitzung — committet, bei ``probe`` zurückgerollt. Ein
+    Fachfehler wird zur Meldung mit Exit 1; ein verfallener Antrag behält seinen neuen
+    Status (committet)."""
+    from accounti.bank.tresor import TresorError
+    from accounti.einstellungen.fehler import AntragVerfallenError, BestaetigungNoetig
+    from accounti.konfiguration import KonfigurationError
+    from accounti.pruefung.person import geprueft_als
+
+    with geprueft_als(h.geprueft), _sitzung(db) as s:
+        try:
+            ergebnis = aktion(s, h)
+        except AntragVerfallenError as fehler:
+            s.commit()  # abgelaufen bzw. veraltet bleibt so (Journal)
+            raise _fehler(str(fehler)) from fehler
+        except BestaetigungNoetig as fehler:
+            # in der CLI bestätigt immer der Einmalcode (D12) — hierher kommt nur,
+            # wer ohne Bestätigung speichern wollte
+            s.rollback()
+            raise _fehler(
+                f"{fehler} — mit eingerichteten Benutzern fragt accounti nach dem "
+                "Code (ACCOUNTI_EINMALCODE)"
+            ) from fehler
+        except (KonfigurationError, TresorError) as fehler:
+            s.rollback()
+            raise _fehler(str(fehler)) from fehler
+        if probe:
+            s.rollback()
+        else:
+            s.commit()
+        return ergebnis
+
+
+def _schreibe(db: str, config: str, recht: Recht, aktion: Aktion) -> Any:
+    """Fachprobe, Rechteprüfung mit Einmalcode, dann ``aktion`` (committet)."""
+    h = _handelnd(
+        db, config, recht, probe=lambda p: _fuehre_aus(db, aktion, p, probe=True)
+    )
+    return _fuehre_aus(db, aktion, h)
+
+
+def _gib_aus(ergebnis: Ergebnis, json_ausgabe: bool, db: str) -> None:
+    from accounti.db.repo_einstellungen import lade_antrag
+    from accounti.models.auth import RECHT_TEXT, Recht
+
+    if json_ausgabe:
+        typer.echo(ergebnis.model_dump_json())
+        return
+    for hinweis in ergebnis.hinweise:
+        _zeile(f"[yellow]{escape(hinweis)}[/yellow]")
+    for abschnitt, version in ergebnis.versionen.items():
+        _zeile(f"[green]{escape(abschnitt)}: Version {version} gespeichert[/green]")
+    if ergebnis.antrag is not None:
+        with _sitzung(db) as s:
+            antrag = lade_antrag(s, ergebnis.antrag)
+        recht = RECHT_TEXT[Recht(antrag.recht)] if antrag is not None else "?"
+        _zeile(
+            f"[yellow]Antrag {ergebnis.antrag} angelegt[/yellow] — bestätigen: "
+            f"accounti einstellungen antraege bestaetigen {ergebnis.antrag} (eine "
+            f"zweite Person mit Recht „{escape(recht)}“)"
+        )
+    if ergebnis.meldepflichtig:
+        _zeile(
+            "Meldepflichtige Änderung (Verwalter und Freigeber erfahren sie): "
+            + escape(", ".join(ergebnis.meldepflichtig))
+        )
+
+
+# ---------------------------------------------------------------------------
+# Lesen: zeigen, verlauf
+# ---------------------------------------------------------------------------
+
+
+def _pruefe_abschnitt(name: str, config: str) -> None:
+    from accounti.einstellungen.inventar import ABSCHNITTE
+
+    if name not in ABSCHNITTE:
+        raise _fehler(f"{name}: unbekannter Abschnitt")
+    if ABSCHNITTE[name].ziel == "datei":
+        raise _fehler(
+            f"{name}: Betriebsabschnitt — steht nur in der Datei {config} bzw. in der "
+            "Umgebung"
+        )
+
+
+def _yaml(daten: Any) -> str:
+    import yaml
+
+    from accounti.einstellungen.pruefung import serialisiere
+
+    text: str = yaml.safe_dump(
+        serialisiere(daten),
+        allow_unicode=True,
+        sort_keys=False,
+        default_flow_style=False,
+    )
+    return text
+
+
+@befehl.command("zeigen")
+def zeigen(
+    abschnitt: str | None = typer.Argument(
+        None, help="Abschnitt (ohne: alle aus Datei oder Datenbank)"
+    ),
+    herkunft: bool = typer.Option(
+        False, "--herkunft", help="Je Abschnitt eine Zeile, woher er kommt"
+    ),
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Die wirksamen Einstellungen — Geheimnisse nur als Markierung."""
+    from accounti.einstellungen import pruefung
+    from accounti.einstellungen.dienst import wirksam
+    from accounti.einstellungen.inventar import ABSCHNITTE
+
+    if abschnitt is not None:
+        _pruefe_abschnitt(abschnitt, config)
+        namen = [abschnitt]
+    else:
+        namen = [n for n, i in ABSCHNITTE.items() if i.ziel != "datei"]
+    ausgabe: dict[str, dict[str, Any]] = {}
+    with _sitzung(db) as s:
+        for name in namen:
+            h = pruefung.herkunft(config, name)
+            if abschnitt is None and h.art == "standard":
+                continue
+            ausgabe[name] = {"daten": wirksam(s, config, name), "herkunft": h}
+    if json_ausgabe:
+        typer.echo(
+            json.dumps(
+                {
+                    name: {
+                        "daten": pruefung.serialisiere(teil["daten"]),
+                        "herkunft": pruefung.serialisiere(teil["herkunft"]),
+                    }
+                    for name, teil in ausgabe.items()
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+    for name, teil in ausgabe.items():
+        if herkunft:
+            typer.echo(f"# {teil['herkunft'].text()}")
+        typer.echo(_yaml({name: teil["daten"]}), nl=False)
+
+
+def _wert(wert: Any) -> str:
+    from accounti.einstellungen.leser import normalform
+
+    if wert is None:
+        return "—"
+    return json.dumps(normalform(wert), ensure_ascii=False)
+
+
+@befehl.command("verlauf")
+def verlauf(
+    abschnitt: str = typer.Argument(help="Abschnitt, z. B. mandant"),
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Versionen eines Abschnitts: Feld alt → neu, Person, Grund (ohne Geheimnisse)."""
+    from accounti.einstellungen.verlauf import verlauf as lade_verlauf
+
+    _pruefe_abschnitt(abschnitt, config)
+    with _sitzung(db) as s:
+        versionen = lade_verlauf(s, abschnitt)
+    if json_ausgabe:
+        typer.echo(
+            json.dumps(
+                [v.model_dump(mode="json") for v in versionen],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+    if not versionen:
+        _zeile(
+            f"{escape(abschnitt)}: noch keine Version — es gilt die Datei bzw. der "
+            "Standard"
+        )
+        return
+    for v in versionen:
+        antrag = f", Antrag {v.antrag_id}" if v.antrag_id else ""
+        typer.echo(
+            f"{v.abschnitt} Version {v.version} vom {v.erstellt_am:%d.%m.%Y %H:%M}, "
+            f"{v.person} ({v.quelle}{antrag}) — {v.grund}"
+        )
+        for a in v.aenderungen:
+            typer.echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
+
+
+# ---------------------------------------------------------------------------
+# Schreiben: setzen, uebernehmen
+# ---------------------------------------------------------------------------
+
+
+def _lies_teil(datei: Path, abschnitt: str) -> dict[str, Any]:
+    """``--datei``: der Abschnitt mit seinem Namen als oberstem Schlüssel (wie in der
+    Konfiguration) oder nur sein Inhalt — ohne Anker und Aliase, höchstens 64 KB."""
+    from accounti.einstellungen.leser import parse_text
+    from accounti.konfiguration import KonfigurationError
+
+    try:
+        roh = datei.read_bytes()
+    except OSError as fehler:
+        raise _fehler(f"{datei}: nicht lesbar ({fehler.strerror})") from fehler
+    if len(roh) > GRENZE:
+        raise _fehler(f"{datei}: größer als 64 KB")
+    try:
+        daten = parse_text(roh.decode("utf-8"), grenze=GRENZE)
+    except UnicodeDecodeError as fehler:
+        raise _fehler(f"{datei}: kein UTF-8") from fehler
+    except KonfigurationError as fehler:
+        raise _fehler(f"{datei}: {fehler}") from fehler
+    if isinstance(daten, dict) and list(daten) == [abschnitt]:
+        daten = daten[abschnitt]
+    if not isinstance(daten, dict):
+        raise _fehler(f"{datei}: eine Zuordnung (Abschnitt {abschnitt}) erwartet")
+    return daten
+
+
+@befehl.command("setzen")
+def setzen(
+    ziel: str = typer.Argument(
+        help="ABSCHNITT.FELD (z. B. mandant.rechnung.zahlungsziel_tage) bzw. "
+        "ABSCHNITT mit --datei"
+    ),
+    wert: str | None = typer.Argument(
+        None,
+        help="Wert als YAML-Skalar — Text bleibt Text, wo das Modell Text erwartet",
+    ),
+    ab: str | None = typer.Option(
+        None, "--ab", help="ab Zeitraum, nur Periodenfelder (2027, 2027-Q1)"
+    ),
+    datei: Path | None = DATEI_OPTION,
+    grund: str = GRUND_OPTION,
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Ein Feld bzw. einen ganzen Abschnitt setzen — neue Version oder, wenn eine
+    aktive Kontrolle gelockert wird, ein Antrag."""
+    from accounti.einstellungen import dienst
+    from accounti.einstellungen.fehler import Einstellungsfehler
+    from accounti.einstellungen.pruefung import wert_aus_text
+    from accounti.models.auth import Recht
+
+    if datei is not None:
+        if wert is not None or ab is not None or "." in ziel:
+            raise _fehler("--datei setzt einen ganzen Abschnitt: nur ABSCHNITT angeben")
+        daten = _lies_teil(datei, ziel)
+
+        def aktion(s: Session, h: _Handelnd) -> Ergebnis:
+            return dienst.setze_abschnitt(s, config, ziel, daten, **_kw(h, grund))
+
+    else:
+        if wert is None:
+            raise _fehler(
+                "WERT fehlt — ein Feld mit Wert, Listen und Zuordnungen über "
+                "setzen ABSCHNITT --datei TEIL.yaml"
+            )
+        try:
+            neu = wert_aus_text(ziel, wert)
+        except Einstellungsfehler as fehler:
+            raise _fehler(str(fehler)) from fehler
+
+        def aktion(s: Session, h: _Handelnd) -> Ergebnis:
+            if ab is not None:
+                return dienst.setze_periodenwert(
+                    s, config, ziel, ab, neu, **_kw(h, grund)
+                )
+            return dienst.setze_feld(s, config, ziel, neu, **_kw(h, grund))
+
+    _gib_aus(_schreibe(db, config, Recht.VERWALTEN, aktion), json_ausgabe, db)
+
+
+def _kw(h: _Handelnd, grund: str) -> dict[str, Any]:
+    return {
+        "person": h.person,
+        "grund": grund,
+        "quelle": "cli",
+        "bestaetigung": h.bestaetigung,
+        "berechtigte": h.berechtigte,
+    }
+
+
+@befehl.command("uebernehmen")
+def uebernehmen(
+    abschnitte: list[str] | None = ABSCHNITTE_ARGUMENT,
+    aus_datei: bool = typer.Option(
+        False, "--aus-datei", help="den Stand der Datei als neue Version übernehmen"
+    ),
+    grund: str = GRUND_OPTION,
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Den Stand der Datei als neue Version übernehmen (A43)."""
+    from accounti.einstellungen import dienst
+    from accounti.models.auth import Recht
+
+    if not aus_datei:
+        raise _fehler("Quelle fehlt — einstellungen uebernehmen --aus-datei …")
+
+    def aktion(s: Session, h: _Handelnd) -> Ergebnis:
+        return dienst.uebernehme_aus_datei(
+            s,
+            config,
+            list(abschnitte) if abschnitte else None,
+            person=h.person,
+            grund=grund,
+            bestaetigung=h.bestaetigung,
+            berechtigte=h.berechtigte,
+        )
+
+    _gib_aus(_schreibe(db, config, Recht.VERWALTEN, aktion), json_ausgabe, db)
+
+
+# ---------------------------------------------------------------------------
+# Anträge (K3, D11, D12, N7, N14)
+# ---------------------------------------------------------------------------
+
+
+def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
+    """Die Änderung des Antrags als „abschnitt.feld: alt → neu“ — alt ist die
+    Basisversion (ohne: der Stand der Datei), ohne Geheimfelder."""
+    from accounti.db.repo_einstellungen import lade_version
+    from accounti.einstellungen.leser import datei_abschnitt, zum_speichern
+    from accounti.einstellungen.pruefung import flach
+    from accounti.einstellungen.verlauf import _geheim
+
+    zeilen = []
+    for a in antrag.aenderungen:
+        abschnitt = a["abschnitt"]
+        if a["basis"]:
+            version = lade_version(s, abschnitt, a["basis"])
+            alt = version.daten if version is not None else {}
+        else:
+            alt = zum_speichern(abschnitt, datei_abschnitt(config, abschnitt) or {})
+        vorher, nachher = flach(alt), flach(a["daten"])
+        for feld in sorted(set(vorher) | set(nachher)):
+            if vorher.get(feld) == nachher.get(feld) or _geheim(abschnitt, feld):
+                continue
+            zeilen.append(
+                f"{abschnitt}.{feld}: {_wert(vorher.get(feld))} → "
+                f"{_wert(nachher.get(feld))}"
+            )
+    return zeilen
+
+
+def _zeige_antrag(s: Session, config: str, antrag: Antrag) -> None:
+    from accounti.models.auth import RECHT_TEXT, Recht
+
+    typer.echo(
+        f"Antrag {antrag.id} · {antrag.status} · von {antrag.antragsteller} am "
+        f"{antrag.erstellt_am:%d.%m.%Y %H:%M} · gültig bis "
+        f"{antrag.gueltig_bis:%d.%m.%Y %H:%M}"
+    )
+    typer.echo(
+        f"  lockert {antrag.kontrolle} ({', '.join(antrag.felder)}) — bestätigt von "
+        f"einer zweiten Person mit Recht „{RECHT_TEXT[Recht(antrag.recht)]}“"
+    )
+    for zeile in _aenderungen(s, config, antrag):
+        typer.echo(f"  {zeile}")
+    typer.echo(f"  Grund: {antrag.grund}")
+    typer.echo(f"  Hash: {antrag.inhalt_hash[:12]}")
+    if antrag.status != "offen" and antrag.entschieden_von:
+        typer.echo(f"  entschieden von {antrag.entschieden_von}")
+
+
+@antraege_befehl.callback(invoke_without_command=True)
+def antraege(
+    ctx: typer.Context,
+    alle: bool = typer.Option(False, "--alle", help="auch entschiedene Anträge"),
+    json_ausgabe: bool = JSON_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Offene Anträge mit ihrer Änderung (Feld alt → neu) und dem Anfang des Hashs."""
+    if ctx.invoked_subcommand is not None:
+        return
+    from accounti.db.repo_einstellungen import lade_antraege
+    from accounti.einstellungen.dienst import verfalle_antraege
+
+    with _sitzung(db) as s:
+        verfalle_antraege(s)  # abgelaufen bzw. veraltet kennzeichnen (Journal)
+        s.commit()
+        liste = lade_antraege(s, None if alle else "offen")
+        if json_ausgabe:
+            typer.echo(
+                json.dumps(
+                    [
+                        {
+                            **a.model_dump(mode="json"),
+                            "aenderung": _aenderungen(s, config, a),
+                        }
+                        for a in liste
+                    ],
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return
+        if not liste:
+            _zeile("keine offenen Anträge" if not alle else "keine Anträge")
+            return
+        for a in liste:
+            _zeige_antrag(s, config, a)
+
+
+def _antrag_oder_ende(db: str, config: str, nr: int, zeigen: bool) -> Antrag:
+    from accounti.db.repo_einstellungen import lade_antrag
+
+    with _sitzung(db) as s:
+        antrag = lade_antrag(s, nr)
+        if antrag is None:
+            raise _fehler(f"Antrag {nr} gibt es nicht")
+        if zeigen:
+            _zeige_antrag(s, config, antrag)
+    return antrag
+
+
+@antraege_befehl.command("bestaetigen")
+def bestaetigen(
+    nr: int = typer.Argument(help="Nummer des Antrags"),
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Einen Antrag bestätigen — eine zweite Person mit dem Recht der Kontrolle und
+    eigenem Code; Änderung und Hash stehen vor der Code-Abfrage da."""
+    from accounti.einstellungen.dienst import bestaetige_antrag
+    from accounti.models.auth import Recht
+
+    antrag = _antrag_oder_ende(db, config, nr, zeigen=True)
+    angezeigt = antrag.inhalt_hash  # der Dienst vergleicht ihn (N14)
+
+    def aktion(s: Session, h: _Handelnd) -> Ergebnis:
+        return bestaetige_antrag(
+            s,
+            config,
+            nr,
+            person=h.person,
+            bestaetigung=h.bestaetigung,
+            berechtigte=h.berechtigte,
+            inhalt_hash=angezeigt,
+        )
+
+    ergebnis = _schreibe(db, config, Recht(antrag.recht), aktion)
+    _zeile(f"[green]Antrag {nr} bestätigt[/green]")
+    _gib_aus(ergebnis, False, db)
+
+
+@antraege_befehl.command("ablehnen")
+def ablehnen(
+    nr: int = typer.Argument(help="Nummer des Antrags"),
+    grund: str = typer.Option(..., "--grund", help="Grund der Ablehnung (Pflicht)"),
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Einen Antrag ablehnen bzw. den eigenen zurückziehen (N7)."""
+    from accounti.einstellungen.dienst import lehne_antrag_ab, recht_zum_ablehnen
+    from accounti.pruefung.person import aktuelle_person
+
+    antrag = _antrag_oder_ende(db, config, nr, zeigen=False)
+    recht = recht_zum_ablehnen(antrag, aktuelle_person())
+
+    def aktion(s: Session, h: _Handelnd) -> Antrag:
+        return lehne_antrag_ab(
+            s,
+            nr,
+            person=h.person,
+            grund=grund,
+            bestaetigung=h.bestaetigung,
+            berechtigte=h.berechtigte,
+        )
+
+    entschieden: Antrag = _schreibe(db, config, recht, aktion)
+    wie = (
+        "zurückgezogen"
+        if entschieden.entschieden_von == entschieden.antragsteller
+        else "abgelehnt"
+    )
+    _zeile(f"Antrag {nr} {wie}")
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse (A48, D8, D22)
+# ---------------------------------------------------------------------------
+
+
+def _geheimfeld_oder_ende(name: str) -> None:
+    from accounti.einstellungen.inventar import GEHEIMFELDER
+
+    if name not in GEHEIMFELDER:
+        raise _fehler(
+            f"{name}: kein Geheimnis — möglich sind {', '.join(sorted(GEHEIMFELDER))}"
+        )
+
+
+def _lies_geheimnis() -> str:
+    """Aus stdin (ohne Terminal; genau ein abschließender Zeilenumbruch fällt weg),
+    sonst verdeckt mit Wiederholung."""
+    if not sys.stdin.isatty():
+        text = sys.stdin.read(GRENZE + 1)
+        if len(text) > GRENZE:
+            raise _fehler("Wert länger als 64 KB")
+        if text.endswith("\r\n"):
+            return text[:-2]
+        return text.removesuffix("\n")
+    wert: str = typer.prompt(
+        "Wert (verdeckt)", hide_input=True, confirmation_prompt=True, err=True
+    )
+    return wert
+
+
+@geheimnis_befehl.command("setzen")
+def geheimnis_setzen(
+    name: str = typer.Argument(help="z. B. versand.smtp.passwort, llm.api_key"),
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Ein Geheimnis setzen bzw. ersetzen — der Wert kommt aus stdin (bzw. verdeckt
+    vom Terminal), nie als Argument; gespeichert nur verschlüsselt."""
+    from accounti.bank.tresor import UMGEBUNG
+    from accounti.betrieb.kontext import aktueller_kontext
+    from accounti.db.repo_einstellungen import lade_geheimnisse
+    from accounti.einstellungen.dienst import setze_geheimnis
+    from accounti.models.auth import Recht
+    from accounti.models.einstellungen import GeheimnisInfo
+
+    _geheimfeld_oder_ende(name)
+    wert = _lies_geheimnis()
+    kuerzel = aktueller_kontext().kuerzel
+    ersetzt: list[bool] = []
+
+    def aktion(s: Session, h: _Handelnd) -> GeheimnisInfo:
+        ersetzt[:] = [any(g.name == name for g in lade_geheimnisse(s))]
+        return setze_geheimnis(
+            s, kuerzel, name, wert, person=h.person, schluessel=os.environ.get(UMGEBUNG)
+        )
+
+    _schreibe(db, config, Recht.VERWALTEN, aktion)
+    _zeile(f"[green]Geheimnis {name} {'ersetzt' if ersetzt[0] else 'gesetzt'}[/green]")
+
+
+@geheimnis_befehl.command("entfernen")
+def geheimnis_entfernen(
+    name: str = typer.Argument(help="z. B. versand.smtp.passwort"),
+    grund: str = GRUND_OPTION,
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Ein Geheimnis entfernen — danach gilt nur noch der Wert der Datei."""
+    from accounti.einstellungen.dienst import entferne_geheimnis
+    from accounti.models.auth import Recht
+
+    _geheimfeld_oder_ende(name)
+
+    def aktion(s: Session, h: _Handelnd) -> None:
+        entferne_geheimnis(s, name, person=h.person, grund=grund)
+
+    _schreibe(db, config, Recht.VERWALTEN, aktion)
+    _zeile(f"Geheimnis {name} entfernt")
+
+
+@geheimnis_befehl.command("liste")
+def geheimnis_liste(
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Je Geheimnis, woher es kommt — nie der Wert."""
+    from accounti.einstellungen.dienst import geheimnisstand
+
+    with _sitzung(db) as s:
+        stand = geheimnisstand(s, config)
+    for name, marke in stand.items():
+        typer.echo(f"{name}: {marke}")
