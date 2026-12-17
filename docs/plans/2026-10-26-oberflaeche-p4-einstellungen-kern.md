@@ -198,6 +198,18 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
   `tests/gesellschaft_hilfe.zahlungslauf` legte den Lauf mit festem `--stichtag 2026-12-01` an,
   der Ausführungstag lag inzwischen in der Vergangenheit (Zeitbombe im Test, nicht im Code).
   Der Stichtag ist jetzt `max(01.12.2026, heute)`.
+- **Nachbau nach der Vollständigkeitsprüfung** (Branch gegen diesen Plan, fünf Lücken):
+  - (1) **D7, Platzhalterfeld der Datei** — `::test_platzhalter_feld_abgewiesen` fehlte samt
+    Verhalten; ein einfacher Wert an einem `${VAR}`-Blatt der Datei ergab still eine Version
+    ohne Wirkung. Behoben mit `dienst._pruefe_platzhalterfelder` (Schritt 7, „Nachgeholt …“).
+  - (2) **Handprobe Docker** — weiter nicht ausgeführt (braucht `docker build`/`compose`, im
+    Baulauf nicht erlaubt), offen für den PR; Ersatzprobe ohne Image mit PostgreSQL, als
+    `nobody`, mit nur lesbarer Konfiguration bestanden (Schritt 17).
+  - (3) **Gegnerische Prüfung P4b** — der Haken stand für P4a; jetzt offen mit Unterpunkten je
+    Paket, Abschnitt „Gegnerische Prüfung P4b — steht aus“ unter „Prüfbefunde und Umgang“.
+  - (4) **Prüfläufe** — Ergebnisse von P4b an Schritt 17 eingetragen, Unterpunkt P4b abgehakt.
+  - (5) **Handprobe-Skript** — `trap` zum Aufräumen, jede Prüfung fatal; dabei der Abbruch mit
+    Exit 141 (SIGPIPE beim Passwort) gefunden und behoben (Schritt 17).
 
 ---
 
@@ -2525,15 +2537,62 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
 - [ ] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
   `last`-Marker); PostgreSQL läuft ab P4a im CI-Job `postgresql` mit (Schritt 1, M11).
+  - [x] *P4b:* Abschnitt C — ganze Suite wie in CI ohne `-m`, in 6 Gruppen nacheinander über
+    `schwer`: **6.390 passed, 41 skipped, 0 failed** (im ersten Lauf rot nur die Zeitbombe
+    der Testhilfe, behoben mit `9652ff4`, und einmal
+    `test_betrieb_protokoll.py::test_lange_sprachangabe_haelt_den_server_nicht_an` wegen der
+    Zeitmessung unter Serverlast — in der Wiederholung grün, der Branch berührt den Pfad nicht);
+    PostgreSQL im eigenen Container (`postgres:16-alpine`, die 14 Dateien mit
+    `@mit_postgresql`): **400 passed, 0 skipped**; `ruff check`, `ruff format --check`,
+    `mypy src/` (347 Dateien) sauber. Nach dem Nachbau (D7, siehe Schritt 7): Gruppe 3 der
+    Suite (alle `test_einstellungen_*`, CLI, Sicherung) und `test_api_einstellungsstand`,
+    `test_betrieb_protokoll`, `test_lader_umbau` über `schwer`: **1.520 passed, 22 skipped,
+    0 failed**; `ruff check`, `ruff format --check`, `mypy src/` sauber. Der CI-Lauf folgt mit
+    dem PR.
+  - [ ] *P4c:* in seinem PR.
 - [ ] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
   → 21 (Protokoll im PR). Dazu einmal ohne `config/accounti.yaml` im Container (nur
   Datenbank-Versionen von `mandant` und `buchhaltung`): `einstellungen zeigen mandant` zeigt die
   Datenbank-Werte (D25). Die Browser-Probe folgt in P5.
-- [x] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
-  nachtragen. *P4a (PR #41): erledigt, 21 Befunde — „Prüfbefunde und Umgang“, Abschnitt
-  „Gegnerische Prüfung P4a (PR #41)“. P4b und P4c je in ihrem PR.*
+  *Stand P4b (nach der Vollständigkeitsprüfung):* **nicht ausgeführt** — die Probe braucht das
+  Image des Branches (`docker build`) und `docker compose`; beides ist in den Bauläufen auf dem
+  gemeinsamen Server nicht erlaubt. Bleibt offen für den PR: von Hand mit
+  `.claude/arbeit/s/p4b/handprobe/handprobe.sh`, wenn ein Lauf mit Docker erlaubt ist (das
+  Skript schreibt das Protokoll für den PR selbst mit). Das Skript ist überarbeitet: `trap`
+  räumt bei jedem Ende auf (Rückbenennung von `config/accounti.yaml`, `down -v` nur, wenn
+  nichts Fremdes betroffen ist), jede Prüfung endet bei Abweichung mit Exit ≠ 0 (auch die
+  Startmeldung, vorher nur eine Warnung), Ausgaben werden erst ganz gelesen und dann
+  durchsucht. Dabei gefunden: Das alte Skript wäre schon vor dem ersten Docker-Befehl mit
+  Exit 141 abgebrochen — `tr … < /dev/urandom | head -c 24` endet unter `pipefail` mit
+  SIGPIPE; das Passwort kommt jetzt aus `secrets.token_hex`. Nachweis mit Attrappen für
+  `docker`, `curl`, `ss`, `sleep` (kein echter Docker-Aufruf, fünf Fälle: Erfolg, falsches
+  `zeigen`, Fehler ohne Datei, fehlende Startmeldung, fremder Container): altes Skript 5 von 5
+  rot (mit behobenem Passwort 3 rot: kein `down -v`, Konfiguration bleibt umbenannt, fehlende
+  Startmeldung mit Exit 0), neues Skript 5 von 5 grün.
+  **Ersatzprobe ohne Image (ersetzt die Containerprobe nicht):** derselbe Ablauf gegen
+  PostgreSQL 16 im eigenen Container, mit `ACCOUNTI_DB`, `ACCOUNTI_KONFIG`, `ACCOUNTI_ARCHIV`,
+  `ACCOUNTI_SCHLUESSEL` wie im Image, der Prozess als `nobody` mit leerer Umgebung,
+  Arbeitsordner und `config/` nur lesbar (root, 555/444), schreibbar nur `daten/` und `tmp/`:
+  `serve` startet, `setzen` → „mandant: Version 1 gespeichert“, Neustart von `serve` mit der
+  Startmeldung „Einstellungen standard: 1 Abschnitt weicht von der Datei ab (mandant) — es gilt
+  die Datenbank; …“, `zeigen mandant --herkunft` → „Datenbank, Version 1 …, probe — die Datei
+  weicht ab“, `zeigen` → `zahlungsziel_tage: 21`, `verlauf`, `pruefen` (1 Hinweis, Exit 0),
+  `uebernehmen --aus-datei mandant buchhaltung`, erneut 21; ohne `config/accounti.yaml`:
+  `serve` startet, `/gesund` ok, `mandant` aus Version 3 mit 21, `buchhaltung` aus Version 1
+  mit `kontenrahmen: SKR03` (D25). Keine Werte in der Ausgabe von `serve` (Startbanner mit
+  dem Firmennamen wie auf `main`). **Bestanden** (Protokoll
+  `.claude/arbeit/s/p4b/c/n/handprobe-lokal/protokoll.txt`).
+- [ ] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
+  nachtragen.
+  - [x] *P4a (PR #41):* erledigt, 21 Befunde — „Prüfbefunde und Umgang“, Abschnitt
+    „Gegnerische Prüfung P4a (PR #41)“.
+  - [ ] *P4b:* **steht aus.** Der Haken stand bisher für P4a allein. Die Prüfung macht eine
+    unabhängige Prüferin bzw. ein unabhängiger Prüfer (nicht der Bauende) vor dem Merge des
+    P4b-PR; ihr Abschnitt steht dann unter „Prüfbefunde und Umgang“ („Gegnerische Prüfung
+    P4b“, dort schon angelegt mit dem, was für sie vorgemerkt ist).
+  - [ ] *P4c:* in seinem PR.
 
   *Stand P4a (Abschnitt B):* Doku-Bausteine des P4a-Teils eingearbeitet — CHANGELOG
   („Hinzugefügt“: Lesen aus der Datenbank, Periodenwerte, neue Felder; „Geändert“: `llm`,
@@ -3466,6 +3525,21 @@ Kein Befund ist ganz zurückgewiesen. Teilweise nicht übernommen, jeweils oben 
 - G-M3: `wirksam_alle` im Leser (unnötig, `_Doku.abschnitt` über `lies_abschnitt`)
 - G-M4: `standard_hash` je Version bzw. Build-Kennung (ersetzt durch Journaleinträge der Standards)
 - G-N4: Ziel-Host-Felder bei `${VAR}`-Zugang als Betriebsfelder (D26 ist anders entschieden; Restrisiko benannt)
+
+### Gegnerische Prüfung P4b — steht aus
+
+Noch nicht gemacht (Schritt 17). Vorgemerkt für sie:
+
+- Die Vollständigkeitsprüfung des Branches (Abschnitte A–C gegen diesen Plan) fand fünf Lücken,
+  alle geschlossen (Platzhalterfeld der Datei beim Schreiben, Schritt 7; Prüfläufe, Handprobe
+  und dieser Abschnitt, Schritt 17; Aufräumen des Handprobe-Skripts). Die Docker-Handprobe
+  selbst steht noch aus (Schritt 17).
+- **Beobachtung aus der Ersatz-Handprobe (nicht behoben, nicht Auftrag):** Die **erste** Version
+  eines Abschnitts meldet `Ergebnis.meldepflichtig` für Felder, die sich gegenüber der Datei
+  nicht geändert haben — `setzen mandant.rechnung.zahlungsziel_tage 21` gibt „Meldepflichtige
+  Änderung …: mandant.bank“ aus. Ursache: `_meldepflichtig` läuft über `nachher`, und das ist
+  bei der ersten Version der ganze Inhalt (D27). Für P5 (Benachrichtigung von Verwalter und
+  Freigeber, A60) wäre das eine falsche Bankmeldung. `Ergebnis.meldepflichtig` hat keinen Test.
 
 ### Gegnerische Prüfung P4a (PR #41)
 
