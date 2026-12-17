@@ -279,6 +279,22 @@ def _pruefe_platzhalter(
             )
 
 
+def _pruefe_platzhalterfelder(
+    pfad: Path, abschnitt: str, daten: Mapping[str, Any], datei: Mapping[str, Any]
+) -> None:
+    """Ein Platzhalter der Datei legt sein Blatt fest (D7): Der Leser legt es immer aus
+    der Datei darüber, ein anderer Wert dort (auch ``None``) bliebe still ohne Wirkung.
+    Fehlen darf das Blatt, gleich der Datei sein auch (wie bei Betriebsfeldern)."""
+    for stelle, wert_der_datei in platzhalterblaetter(datei):
+        wert = wert_an(daten, stelle)
+        if wert is not FEHLT and not _gleich(wert, wert_der_datei):
+            raise PlatzhalterError(
+                pfadtext(abschnitt, stelle),
+                f"in {pfad} als Platzhalter ${{…}} festgelegt — der Wert kommt aus der "
+                "Umgebung, hier nicht änderbar",
+            )
+
+
 def _entferne(daten: dict[str, Any], stelle: tuple[Any, ...]) -> None:
     knoten: Any = daten
     for segment in stelle[:-1]:
@@ -683,6 +699,7 @@ def _speichere(
             _pruefe_betrieb(pfad, a.abschnitt, a.daten, datei)
             _pruefe_geheimnisse(a.abschnitt, a.daten, datei)
             _pruefe_platzhalter(a.abschnitt, a.daten, datei)
+            _pruefe_platzhalterfelder(pfad, a.abschnitt, a.daten, datei)
             neu[a.abschnitt] = copy.deepcopy(dict(a.daten))
         hinweise += _umzug(pfad, neu, basis)
         for abschnitt, daten in neu.items():

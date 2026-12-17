@@ -59,7 +59,8 @@ class BetriebsfeldError(Einstellungsfehler):
 
 
 class PlatzhalterError(Einstellungsfehler):
-    """Ein ``${…}``, das nicht so in der Datei steht (D7, Prüfbefund H1)."""
+    """Ein ``${…}``, das nicht so in der Datei steht (D7, Prüfbefund H1), bzw. ein
+    anderer Wert an einem Blatt, das in der Datei ein Platzhalter ist (D7)."""
 
 
 class GeheimnisImKlartextError(Einstellungsfehler):

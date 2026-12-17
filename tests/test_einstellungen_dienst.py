@@ -335,6 +335,55 @@ def test_betriebsfeld_abgewiesen_und_aus_datei(u):
     assert wirksam(u, pfad, "pruefung")["archiv"] == "/srv/archiv"
 
 
+def test_platzhalter_feld_abgewiesen(u, monkeypatch):
+    """D7: Ein Blatt, das in der Datei ein Platzhalter ist, kommt aus der Umgebung —
+    ein anderer Wert dort wird abgewiesen (auch ``None``, im ganzen Abschnitt und im
+    Listenelement). Sonst entstünde still eine Version ohne Wirkung: Der Leser legt
+    das Blatt der Datei darüber. Fehlen darf es, gleich bleiben auch; die Meldung nennt
+    weder Wert noch Variable."""
+    from accounti.erechnung.versand import lade_versand
+
+    monkeypatch.setenv("SMTP_HOST", "smtp.betreiber.example")
+    monkeypatch.setenv("SMTP_PASS", "geheim")
+    pfad = u.konfig(
+        VERSAND.replace("host: smtp.muster.example", 'host: "${SMTP_HOST}"')
+        + "belegkanaele:\n  connectoren:\n"
+        + "    - name: portal\n      typ: json\n"
+        + "      basis_url: https://portal.example\n"
+        + '      kopfzeilen: {X-Key: "${PORTAL_KEY}"}\n'
+    )
+    setze(u, pfad, "versand.betreff", "Rechnung {nummer}")
+    (v,) = u.versionen("versand")
+    assert "host" not in v.daten["smtp"]
+
+    with pytest.raises(PlatzhalterError, match=r"versand\.smtp\.host") as fehler:
+        setze(u, pfad, "versand.smtp.host", "boese.example")
+    assert "boese.example" not in str(fehler.value)
+    assert "SMTP_HOST" not in str(fehler.value)
+    with pytest.raises(PlatzhalterError, match=r"versand\.smtp\.host"):
+        setze(u, pfad, "versand.smtp.host", None)
+    eigen = wirksam(u, pfad, "versand")
+    eigen["smtp"]["host"] = "boese.example"
+    with pytest.raises(PlatzhalterError, match=r"versand\.smtp\.host"):
+        abschnitt_setzen(u, pfad, "versand", eigen)
+    portal = wirksam(u, pfad, "belegkanaele")
+    portal["connectoren"][0]["kopfzeilen"]["X-Key"] = "fester-schluessel"
+    with pytest.raises(
+        PlatzhalterError, match=r"connectoren\[portal\]\.kopfzeilen\.X-Key"
+    ):
+        abschnitt_setzen(u, pfad, "belegkanaele", portal)
+    assert len(u.versionen()) == 1
+
+    setze(u, pfad, "versand.smtp.host", "${SMTP_HOST}")  # gleich der Datei: erlaubt
+    ohne = wirksam(u, pfad, "versand")
+    del ohne["smtp"]["host"]
+    abschnitt_setzen(u, pfad, "versand", ohne | {"betreff": "Rechnung {nummer}!"})
+    assert "host" not in u.versionen("versand")[-1].daten["smtp"]
+    assert wirksam(u, pfad, "versand")["smtp"]["host"] == "${SMTP_HOST}"
+    with mit_quelle(DatenbankQuelle(u.url)):
+        assert lade_versand(pfad).smtp.host == "smtp.betreiber.example"
+
+
 def test_eigener_platzhalter_abgewiesen(u, monkeypatch):
     """H1: Jedes ``${`` in neuen Daten, das nicht so in der Datei steht, wird
     abgewiesen; ``uebernehmen`` mit ``${SMTP_PASS}`` wie in der Datei geht, und das
