@@ -120,6 +120,7 @@ from accounti.einstellungen.pruefung import (
     HAUPTLADER,
     aufloesen,
     flach,
+    mit_umzug_der_datei,
     modell,
     querpruefungen,
     serialisiere,
@@ -410,8 +411,13 @@ def _umzug(
 ) -> list[str]:
     """``mandant.kontenrahmen`` (ältere Dateien) nach ``buchhaltung.kontenrahmen``
     (D16, G-M2): Die Version von ``mandant`` lässt ihn fallen, die von ``buchhaltung``
-    nimmt ihn auf, solange dort keiner steht — der wirksame Wert bleibt gleich. Ein
-    anderer Wert unter ``mandant`` ist ein Fehler (gehört nach ``buchhaltung``)."""
+    nimmt ihn auf, solange dort keiner steht — der wirksame Wert bleibt gleich.
+
+    Unter ``mandant`` gilt ein Wert als Basis, wenn er gleich dem der Version bzw.
+    Datei oder dem wirksamen ``buchhaltung.kontenrahmen`` ist: Er entfällt mit Hinweis
+    (wie ein unbekanntes Feld der Datei — so auch beim Übernehmen, nachdem die Version
+    ihn schon abgegeben hat; Prüfung P4b verhalten-3). Ein anderer Wert ist ein Fehler
+    (gehört nach ``buchhaltung``)."""
     hinweise: list[str] = []
     for von, nach in UMZUG.items():
         quelle, _, feld = von.partition(".")
@@ -419,7 +425,17 @@ def _umzug(
         wert: Any = FEHLT
         if quelle in neu and feld in neu[quelle]:
             wert = neu[quelle].pop(feld)
-            if not _gleich(wert, basis[quelle].get(feld, FEHLT)):
+            wirksam_ziel = lies_abschnitt(pfad, ziel).get(ziel_feld)
+            if wirksam_ziel is None:
+                wirksam_ziel = lies_abschnitt(pfad, quelle).get(feld)
+            # „fehlt“ zählt nur bei der Basis — sonst fiele ein gelöschter Wert still
+            # auf den Standard zurück
+            datei_wert = (datei_abschnitt(pfad, quelle) or {}).get(feld)
+            als_basis = [
+                basis[quelle].get(feld, FEHLT),
+                *(w for w in (datei_wert, wirksam_ziel) if w is not None),
+            ]
+            if not any(_gleich(wert, b) for b in als_basis):
                 raise ValidierungError(
                     [Feldfehler(von, f"gehört nach {nach}", "umzug")]
                 )
@@ -429,6 +445,8 @@ def _umzug(
             continue
         stand_ziel = neu.get(ziel) or gespeichert(pfad, ziel)[0]
         if stand_ziel.get(ziel_feld) is not None:
+            if quelle in neu:
+                hinweise.append(f"{von}: es gilt {nach} — nicht übernommen")
             continue
         if festgelegt(pfad, ziel):
             raise FestgelegtError(
@@ -1015,6 +1033,10 @@ def uebernehme_aus_datei(
         roh = datei_abschnitt(pfad, name)
         if roh is None:
             raise Einstellungsfehler(name, f"steht nicht in {pfad}")
+        # der Kontenrahmen, wie er in der Datei wirkt — nicht aus der Version von
+        # mandant, die ihn schon abgegeben hat (Prüfung P4b verhalten-3)
+        roh, umzug = mit_umzug_der_datei(pfad, name, roh)
+        hinweise += umzug
         _, version = gespeichert(pfad, name)
         aenderungen.append(Aenderung(name, roh, version))
     if not aenderungen:

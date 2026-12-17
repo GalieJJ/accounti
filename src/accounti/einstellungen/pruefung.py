@@ -874,13 +874,38 @@ def _vergleichsform(
     return _ohne_betrieb_und_geheimnis(abschnitt, flach(normalform(roh)))
 
 
+def mit_umzug_der_datei(
+    pfad: Path, abschnitt: str, daten: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Ein Abschnitt der Datei, wie er in der Datei wirkt — mit dem Umzug (G-M2, D16)
+    auf der Seite der Datei: Fehlt ``buchhaltung.kontenrahmen``, gilt
+    ``mandant.kontenrahmen`` **der Datei** (so liest ``lade_buchhaltung`` die Datei),
+    nicht der Stand der Datenbank, aus dem der Umzug ihn schon entfernt hat (Prüfung
+    P4b verhalten-3). Dazu die Hinweise."""
+    neu = dict(daten)
+    hinweise: list[str] = []
+    for von, nach in UMZUG.items():
+        quelle, _, feld = von.partition(".")
+        ziel, _, ziel_feld = nach.partition(".")
+        if abschnitt != ziel or neu.get(ziel_feld) is not None:
+            continue
+        wert = (datei_abschnitt(pfad, quelle) or {}).get(feld)
+        if wert is None:
+            continue
+        neu[ziel_feld] = wert
+        hinweise.append(f"{von} der Datei als {nach} übernommen")
+    return neu, hinweise
+
+
 def abweichend(pfad: str | Path, abschnitt: str) -> bool:
     """Weicht der Abschnitt der Datei normalisiert vom gespeicherten Stand ab (D23)?
-    Ein Abschnitt, der in der Datei fehlt, weicht nicht ab."""
+    Ein Abschnitt, der in der Datei fehlt, weicht nicht ab; die Datei gilt mit ihrem
+    eigenen ``mandant.kontenrahmen`` (``mit_umzug_der_datei``)."""
     pfad = Path(pfad)
     datei = datei_abschnitt(pfad, abschnitt)
     if datei is None:
         return False
+    datei, _ = mit_umzug_der_datei(pfad, abschnitt, datei)
     gespeichert_, version = gespeichert(pfad, abschnitt)
     if version == 0:
         return False

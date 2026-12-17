@@ -1254,6 +1254,38 @@ def test_uebernehmen_mit_grund(welt):
     assert v.daten["rechnung"]["zahlungsziel_tage"] == 14
 
 
+def test_rat_aus_pruefen_mit_altvorlage_haelt_skr04(welt):
+    """Prüfung P4b verhalten-3: Altvorlage (``mandant.kontenrahmen: SKR04``,
+    ``buchhaltung`` ohne). Nach einer Änderung an ``mandant`` folgt der Betreiber dem
+    Rat aus ``pruefen`` — ``uebernehmen --aus-datei buchhaltung``, dann ``mandant``:
+    Beides gelingt, der Kontenrahmen bleibt SKR04."""
+    from accounti.konfiguration import lade_buchhaltung
+    from tests.test_einstellungen_dienst import ALTVORLAGE
+
+    welt.schreibe(ALTVORLAGE)
+    grund = ("--grund", "g")
+    r = welt.run(
+        "einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage", "21", *grund
+    )
+    assert r.exit_code == 0, r.output
+    welt.schreibe(
+        ALTVORLAGE.replace("skonto_karenz_tage: 3", "skonto_karenz_tage: 5").replace(
+            "zahlungsziel_tage: 14}", "zahlungsziel_tage: 30}"
+        )
+    )
+    r = welt.run("einstellungen", "pruefen")
+    assert "uebernehmen --aus-datei buchhaltung" in text(r), r.output
+    for abschnitt in ("buchhaltung", "mandant"):
+        r = welt.run("einstellungen", "uebernehmen", "--aus-datei", abschnitt, *grund)
+        assert r.exit_code == 0, r.output
+        assert f"{abschnitt}: Version 2 gespeichert" in text(r)
+    with mit_quelle(DatenbankQuelle(welt.url)):
+        assert lade_buchhaltung(welt.konfig).kontenrahmen == "SKR04"
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "--aus-datei" not in text(r)
+
+
 # ---------------------------------------------------------------------------
 # pruefen (Schritt 13, M9)
 # ---------------------------------------------------------------------------

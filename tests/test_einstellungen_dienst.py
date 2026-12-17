@@ -735,6 +735,110 @@ def test_umzug_bei_festgelegter_buchhaltung_fehler(u):
     assert u.versionen() == []
 
 
+# Altvorlage bis #32 (git show 5138ec1:config/accounti.example.yaml): der Kontenrahmen
+# unter mandant, ein buchhaltung-Abschnitt ohne ihn (Prüfung P4b verhalten-3)
+ALTVORLAGE = (
+    MANDANT
+    + "  kontenrahmen: SKR04\n"
+    + "buchhaltung:\n  standard_zahlungsziel_tage: 14\n  skonto_karenz_tage: 3\n"
+)
+
+
+def _kontenrahmen_und_abweichungen(u: Umgebung, pfad: Path) -> tuple[str, list[str]]:
+    from accounti.einstellungen.pruefung import abweichungen
+
+    with mit_quelle(DatenbankQuelle(u.url)):
+        return lade_buchhaltung(pfad).kontenrahmen, abweichungen(pfad)
+
+
+def _raete(u: Umgebung, pfad: Path) -> list[str]:
+    from accounti.einstellungen.pruefung import pruefe_alles
+
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        return [b.text for b in pruefe_alles(s, pfad) if "uebernehmen" in b.text]
+
+
+def test_rat_aus_pruefen_haelt_den_kontenrahmen(u):
+    """Nach dem Umzug weicht ``buchhaltung`` der Datei nicht ab: Die Datei liest
+    ``lade_buchhaltung`` mit ihrem eigenen ``mandant.kontenrahmen``. Wer trotzdem
+    (oder nach einer echten Änderung der Datei) ``uebernehmen --aus-datei
+    buchhaltung`` ausführt, behält SKR04 — nicht still SKR03."""
+    pfad = u.konfig(ALTVORLAGE)
+    ergebnis = setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21)
+    assert ergebnis.versionen == {"mandant": 1, "buchhaltung": 1}
+    assert _kontenrahmen_und_abweichungen(u, pfad) == ("SKR04", ["mandant"])
+    assert not any("--aus-datei buchhaltung" in r for r in _raete(u, pfad))
+    ergebnis = uebernehmen(u, pfad, ["buchhaltung"])
+    assert _kontenrahmen_und_abweichungen(u, pfad) == ("SKR04", ["mandant"])
+    assert ergebnis.versionen == {}
+    pfad.write_text(
+        ALTVORLAGE.replace("skonto_karenz_tage: 3", "skonto_karenz_tage: 5"),
+        encoding="utf-8",
+    )
+    assert _kontenrahmen_und_abweichungen(u, pfad) == (
+        "SKR04",
+        ["mandant", "buchhaltung"],
+    )
+    ergebnis = uebernehmen(u, pfad, ["buchhaltung"])
+    assert ergebnis.versionen == {"buchhaltung": 2}
+    assert any(
+        "mandant.kontenrahmen der Datei" in h and "buchhaltung.kontenrahmen" in h
+        for h in ergebnis.hinweise
+    ), ergebnis.hinweise
+    assert u.versionen("buchhaltung")[-1].daten["kontenrahmen"] == "SKR04"
+    assert _kontenrahmen_und_abweichungen(u, pfad) == ("SKR04", ["mandant"])
+
+
+def test_volle_uebernahme_der_altvorlage_ohne_abweichung(u):
+    """Direkt nach ``uebernehmen --aus-datei`` (alle) weicht nichts ab."""
+    pfad = u.konfig(ALTVORLAGE)
+    ergebnis = uebernehmen(u, pfad)
+    assert ergebnis.versionen == {"mandant": 1, "buchhaltung": 1}
+    assert _kontenrahmen_und_abweichungen(u, pfad) == ("SKR04", [])
+    assert "kontenrahmen" not in u.versionen("mandant")[0].daten
+
+
+@pytest.mark.parametrize(
+    "beide", [False, True], ids=["nur_unter_mandant", "an_beiden_stellen"]
+)
+def test_uebernahme_von_mandant_nach_dem_umzug(u, beide):
+    """Nach dem Umzug steht der Kontenrahmen nicht mehr in der Version von
+    ``mandant``; die Datei führt ihn dort weiter. ``uebernehmen --aus-datei mandant``
+    gelingt (der Wert der Datei entfällt mit Hinweis), statt dauerhaft an „gehört
+    nach buchhaltung.kontenrahmen“ zu scheitern."""
+    datei = ALTVORLAGE
+    if beide:
+        datei = datei.replace("buchhaltung:\n", "buchhaltung:\n  kontenrahmen: SKR04\n")
+    pfad = u.konfig(datei)
+    setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21)
+    pfad.write_text(
+        datei.replace("zahlungsziel_tage: 14}", "zahlungsziel_tage: 30}"),
+        encoding="utf-8",
+    )
+    ergebnis = uebernehmen(u, pfad, ["mandant"])
+    assert ergebnis.versionen == {"mandant": 2}
+    assert any("mandant.kontenrahmen" in h for h in ergebnis.hinweise)
+    neu = u.versionen("mandant")[-1].daten
+    assert "kontenrahmen" not in neu and neu["rechnung"]["zahlungsziel_tage"] == 30
+    assert _kontenrahmen_und_abweichungen(u, pfad) == ("SKR04", [])
+
+
+def test_anderer_kontenrahmen_unter_mandant_bleibt_ein_fehler(u):
+    """Ein Wert unter ``mandant``, der weder in Version noch Datei steht und nicht
+    der wirksame ist, gehört weiter nach ``buchhaltung`` (Fehler, keine Version)."""
+    pfad = u.konfig(ALTVORLAGE)
+    geleert = wirksam(u, pfad, "mandant") | {"kontenrahmen": None}
+    with pytest.raises(ValidierungError, match="gehört nach buchhaltung"):
+        abschnitt_setzen(u, pfad, "mandant", geleert)  # fiele sonst auf SKR03
+    assert u.versionen() == []
+    setze(u, pfad, "mandant.rechnung.zahlungsziel_tage", 21)
+    daten = wirksam(u, pfad, "mandant") | {"kontenrahmen": "SKR03"}
+    with pytest.raises(ValidierungError, match="gehört nach buchhaltung"):
+        abschnitt_setzen(u, pfad, "mandant", daten)
+    assert [v.version for v in u.versionen("mandant")] == [1]
+    assert _kontenrahmen_und_abweichungen(u, pfad)[0] == "SKR04"
+
+
 # ---------------------------------------------------------------------------
 # Validierung über die Lader, Zurechnung, Querprüfungen (A44, D16, M3, M5, M10)
 # ---------------------------------------------------------------------------
