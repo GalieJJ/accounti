@@ -78,6 +78,13 @@ ZIEL_HOST_K2: dict[str, set[str]] = {
     },
     "llm": {"provider", "model"},
 }
+# Ergänzung von Anhang A (Prüfung P4b fach-2, fach-5): Empfänger der Steuerzahlungen
+# (der Kreditor „Finanzamt“ entsteht aus Name und IBAN) und Felder, die Steuersatz
+# bzw. Lieferschwelle entscheiden
+STEUER_K2: dict[str, set[str]] = {
+    "elster": {"finanzamt"},
+    "integrationen": {"ermaessigte_artikel", "eu_fernverkaeufe_sonstige"},
+}
 # Anhang A, „K3 (solange … an ist)“: (Feld, Vergleicher, Kontrolle)
 ANHANG_A_K3 = {
     ("zahlung.vier_augen", "aus", "zahlung.vier_augen"),
@@ -96,7 +103,7 @@ AUS = {"zahlung.vier_augen": False, "elster.vier_augen": False}
 def _k2_muster() -> set[str]:
     return {
         f"{abschnitt}.{feld}"
-        for tabelle in (ANHANG_A_K2, ZIEL_HOST_K2)
+        for tabelle in (ANHANG_A_K2, ZIEL_HOST_K2, STEUER_K2)
         for abschnitt, felder in tabelle.items()
         for feld in felder
     }
@@ -191,6 +198,67 @@ def test_ziel_host_ist_k2(muster):
     abschnitt, _, feld = muster.partition(".")
     bewertung = stufe(abschnitt, _mit_wert(feld, "a"), _mit_wert(feld, "b"), AUS)
     assert bewertung.stufe == "K2"
+
+
+@pytest.mark.parametrize(
+    ("feld", "alt", "neu"),
+    [
+        ("elster.finanzamt.iban", "DE02120300000000202051", "DE89370400440532013000"),
+        ("elster.finanzamt.name", "Finanzamt Mitte", "Finanzamt Fremd"),
+        ("integrationen.ermaessigte_artikel", [], ["SKU-19"]),
+        ("integrationen.eu_fernverkaeufe_sonstige", {}, {"2026": "0"}),
+    ],
+)
+def test_steuerzahlung_und_steuersatz_sind_k2(feld, alt, neu):
+    """Prüfung P4b fach-2/fach-5 (Ergänzung von Anhang A): Name und IBAN des
+    Finanzamts ergeben den Kreditor der Zahllast; ermäßigte Artikel und sonstige
+    EU-Fernverkäufe entscheiden Steuersatz bzw. Lieferschwelle — ohne Code nicht."""
+    abschnitt, _, rest = feld.partition(".")
+    bewertung = stufe(abschnitt, _mit_wert(rest, alt), _mit_wert(rest, neu), AUS)
+    assert bewertung.stufe == "K2", feld
+    assert bewertung.k2 and all(p.startswith(feld) for p in bewertung.k2)
+
+
+def _ibanfelder(praefix: str, typ: Any) -> set[str]:
+    """Pfade (Datei-Schlüssel) aller Felder ``iban`` unter ``typ`` — ``[]`` für
+    Listenelemente, ``*`` für Werte einer Zuordnung."""
+    gefunden: set[str] = set()
+    for kandidat in (typ, *typing.get_args(typ)):
+        if isinstance(kandidat, type) and issubclass(kandidat, BaseModel):
+            for name, f in kandidat.model_fields.items():
+                pfad = f"{praefix}.{f.alias or name}"
+                if (f.alias or name) == "iban":
+                    gefunden.add(pfad)
+                gefunden |= _ibanfelder(pfad, f.annotation)
+        elif typing.get_origin(kandidat) in (list, dict):
+            zusatz = "[]" if typing.get_origin(kandidat) is list else ".*"
+            gefunden |= _ibanfelder(praefix + zusatz, _innen(kandidat))
+    return gefunden
+
+
+def test_jede_iban_ist_meldepflichtig_und_k2():
+    """Prüfung P4b fach-2: Jede IBAN der Einstellungen ist ein Zahlungsziel — sie
+    steht unter einem meldepflichtigen Feld (A60) und ist K2 (ohne Code nicht
+    änderbar). Eine neue IBAN in einem Modell macht den Test rot."""
+    from accounti.einstellungen.inventar import MELDEPFLICHTIG
+
+    alle = {
+        iban
+        for abschnitt, punktname in MODELL.items()
+        if "[" not in abschnitt
+        for iban in _ibanfelder(abschnitt, aufloesen(punktname))
+    }
+    assert alle == {
+        "mandant.bank.iban",
+        "elster.finanzamt.iban",
+        "zahlung.auftraggeber.iban",
+    }
+    for iban in sorted(alle):
+        assert any(iban == m or iban.startswith(f"{m}.") for m in MELDEPFLICHTIG), iban
+        abschnitt, _, rest = iban.partition(".")
+        alt = _mit_wert(rest, "DE02120300000000202051")
+        neu = _mit_wert(rest, "DE89370400440532013000")
+        assert stufe(abschnitt, alt, neu, AUS).stufe == "K2", iban
 
 
 def test_k2_nennt_das_listenelement():

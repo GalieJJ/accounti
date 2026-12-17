@@ -104,6 +104,13 @@ K2_FELDER: frozenset[str] = frozenset(
         "belegkanaele.connectoren[].kopfzeilen",
         "llm.provider",
         "llm.model",
+        # Ergänzung von Anhang A (Prüfung P4b fach-2): Name und IBAN des Finanzamts
+        # ergeben den Kreditor, an den der Zahlungslauf die Zahllast überweist
+        "elster.finanzamt",
+        # Ergänzung von Anhang A (Prüfung P4b fach-5): Steuersatz der Marktplatzerlöse
+        # (7 % statt 19 %) und Lieferschwelle nach § 3c Abs. 4 UStG
+        "integrationen.ermaessigte_artikel",
+        "integrationen.eu_fernverkaeufe_sonstige",
     }
 )
 
