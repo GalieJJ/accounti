@@ -12,8 +12,11 @@ E6, A59, Anhang A mit der Ergänzung D26).
 ``stufe(abschnitt, alt, neu, kontrollen)`` vergleicht den wirksamen Abschnitt vor und
 nach der Änderung — in der Regel das Ergebnis des Hauptladers (``typisiert``: Werte
 wie im Modell, Standards eingesetzt). Scheitert der Lader, kommen die Rohabschnitte
-(``typisiert=False``): Ein fehlender Wert ist dann der Standard des Modells, und was
-sich nicht deuten lässt, gilt als Lockerung (fail-closed).
+(``typisiert=False``): Ein Feldname, den das Modell neben dem Datei-Schlüssel annimmt
+(``oss_roh``), steht dann vor dem Abgleich unter dem Datei-Schlüssel (``kanonisch``,
+Prüfung P4b sicher-4); ein fehlender Wert ist der Standard des Modells, und was sich
+nicht deuten lässt, gilt als Lockerung (fail-closed). Ist eine Seite typisiert und
+die andere roh, entscheidet der Dienst (K2, fail-closed).
 
 **Pfade** wie im Inventar: Datei-Schlüssel mit Punkt; eine Angabe deckt den ganzen
 Teilbaum darunter, ``x[]`` jedes Element der Liste ``x`` (über ``name``), ``*`` jeden
@@ -398,12 +401,21 @@ def _wert(werte: Mapping[str, Any], feld: str, typisiert: bool) -> Any:
     return wert
 
 
+def _kanonisch(abschnitt: str, werte: Mapping[str, Any]) -> dict[str, Any]:
+    """Rohwerte mit Datei-Schlüsseln statt Feldnamen (der Alias gewinnt)."""
+    from accounti.einstellungen.pruefung import kanonisch
+
+    return kanonisch(abschnitt, werte)
+
+
 def kontrolle_an(feld: str, werte: Mapping[str, Any], *, typisiert: bool) -> bool:
     """Ist die Kontrolle ``feld`` in ``werte`` (der wirksame Abschnitt) an? Kennt das
     Modell das Feld nicht, ist sie aus (``elster.vier_augen`` vor P4c); ein Rohwert,
     der sich nicht deuten lässt, gilt als an (fail-closed)."""
     if _modellfeld(feld) is None:
         return False
+    if not typisiert:
+        werte = _kanonisch(feld.partition(".")[0], werte)
     wert = _wert(werte, feld, typisiert)
     if wert is FEHLT:
         return False
@@ -425,6 +437,8 @@ def stufe(
 ) -> Bewertung:
     """Stufe der Änderung von ``alt`` nach ``neu`` (wirksamer Abschnitt, ohne Kopf).
     ``kontrollen``: Kontrolle → im **alten** wirksamen Stand an?"""
+    if not typisiert:  # Rohwerte: Feldnamen unter den Datei-Schlüssel (sicher-4)
+        alt, neu = _kanonisch(abschnitt, alt), _kanonisch(abschnitt, neu)
     geaendert = list(_unterschiede(dict(alt), dict(neu)))
     muster = _muster(abschnitt)
     k2 = tuple(

@@ -539,6 +539,13 @@ class _Vergleich:
             return ta, tn, True
         return ra, rn, False
 
+    def gemischt(self, abschnitt: str) -> bool:
+        """Liefert der Hauptlader nur auf einer Seite ein Ergebnis (der Abschnitt wird
+        gültig bzw. ungültig)? Dann vergleicht ``paar`` Rohwerte, obwohl eine Seite
+        wirkt, wie das Modell sie liest (Prüfung P4b sicher-4)."""
+        (ta, _), (tn, _) = self._lies(abschnitt, False), self._lies(abschnitt, True)
+        return (ta is None) != (tn is None)
+
     def vorher(self, abschnitt: str) -> tuple[dict[str, Any], bool]:
         typisiert, roh = self._lies(abschnitt, False)
         return (typisiert, True) if typisiert is not None else (roh, False)
@@ -546,7 +553,8 @@ class _Vergleich:
 
 def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     """Die höchste Stufe über alle geänderten Abschnitte (E6, Anhang A). Ob eine
-    Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``)."""
+    Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``). Wird ein
+    Abschnitt gültig bzw. ungültig, ist die Änderung mindestens K2 (``gemischt``)."""
     kontrollen: dict[str, bool] = {}
     for regel in stufen.LOCKERUNGEN:
         if _kopf(regel.feld) not in vergleich.neu or regel.kontrolle in kontrollen:
@@ -559,6 +567,11 @@ def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     for abschnitt in vergleich.neu:
         alt, neu, typisiert = vergleich.paar(abschnitt)
         bewertung |= stufen.stufe(abschnitt, alt, neu, kontrollen, typisiert=typisiert)
+        if vergleich.gemischt(abschnitt):
+            # vorher gültig, nachher nicht (oder umgekehrt): fail-closed mindestens
+            # K2 für den ganzen Abschnitt — sonst ginge ein K2-Feld über einen
+            # ungültigen Zwischenstand ohne Code durch (Prüfung P4b sicher-4)
+            bewertung |= stufen.Bewertung("K2", (abschnitt,))
     return bewertung
 
 

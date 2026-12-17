@@ -440,6 +440,36 @@ def test_rohwerte_klar_verschaerft_keine_lockerung(feld, alt, neu):
 
 
 @pytest.mark.parametrize(
+    ("abschnitt", "alt", "neu", "erwartet"),
+    [
+        ("mandant", {}, {"oss_roh": True}, ("K2", ("mandant.oss",))),
+        ("mandant", {"oss": False}, {"oss_roh": True}, ("K2", ("mandant.oss",))),
+        ("mandant", {"oss_roh": False}, {"oss_roh": True}, ("K2", ("mandant.oss",))),
+        # stehen beide da, gilt der Alias (wie beim Lesen): keine Änderung
+        ("mandant", {"oss": False}, {"oss": False, "oss_roh": True}, ("K1", ())),
+        (
+            "elster",
+            {"voranmeldungszeitraum": "monat"},
+            {"voranmeldungszeitraum_roh": "quartal"},
+            ("K2", ("elster.voranmeldungszeitraum",)),
+        ),
+        (
+            "abschluss",
+            {},
+            {"gewinnermittlung_roh": "bilanz"},
+            ("K2", ("abschluss.gewinnermittlung",)),
+        ),
+    ],
+)
+def test_rohvergleich_kennt_den_feldnamen(abschnitt, alt, neu, erwartet):
+    """Prüfung P4b sicher-4: Im Rohvergleich (der Lader scheitert) stehen die
+    Schlüssel vor dem Abgleich mit den K2-Feldern unter dem Datei-Schlüssel — unter
+    dem Feldnamen (``oss_roh``, ``populate_by_name``) wäre ein K2-Feld sonst K1."""
+    bewertung = stufe(abschnitt, alt, neu, AUS, typisiert=False)
+    assert (bewertung.stufe, bewertung.k2) == erwartet
+
+
+@pytest.mark.parametrize(
     ("werte", "typisiert", "an"),
     [
         ({"vier_augen": True}, True, True),
@@ -451,6 +481,20 @@ def test_rohwerte_klar_verschaerft_keine_lockerung(feld, alt, neu):
 )
 def test_kontrolle_an(werte, typisiert, an):
     assert stufen.kontrolle_an("zahlung.vier_augen", werte, typisiert=typisiert) is an
+
+
+@pytest.mark.parametrize(
+    ("werte", "an"),
+    [
+        ({"oss_roh": True}, True),
+        ({"oss": False, "oss_roh": True}, False),  # der Alias gewinnt
+        ({"oss": True, "oss_roh": False}, True),
+    ],
+)
+def test_kontrolle_an_liest_rohwerte_wie_das_modell(werte, an):
+    """Prüfung P4b sicher-4: Eine Kontrolle mit Alias (heute keine — ``mandant.oss``
+    steht hier für ein künftiges Feld) liest Rohwerte auch unter dem Feldnamen."""
+    assert stufen.kontrolle_an("mandant.oss", werte, typisiert=False) is an
 
 
 def test_kontrolle_ohne_feld_im_modell_ist_aus():

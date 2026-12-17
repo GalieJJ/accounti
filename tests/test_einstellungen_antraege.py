@@ -30,6 +30,7 @@ from accounti.einstellungen.dienst import (
     bestaetige_antrag,
     lehne_antrag_ab,
     recht_zum_ablehnen,
+    setze_abschnitt,
     setze_feld,
     speichere,
     uebernehme_aus_datei,
@@ -138,6 +139,31 @@ def setze(
     return ergebnis
 
 
+def abschnitt(
+    u: Umgebung,
+    pfad: Path,
+    name: str,
+    daten: dict,
+    *,
+    bestaetigung: Bestaetigung = ANNA,
+):
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = setze_abschnitt(
+            s,
+            pfad,
+            name,
+            daten,
+            person="anna",
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=bestaetigung,
+            berechtigte=mit_benutzern,
+            jetzt=JETZT,
+        )
+        s.commit()
+    return ergebnis
+
+
 def bestaetige(
     u: Umgebung,
     pfad: Path,
@@ -213,6 +239,51 @@ def test_k2_ohne_bestaetigung_scheitert(u):
         u, pfad, "mandant.rechnung.zahlungsziel_tage", 21, bestaetigung=SITZUNG
     ).versionen == {"mandant": 1}
     assert setze(u, pfad, "mandant.ust_id", "DE987654321").versionen == {"mandant": 2}
+
+
+def test_gueltig_ungueltig_wechsel_ist_k2(u):
+    """Prüfung P4b sicher-4: Ist der Abschnitt vorher gültig und danach nicht (oder
+    umgekehrt), vergleichen die Stufen nicht Gleiches mit Gleichem — fail-closed K2,
+    auch wenn sich nur K1-Felder ändern. Sonst ginge ein K2-Feld über einen
+    unvollständigen Zwischenstand in zwei Schritten ohne Code durch."""
+    pfad = u.konfig(MANDANT)
+    ohne_email = {k: v for k, v in MANDANT_DATEN.items() if k != "email"}
+    ohne_email["rechnung"] = {"zahlungsziel_tage": 21}
+    with pytest.raises(BestaetigungNoetig) as fehler:  # gültig → unvollständig
+        abschnitt(u, pfad, "mandant", ohne_email, bestaetigung=SITZUNG)
+    assert fehler.value.stufe == "K2" and fehler.value.felder == ["mandant"]
+    assert u.versionen() == []
+    assert abschnitt(u, pfad, "mandant", ohne_email).versionen == {"mandant": 1}
+    with pytest.raises(BestaetigungNoetig):  # unvollständig → gültig
+        setze(u, pfad, "mandant.email", "neu@muster.example", bestaetigung=SITZUNG)
+    assert len(u.versionen()) == 1
+    # unvollständig → unvollständig: beide Seiten roh, K1 bleibt ohne Code
+    assert setze(
+        u, pfad, "mandant.rechnung.zahlungsziel_tage", 30, bestaetigung=SITZUNG
+    ).versionen == {"mandant": 2}
+
+
+def test_oss_unter_dem_feldnamen_in_zwei_schritten_ohne_code(u):
+    """Prüfung P4b sicher-4, Szenario des Prüfberichts: Eine Sitzung ohne Code
+    (``k2=False``, ab P5) wollte OSS über ``oss_roh`` und einen unvollständigen
+    Zwischenstand ohne Code einschalten. Schritt 1 scheitert schon — der Feldname
+    wird abgewiesen (auch mit Code), ohne ihn braucht der Wechsel gültig →
+    unvollständig den Code; OSS bleibt aus."""
+    from accounti.konfiguration import lade_firma
+
+    pfad = u.konfig(MANDANT)
+    schritt_1 = {k: v for k, v in MANDANT_DATEN.items() if k != "email"}
+    with pytest.raises(ValidierungError, match="heißt es mandant.oss"):
+        abschnitt(u, pfad, "mandant", schritt_1 | {"oss_roh": True})
+    with pytest.raises((ValidierungError, BestaetigungNoetig)):
+        abschnitt(
+            u, pfad, "mandant", schritt_1 | {"oss_roh": True}, bestaetigung=SITZUNG
+        )
+    with pytest.raises(BestaetigungNoetig):
+        abschnitt(u, pfad, "mandant", schritt_1 | {"oss": True}, bestaetigung=SITZUNG)
+    assert u.versionen() == []
+    with mit_quelle(DatenbankQuelle(u.url)):
+        assert lade_firma(pfad).oss_am(date(2026, 12, 1)) is False
 
 
 def test_bestaetigung_muss_zusammenpassen():
