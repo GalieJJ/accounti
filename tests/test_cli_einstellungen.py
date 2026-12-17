@@ -644,6 +644,37 @@ def test_antrag_bestaetigen_zweite_person(welt, monkeypatch):
     assert (antrag.status, antrag.entschieden_von) == ("bestaetigt", "bert")
 
 
+def test_bestaetigen_gibt_den_angezeigten_hash_weiter(welt, monkeypatch):
+    """Prüfung P4b tests-9 (N14): Die CLI übergibt dem Dienst den Hash des Antrags,
+    den sie vor der Code-Abfrage angezeigt hat — in der Fachprobe und beim
+    Bestätigen."""
+    from accounti.einstellungen import dienst
+
+    personen = _mit_freigebern(welt, monkeypatch)
+    assert _lockern(welt, personen).exit_code == 0
+    (antrag,) = welt.antraege()
+    gesehen: list[str | None] = []
+    echt = dienst.bestaetige_antrag
+
+    def spion(*argumente, **kw):
+        gesehen.append(kw.get("inhalt_hash"))
+        return echt(*argumente, **kw)
+
+    monkeypatch.setattr(dienst, "bestaetige_antrag", spion)
+    r = welt.run(
+        "einstellungen",
+        "antraege",
+        "bestaetigen",
+        "1",
+        eingabe=personen["bert"].codes.pop() + "\n",
+        env={"ACCOUNTI_BENUTZER": "bert"},
+    )
+    assert r.exit_code == 0, r.output
+    angezeigt = r.output.split("Hash: ", 1)[1].split()[0]
+    assert len(angezeigt) == 12 and antrag.inhalt_hash.startswith(angezeigt)
+    assert gesehen == [antrag.inhalt_hash, antrag.inhalt_hash]  # Fachprobe, echt
+
+
 def test_antrag_selbst_bestaetigen_abgewiesen(welt, monkeypatch):
     """Die antragstellende Person bestätigt nicht selbst — auch mit dem Recht; der
     Fehler kommt vor dem Code (Fachprobe)."""
