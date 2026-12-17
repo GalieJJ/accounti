@@ -43,14 +43,30 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Organisationsunterlagen (10 Jahre, nie ausgesondert) im Aufbewahrungsbericht; Geheimnisse nur
   als Chiffrat. Migration `7741b6c9930b_add_trigger_einstellungsantraege`: Trigger unter SQLite
   und PostgreSQL — ein Antrag ändert sich nur einmal aus „offen“ und wird nie gelöscht oder
-  ersetzt (nur Trigger; das Downgrade geht auch mit Anträgen).
+  ersetzt (nur Trigger; das Downgrade geht auch mit Anträgen). **Nach der gegnerischen Prüfung
+  von P4b** (Abschnitt im Plan): Feldnamen der Modelle (`oss_roh` u. a.) lassen sich nicht
+  setzen und hebeln keine Sperre mehr aus; Sperren sind fail-closed (ein ungültiger Stand oder
+  ein unlesbarer Wert hebt sie nicht auf, „nicht prüfbar“), und auch eine bloß freigegebene
+  USt-VA sperrt das Quartal für `mandant.oss`; Steuerzeichen im Grund werden abgewiesen, die CLI
+  maskiert Freitext aus der Datenbank, und die Anzeige eines Antrags nennt den Grund vor der
+  Änderung; das Recht zum Bestätigen folgt aus der Kontrolle, nicht aus dem gespeicherten
+  Antrag; `elster.finanzamt` und die Steuersatzfelder in `integrationen` sind K2 (Spec Anhang
+  A ergänzt); „Meldepflichtige Änderung“ nur bei echter Änderung (nicht mehr für unveränderte
+  Bankdaten der ersten Version); `setzen` nennt eine fehlende Datei und eine unvollständige
+  Version und weist bei einem Einzelwert für ein Periodenfeld darauf hin, dass er für alle
+  Zeiträume gilt; ein Webhook-Kanal ohne Adresse und Geheimnis gibt Hinweis bzw. Warnung;
+  `uebernehmen --aus-datei` ohne Datei ist ein Fehler (Exit 1); `pruefen` kennt eingerichtete
+  Bankkonten; nach dem Kontenrahmen-Umzug kippt `uebernehmen --aus-datei buchhaltung` den
+  Kontenrahmen nicht mehr still zurück; ist die Datenbank einer Gesellschaft nicht lesbar, nennt
+  `serve` sie „nicht prüfbar“ und startet trotzdem.
 - **Benutzerhandbuch** unter `docs/handbuch/` (Startseite `docs/handbuch/README.md`, im
   README verlinkt): zwölf Kapitel von Einstieg und Einrichtung über Belege, Bank und
   Kontierung, Prüfen und Freigeben, Rechnungen und offene Posten, Zahlungen und Mahnwesen,
   Steuern, Abschluss und GoBD, Integrationen und Web-Oberfläche bis zu Betrieb und
   Sicherheit, dazu ein Glossar. Jede Funktion mit Bedienweg (CLI oder Browser), Abläufen als
   Schritte, Optionen und Einstellungen, Rechtsgrundlagen, „Grenzen“ und „Häufige Fehler“;
-  Geplantes (Baustein 10c, P2–P7) ist als geplant gekennzeichnet. Stand: `main` nach P4a.
+  Geplantes (Baustein 10c, P2, P3, P4c, P5–P7) ist als geplant gekennzeichnet. Stand: `main`
+  nach P4b.
 - **Einstellungen: Lesen aus der Datenbank** (Baustein 10c, Paket P4a): Tabellen
   `einstellungen` (nur anfügende Versionen je Abschnitt mit Person, Grund, Quelle und
   Hash-Kette je Abschnitt; SQLite- und PostgreSQL-Trigger gegen Ändern und Löschen, unter
@@ -444,6 +460,13 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 - `accounti journal pruefen` vergleicht Einstellungsänderungen, Anträge und festgehaltene
   Standards feldweise — ihre Einträge tragen nur die geänderten Felder (Baustein 10c, P4b).
+- **`liste.pfad` und `datei.pfad` eines Beleg-Connectors müssen relativ zu `basis_url` sein**
+  (Baustein 10c, P4b, gegnerische Prüfung sicher-5): Ein absoluter oder mit `//` beginnender
+  Pfad lenkte den Zugang (`{zugang}` in den Kopfzeilen) an einen anderen Host. Er wird jetzt
+  beim Speichern abgewiesen, `einstellungen pruefen` meldet ihn, und der Abruf bricht ab
+  (`KanalError`, ohne Zugang in der Meldung). Vor dem Update die Pfade in
+  `belegkanaele.connectoren` prüfen. Auch die übrigen Regeln des Connectors (`https`, keine
+  Zugangsdaten im Klartext) prüfen jetzt schon das Speichern und `pruefen`, nicht erst der Abruf.
 - `elster.eric.pin_datei` ist keine Pflicht mehr: ohne PIN-Datei gilt das Geheimnis
   `elster.pin` (die Datei geht vor; fehlt beides, nennt der Grund beide Wege).
   `aufgaben.benachrichtigung.webhook.url` darf in der Datei fehlen, wenn das Geheimnis gesetzt
