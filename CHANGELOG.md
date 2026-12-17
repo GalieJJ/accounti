@@ -8,6 +8,13 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Benutzerhandbuch** unter `docs/handbuch/` (Startseite `docs/handbuch/README.md`, im
+  README verlinkt): zwölf Kapitel von Einstieg und Einrichtung über Belege, Bank und
+  Kontierung, Prüfen und Freigeben, Rechnungen und offene Posten, Zahlungen und Mahnwesen,
+  Steuern, Abschluss und GoBD, Integrationen und Web-Oberfläche bis zu Betrieb und
+  Sicherheit, dazu ein Glossar. Jede Funktion mit Bedienweg (CLI oder Browser), Abläufen als
+  Schritte, Optionen und Einstellungen, Rechtsgrundlagen, „Grenzen“ und „Häufige Fehler“;
+  Geplantes (Baustein 10c, P2–P7) ist als geplant gekennzeichnet. Stand: `main` nach P4a.
 - **Einstellungen: Lesen aus der Datenbank** (Baustein 10c, Paket P4a): Tabellen
   `einstellungen` (nur anfügende Versionen je Abschnitt mit Person, Grund, Quelle und
   Hash-Kette je Abschnitt; SQLite- und PostgreSQL-Trigger gegen Ändern und Löschen, unter
