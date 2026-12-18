@@ -15,6 +15,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import click
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 from typer.testing import CliRunner
@@ -211,8 +212,10 @@ def test_mit_datei_kein_hinweis(welt):
 
 def test_setzen_ohne_grund_fehler(welt):
     r = welt.run("einstellungen", "setzen", "mandant.rechnung.zahlungsziel_tage", "21")
-    assert r.exit_code != 0
-    assert "--grund" in r.output
+    assert r.exit_code == 2, r.output  # Usage-Fehler von click
+    # die CI färbt die Meldung von rich ein (Farbcodes auch mitten in „--grund“)
+    assert "--grund" in click.unstyle(r.output)
+    assert welt.versionen() == []
     r = welt.run(
         "einstellungen",
         "setzen",

@@ -155,14 +155,14 @@ def parse_text(text: str, *, grenze: int = 64 * 1024) -> Any:
     try:
         for token in yaml.scan(text, Loader=yaml.SafeLoader):
             stelle = token.start_mark
-            wo = f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}"
+            ort = f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}"
             if isinstance(token, yaml.AnchorToken | yaml.AliasToken):
-                msg = f"{wo}: Anker und Aliase (&, *) sind nicht erlaubt"
+                msg = f"{ort}: Anker und Aliase (&, *) sind nicht erlaubt"
                 raise KonfigurationError(msg)
             if isinstance(token, _AUF):
                 tiefe += 1
                 if tiefe > TIEFE:
-                    msg = f"{wo}: zu tief verschachtelt (höchstens {TIEFE} Ebenen)"
+                    msg = f"{ort}: zu tief verschachtelt (höchstens {TIEFE} Ebenen)"
                     raise KonfigurationError(msg)
             elif isinstance(token, _ZU):
                 tiefe -= 1
