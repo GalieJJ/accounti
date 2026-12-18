@@ -1069,6 +1069,32 @@ def _befunde_versionen(s: Session, pfad: Path) -> list[Befund]:
     return befunde
 
 
+def _befunde_antraege(s: Session) -> list[Befund]:
+    """Anträge ohne Journaleintrag „beantragt“ (Fehler): roh eingefügt, an accounti
+    vorbei — wie eine Version ohne Journaleintrag. Bestätigt wird so ein Antrag
+    trotzdem, wenn er in sich stimmig ist (kein Journal-Bezug als Bedingung: wer so
+    schreibt, fügt Version und Journal ebenso selbst an); sichtbar bleibt er hier,
+    auch nach der Bestätigung (Gegenprüfung P4b, sicher-3)."""
+    from accounti.db.repo_einstellungen import lade_antraege
+    from accounti.einstellungen.dienst import VORGANG_BEANTRAGT
+    from accounti.pruefung.journal import lade_journal
+
+    beantragt = {
+        e.objekt_id
+        for e in lade_journal(s, vorgang=VORGANG_BEANTRAGT)
+        if e.objekt_typ == "einstellungsantrag"
+    }
+    return [
+        Befund(
+            "fehler",
+            a.kontrolle.partition(".")[0],
+            f"Antrag {a.id} ohne Journaleintrag — an accounti vorbei angelegt",
+        )
+        for a in lade_antraege(s)
+        if str(a.id) not in beantragt
+    ]
+
+
 def _befunde_gueltigkeit(
     s: Session, pfad: Path, arten: Mapping[str, Herkunft]
 ) -> list[Befund]:
@@ -1334,6 +1360,7 @@ def pruefe_alles(
         return [Befund("fehler", "datei", str(fehler))]
     befunde = [
         *_befunde_versionen(s, pfad),
+        *_befunde_antraege(s),
         *_befunde_gueltigkeit(s, pfad, arten),
         *_befunde_datei(s, pfad, arten),
         *_befunde_fachlich(pfad, arten, name_der_registry),

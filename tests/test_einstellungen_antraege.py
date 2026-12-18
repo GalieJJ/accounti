@@ -864,6 +864,49 @@ def test_regulaerer_antrag_passt_zu_seiner_kontrolle(u):
     assert bestaetige(u, pfad, nr).versionen == {"zahlung": 1}
 
 
+def _fehler_in_pruefen(u: Umgebung, pfad: Path) -> list[tuple[str, str]]:
+    from accounti.einstellungen.pruefung import pruefe_alles
+
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        befunde = pruefe_alles(s, pfad)
+    return [(b.abschnitt, b.text) for b in befunde if b.stufe == "fehler"]
+
+
+def test_roher_antrag_ohne_journal_meldet_pruefen(u):
+    """Gegenprüfung der Behebung P4b, sicher-3: Ein roh eingefügter, in sich
+    stimmiger Antrag wird bestätigt (bewusst — kein Journal-Bezug als Bedingung; wer
+    so schreibt, könnte Version und Journal gleich selbst anfügen). Ohne Journaleintrag
+    „einstellung_beantragt“ ist er aber ein unvollständiger Weg an accounti vorbei:
+    ``einstellungen pruefen`` meldet ihn als Fehler wie eine Version ohne
+    Journaleintrag — auch nachdem accounti ihn bestätigt und die Version samt Journal
+    geschrieben hat. Ein Antrag über den Dienst bleibt ohne Befund."""
+    pfad = u.konfig(MANDANT + ZAHLUNG)
+    ergebnis = setze(u, pfad, "zahlung.vier_augen", False)  # regulär: Antrag 1
+    assert ergebnis.antrag == 1
+    nr = _roher_antrag(
+        u,
+        [
+            {
+                "abschnitt": "zahlung",
+                "basis": 0,
+                "daten": {
+                    "vier_augen": False,
+                    "freigeber": ["anna", "bert"],
+                    "hoechstbetrag": 1000,
+                },
+            }
+        ],
+        recht="zahlung_freigeben",
+        felder=("zahlung.vier_augen",),
+    )
+    erwartet = [
+        ("zahlung", f"Antrag {nr} ohne Journaleintrag — an accounti vorbei angelegt")
+    ]
+    assert _fehler_in_pruefen(u, pfad) == erwartet
+    assert bestaetige(u, pfad, nr).versionen == {"zahlung": 1}
+    assert _fehler_in_pruefen(u, pfad) == erwartet
+
+
 # ---------------------------------------------------------------------------
 # Freitext ohne Steuerzeichen (Prüfung P4b sicher-1)
 # ---------------------------------------------------------------------------
