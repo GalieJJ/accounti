@@ -543,6 +543,16 @@ def test_fremder_download_host_nur_mit_https():
         ({"liste": {"pfad": " http://127.0.0.1:9/fang"}}, r"liste\.pfad.*relativ"),
         ({"datei": {"pfad": "http://fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
         ({"datei": {"pfad": "//fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
+        # Prüfung P4b code-n1: Nach dem führenden „/“ wird der Rest erst Adresse —
+        # diese Pfade sind für sich ohne Schema und Host und fallen erst bei der
+        # Prüfung der fertigen Adresse auf (Host von basis_url)
+        ({"liste": {"pfad": "/ //fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\t//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\n//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\x00//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/https://fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"datei": {"pfad": "/ //fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
+        ({"datei": {"pfad": "/https://fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
     ],
 )
 def test_einstellungen_werden_geprueft(aenderung, meldung):
@@ -561,6 +571,12 @@ def test_einstellungen_werden_geprueft(aenderung, meldung):
         "{fremd}/fang",  # absolute URL
         "//127.0.0.1:{port}/fang",  # schema-relativ
         "/\t/127.0.0.1:{port}/fang",  # Tab: urllib entfernt ihn — dann schema-relativ
+        # Prüfung P4b code-n1: erst die fertige Adresse verlässt basis_url
+        "/ //127.0.0.1:{port}/fang",  # urljoin entfernt das Leerzeichen am Anfang
+        "/\t//127.0.0.1:{port}/fang",
+        "/\n//127.0.0.1:{port}/fang",
+        "/\x00//127.0.0.1:{port}/fang",
+        "/{fremd}/fang",  # nach dem „/“ eine absolute URL
     ],
 )
 def test_pfad_auf_fremden_host_geht_nicht_hinaus(make_session, monkeypatch, pfad):

@@ -927,6 +927,8 @@ CONNECTOR = {
         ("liste", "https://fremd.example/fang"),
         ("liste", "//fremd.example/fang"),
         ("datei", "http://fremd.example/{id}"),
+        ("liste", "/ //fremd.example/fang"),  # code-n1: erst die Adresse ist fremd
+        ("datei", "/https://fremd.example/{id}"),
     ],
 )
 def test_connector_pfad_auf_fremden_host_abgewiesen(u, feld, wert):

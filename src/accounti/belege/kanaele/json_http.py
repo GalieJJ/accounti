@@ -163,9 +163,16 @@ _LEER_AM_ANFANG = "".join(map(chr, range(0x21)))  # Steuerzeichen und Leerzeiche
 
 def unter_basis(basis_url: str, pfad: str) -> str | None:
     """Die Adresse von ``pfad`` unter ``basis_url`` — ``None``, wenn ``pfad`` nicht
-    relativ ist (Schema, Host, ``//`` am Anfang) oder die Adresse Schema, Host oder
-    Port von ``basis_url`` verlässt (D26, Prüfung sicher-5): sonst lenkte ein Listen-
-    oder Dateipfad die Kopfzeilen samt Zugang an einen fremden Host."""
+    relativ ist (Schema, Host, ``//`` am Anfang) oder die fertige Adresse Schema, Host
+    oder Port von ``basis_url`` verlässt (D26, Prüfung sicher-5): sonst lenkte ein
+    Listen- oder Dateipfad die Kopfzeilen samt Zugang an einen fremden Host.
+
+    Die Prüfung der fertigen Adresse ist die eigentliche Grenze, keine Reserve
+    (Prüfung P4b code-n1): Erst der Rest nach dem führenden ``/`` wird zur Adresse, und
+    ``urljoin`` entfernt dort Leer- und Steuerzeichen am Anfang — ``/ //host/…`` oder
+    ``/https://host/…`` haben für sich weder Schema noch Host, ergeben aber eine
+    Adresse auf ``host``. Die erste Prüfung ist die Formregel mit verständlicher
+    Meldung."""
     try:
         teile = urlsplit(pfad)  # entfernt wie urljoin Tabs und Zeilenumbrüche
         if (
