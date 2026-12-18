@@ -721,7 +721,11 @@ Den Stand der Datei übernimmt `uebernehmen`; ohne Abschnitt alle, die in der Da
 accounti einstellungen uebernehmen mandant --aus-datei --grund "Datei gepflegt"
 ```
 
-Unbekannte Felder und Feldnamen des Programms übernimmt es nicht (Hinweis). Fehlt die Datei,
+Unbekannte Felder übernimmt es nicht (Hinweis „…: unbekanntes Feld der Datei — nicht
+übernommen“). Ein Feldname des Programms statt des Schlüssels der Datei (`oss_roh` statt
+`oss`) zählt als dieser Schlüssel, wenn der in der Datei fehlt („mandant.oss_roh: Feldname —
+als mandant.oss übernommen“) — ein altes `oss_roh: true` wird also wirksam; steht der
+Schlüssel daneben, gilt er („… — es gilt mandant.oss, nicht übernommen“). Fehlt die Datei,
 endet es mit Exit 1 („Konfigurationsdatei … nicht gefunden — nichts zu übernehmen“).
 
 ### Verlauf und Sperren
@@ -867,8 +871,8 @@ einstellungen:
 
 Ein festgelegter Abschnitt ist nur noch in der Datei änderbar; `einstellungen setzen` weist
 ihn ab, vorhandene Versionen ruhen. `festgelegt` nimmt nur Abschnitte an, die in der
-Datenbank leben können. Ein Tippfehler bricht jeden Befehl ab und nennt die möglichen Namen
-(Probelauf):
+Datenbank leben können. Ein Tippfehler bricht jeden Befehl ab, der Einstellungen liest, und
+nennt die möglichen Namen (Exit 1, Probelauf):
 
 ```
 config/muster-fest.yaml: einstellungen.festgelegt: unbekannter Abschnitt elstr
@@ -876,6 +880,10 @@ config/muster-fest.yaml: einstellungen.festgelegt: unbekannter Abschnitt elstr
 datev, elster, import, integrationen, kasse, llm, mahnwesen, mandant, pruefung,
 ustid_pruefung, versand, zahlung)
 ```
+
+`accounti einstellungen pruefen` meldet dasselbe als Fehler (`Fehler datei: …`, auch mit
+`--json`) und prüft erst nach der Reparatur weiter. `einstellungen verlauf` und die Liste der
+Anträge lesen nur die Datenbank und laufen weiter.
 
 Wer Zugänge über `${VAR}` bereitstellt und allein bestimmen will, wohin sie gehen, legt
 `versand`, `belegkanaele` und `llm` fest.

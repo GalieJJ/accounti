@@ -242,7 +242,10 @@ einstellungen pruefen“ (ohne Ursache, die eine URL mit Kennwort enthalten kann
 startet trotzdem; Anfragen an diese Gesellschaft scheitern, bis sie wieder lesbar ist. Den
 Datei-Stand übernimmt `accounti einstellungen uebernehmen --aus-datei [ABSCHNITT] --grund "…"`.
 Fehler in `pruefen` (Hash-Kette, Version ohne Journaleintrag, Platzhalter in einer Version,
-ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht.
+ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst nicht
+lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`), meldet
+`pruefen` nur das als Fehler (`Fehler datei: …`); die übrigen Befehle von `einstellungen`, die
+Einstellungen lesen, enden mit derselben Meldung (Exit 1), `verlauf` liest nur die Datenbank.
 
 **Verlauf.** Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts
 wird überschrieben oder gelöscht (Organisationsunterlagen, § 147 Abs. 1 Nr. 1 AO, 10 Jahre).
