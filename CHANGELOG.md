@@ -58,7 +58,11 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   `uebernehmen --aus-datei` ohne Datei ist ein Fehler (Exit 1); `pruefen` kennt eingerichtete
   Bankkonten; nach dem Kontenrahmen-Umzug kippt `uebernehmen --aus-datei buchhaltung` den
   Kontenrahmen nicht mehr still zurück; ist die Datenbank einer Gesellschaft nicht lesbar, nennt
-  `serve` sie „nicht prüfbar“ und startet trotzdem.
+  `serve` sie „nicht prüfbar“ und startet trotzdem. Nach der Gegenprüfung der Behebung:
+  `pruefen` meldet auch einen Antrag ohne Journaleintrag (an accounti vorbei angelegt) als
+  Fehler; eine nicht lesbare Datei (YAML, Tippfehler unter `einstellungen`) beendet die
+  Befehle von `einstellungen`, die sie lesen, mit Meldung statt Traceback, `pruefen` meldet sie
+  als Fehler `datei`.
 - **Benutzerhandbuch** unter `docs/handbuch/` (Startseite `docs/handbuch/README.md`, im
   README verlinkt): zwölf Kapitel von Einstieg und Einrichtung über Belege, Bank und
   Kontierung, Prüfen und Freigeben, Rechnungen und offene Posten, Zahlungen und Mahnwesen,

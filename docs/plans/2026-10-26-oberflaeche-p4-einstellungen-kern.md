@@ -163,11 +163,13 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
     bestätigt — wer so schreiben kann, kann aber ebenso gleich eine Version samt Journaleintrag
     anfügen (beide Ketten sind SHA-256 ohne Geheimnis). Gegen ihn schützen weder Trigger noch
     Kette, nur der Zugriffsschutz auf die Datenbank. Einen Journal-Bezug als Bedingung der
-    Bestätigung gibt es deshalb bewusst nicht. Seit der Behebung (2e609a0) folgt das Recht zum
-    Bestätigen und Ablehnen aus der Kontrolle (`stufen.KONTROLLEN`,
-    `dienst.recht_zum_bestaetigen`, `recht_zum_ablehnen`), nicht aus der Spalte `recht` (sie
-    muss dazu passen, sonst `AntragError`), und `_speichere` bewertet die Stufe beim Bestätigen
-    neu: genau diese Kontrolle, genau die Felder des Antrags. `schutz.nur_entscheiden_sql`:
+    Bestätigung gibt es deshalb bewusst nicht; `einstellungen pruefen` meldet einen Antrag ohne
+    Journaleintrag „beantragt“ aber als Fehler, auch nach der Bestätigung (d25589d). Seit der
+    Behebung (2e609a0) folgt das Recht zum Bestätigen und Ablehnen aus der Kontrolle
+    (`stufen.KONTROLLEN`, `dienst.recht_zum_bestaetigen`, `recht_zum_ablehnen`), nicht aus der
+    Spalte `recht` (sie muss dazu passen, sonst `AntragError`), und `_speichere` bewertet die
+    Stufe beim Bestätigen neu: genau diese Kontrolle, genau die Felder des Antrags.
+    `schutz.nur_entscheiden_sql`:
     SQLite `BEFORE UPDATE` mit
     Bedingung (alter Status `offen`, neuer einer der anderen, feste Spalten unverändert),
     `BEFORE DELETE`, `BEFORE INSERT` gegen `REPLACE` über `id`; PostgreSQL Funktion
@@ -2864,7 +2866,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Die Trigger schützen gegen das **Umschreiben** bestehender Zeilen (Versionen; Anträge nach
   ihrer Entscheidung). Hash-Kette und Journal-Bezug machen **unvollständige** Wege an accounti
   vorbei sichtbar: Eine roh eingefügte Version ohne passenden Journaleintrag oder mit falschem
-  Hash meldet `einstellungen pruefen` als Fehler. **Berichtigt nach der gegnerischen Prüfung
+  Hash meldet `einstellungen pruefen` als Fehler, ebenso (seit der Gegenprüfung der Behebung,
+  d25589d) einen roh eingefügten Antrag ohne Journaleintrag „beantragt“ — auch nachdem er
+  bestätigt ist. **Berichtigt nach der gegnerischen Prüfung
   P4b (sicher-3):** Mehr leisten sie nicht. Wer roh in die Datenbank schreiben kann (die
   SQLite-Datei bzw. unter PostgreSQL die Rolle der App oder der Tabelleneigentümer), kann
   Version **und** Journaleintrag stimmig anfügen — beide Ketten sind SHA-256 ohne Geheimnis —,
@@ -3685,9 +3689,9 @@ Behebungen unter „Umsetzung P4b — Stand und Abweichungen“ und an den Schri
 |-----|---------|--------|--------|--------|
 | sicher-1 | Mittel (von Hoch) | teilweise | Steuerzeichen im Antragsgrund fälschen die Anzeige, die die zweite Person vor der Bestätigung sieht | **behoben mit Test** (c152ebb, da864ee): Der Dienst weist Steuerzeichen im Grund ab, die CLI maskiert Freitext aus der Datenbank, der Grund steht vor der Änderung |
 | sicher-2 | Hoch | bestätigt | `mandant.oss` unter dem Feldnamen `oss_roh` umgeht die Festschreibungssperre und spaltet die OSS-Logik | **behoben mit Test** (7b6f618, d68df0d): Feldnamen beim Setzen abgewiesen, alle Leser über `perioden.rohwert`, beim Übernehmen gilt der Datei-Schlüssel (Hinweis) |
-| sicher-3 | Niedrig (von Mittel) | teilweise | Roh eingefügter Antrag wird ohne Journal-Bezug bestätigt, Antragsteller und Recht frei wählbar | **teilweise behoben mit Test** (2e609a0): Recht aus der Kontrolle, Stufe beim Bestätigen neu bewertet. **Bewusst kein** Journal-Bezug: Wer roh einfügen kann, fügt Version und Journal genauso an. Zu starke Zusagen berichtigt (Abschnitt B, Sicherheit, `docs/betrieb.md`) |
+| sicher-3 | Niedrig (von Mittel) | teilweise | Roh eingefügter Antrag wird ohne Journal-Bezug bestätigt, Antragsteller und Recht frei wählbar | **teilweise behoben mit Test** (2e609a0): Recht aus der Kontrolle, Stufe beim Bestätigen neu bewertet. **Bewusst kein** Journal-Bezug: Wer roh einfügen kann, fügt Version und Journal genauso an. Zu starke Zusagen berichtigt (Abschnitt B, Sicherheit, `docs/betrieb.md`). Nach der Gegenprüfung der Behebung: `pruefen` meldet einen Antrag ohne Journaleintrag (d25589d) |
 | sicher-4 | Niedrig (von Mittel) | teilweise | K2-Feld unter dem Feldnamen im Rohvergleich als K1 eingestuft (wirksam ab P5) | **behoben mit Test** (330d4ea): Rohvergleich kanonisch, gültig ↔ ungültig ist K2 |
-| sicher-5 | Mittel | bestätigt | `liste.pfad`/`datei.pfad` (K1) lenken den gespeicherten Zugang an einen fremden Host | **behoben mit Test** (6c3ec40): nur Pfade relativ zu `basis_url`, beim Speichern, in `pruefen` und beim Abruf; die Felder bleiben K1 |
+| sicher-5 | Mittel | bestätigt | `liste.pfad`/`datei.pfad` (K1) lenken den gespeicherten Zugang an einen fremden Host | **behoben mit Test** (6c3ec40): nur Pfade relativ zu `basis_url`, beim Speichern, in `pruefen` und beim Abruf; die Felder bleiben K1. Die Prüfung der fertigen Adresse hat seit der Gegenprüfung der Behebung eigene Tests (52ecd53, code-n1) |
 | verhalten-1 | Niedrig (von Mittel) | teilweise | `Ergebnis.meldepflichtig` meldet bei jeder ersten Version auch unveränderte Felder | **behoben mit Test** (91fb4ef, mit fach-3 und tests-4): geltender Wert vorher/nachher; Text ohne Versprechen einer Benachrichtigung (P5) |
 | verhalten-2 | Mittel | bestätigt | `serve` startet nicht, wenn die Datenbank einer Gesellschaft nicht lesbar ist | **behoben mit Test** (aee9177): Zeile „nicht prüfbar“ ohne Ursache, der Start geht weiter |
 | verhalten-3 | Mittel | bestätigt | Nach dem Kontenrahmen-Umzug kippt `uebernehmen --aus-datei buchhaltung` SKR04 still auf SKR03; `uebernehmen mandant` scheitert dauerhaft | **behoben mit Test** (7089c34): Umzug auch auf der Seite der Datei, gleicher Wert unter `mandant` entfällt mit Hinweis |
@@ -3729,6 +3733,23 @@ Person …“).
 alte Gründe aus dem Journal roh (vor P4b, modulübergreifend); Benutzernamen in den Abfragen von
 `auth.cli` nicht maskiert; die Seiten in P5 brauchen dieselbe Maskierung (Bidi); die Grenze von
 64 KB für Geheimnisse zählt Zeichen, nicht Bytes.
+
+#### Gegenprüfung der Behebung
+
+Eine unabhängige Gegenprüfung der Behebungen (17.12.2026, Stand 38b7d46) ließ vier Befunde
+teilweise offen (sicher-3, fach-4, fach-6, tests-11) und fand drei neue (code-n1,
+tests-doku-n1, tests-doku-n2). Jeder Punkt wurde am Code nachgeprüft; Code-Änderungen
+testgetrieben (Test zuerst rot), reine Testlücken mit Mutationsnachweis.
+
+| Nr. | Art | Nachprüfung | Umgang |
+|-----|-----|-------------|--------|
+| code-n1 | neu, Mittel | trifft zu: `/ //host/…`, `/\t//…`, `/\n//…`, `/\x00//…` und auch `/https://host/…` haben für sich weder Schema noch Host; erst `urljoin` macht aus dem Rest nach dem führenden `/` eine Adresse auf `host`. Allein die Prüfung der fertigen Adresse in `json_http.unter_basis` fängt sie — ohne Test, im Docstring und in den Notizen als „Reserve, durch keinen Test erreichbar“ beschrieben | **Test ergänzt** (52ecd53): Speichern (Modell, Dienst) und Abruf (keine Anfrage an den fremden Host); Docstring berichtigt — die Prüfung der Adresse ist die eigentliche Grenze. Mutation „Prüfung der Adresse entfernt“: 14 Tests rot (vorher überlebte sie). Die erste Stufe bleibt bewusst wie sie ist: Schärfer gefasst (Leer- und Steuerzeichen, Rest nach dem `/`), wäre die zweite wieder durch keinen Test erreichbar |
+| tests-doku-n1 | neu, Niedrig | trifft zu: Tippfehler in `einstellungen.festgelegt` (ebenso eine ungültige `einstellungen.quelle` oder kaputtes YAML) ließ `einstellungen zeigen`, `pruefen` und `geheimnis liste` mit Traceback enden, `antraege` bei einem offenen Antrag ohne Basisversion ebenso; `serve` verweist bei „nicht prüfbar“ gerade auf `pruefen` | **behoben mit Test** (781ce84): Jeder Befehl der Gruppe endet mit der Meldung (Exit 1); `pruefen` meldet sie als Fehler `datei` (auch `--json`). `verlauf` liest nur die Datenbank und läuft weiter (Test). Handbuch und `docs/betrieb.md` angepasst (c9f6252) |
+| tests-doku-n2 | neu, Niedrig | trifft zu: Handbuch Kapitel 2 sagte, `uebernehmen` übernehme Feldnamen des Programms nicht; der Dienst stellt einen Feldnamen unter den Schlüssel der Datei, wenn dieser fehlt (`dienst._ohne_unbekannte`, Hinweis „… als mandant.oss übernommen“) | **dokumentiert** (c9f6252), wie `docs/betrieb.md` |
+| sicher-3 | teilweise | Code-Teil hält: Ein Antrag mit `recht='buchen'` scheitert („Recht passt nicht zur Kontrolle“). Ein roh eingefügter, in sich stimmiger Antrag wird weiter bestätigt — bewusst (wer so schreibt, fügt Version und Journal ebenso an). **Neu gefunden:** Er blieb danach unsichtbar, denn accounti schreibt bei der Bestätigung Version und Journal selbst; die Zusage „unvollständige Wege an accounti vorbei sind sichtbar“ galt nur für Versionen | **behoben mit Test** (d25589d): `einstellungen pruefen` meldet einen Antrag ohne Journaleintrag „beantragt“ als Fehler, auch nach der Bestätigung (Probe des Prüfers: jetzt „Antrag 1 ohne Journaleintrag — an accounti vorbei angelegt“). Kein Journal-Bezug als Bedingung der Bestätigung (Entscheidung bleibt); Sicherheit, Abschnitt B, `docs/betrieb.md`, Handbuch ergänzt |
+| fach-4 | teilweise | trifft nicht (mehr) zu: Die Freigabe sperrt das Quartal für `mandant.oss` (b997563). Dass ein festgeschriebener Monat `elster.voranmeldungszeitraum` nicht sperrt, ist spec-konform: A46 sperrt Periodenwerte bei „freigegebener oder übermittelter Meldung bzw. Jahresabschluss oder Jahressperre“; die Jahressperre entsteht mit dem Jahresabschluss und ist abgedeckt. Probe `test_vaz_trotz_festgeschriebenem_monat_aenderbar` weiter grün, wie gewollt | **bewusst so**, dokumentiert (`docs/betrieb.md`, Tabelle „gesperrt“) |
+| fach-6 | teilweise | trifft als Entscheidung zu: Anhang A legt K3 für Grenzen und Freigeberliste nur „solange `vier_augen` an ist“ fest; Probe `test_zahlungsgrenzen_ohne_vier_augen_k1` grün, wie gewollt | **bewusst spec-konform**, Designanmerkung für P5 bleibt (Tabelle oben) |
+| tests-11 | teilweise | trifft zu: Der PostgreSQL-Zweig von `upgrade._mit_trigger` (`# pragma: no cover — nur Postgres`) hat keinen Test; die übrigen PG-Tests töten die Mutationen am Trigger und an `entscheide_antrag` | **offen**, benannt: Ein Test braucht PostgreSQL (Container), den dieser Lauf nicht starten durfte. Vorschlag für den nächsten Lauf mit PostgreSQL: `test_db_upgrade_ohne_vermerk_auf_vor_holt_die_trigger_nach` (`tests/test_migration_einstellungsantraege.py`) als PG-Variante |
 
 ### Gegnerische Prüfung P4a (PR #41)
 

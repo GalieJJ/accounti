@@ -706,8 +706,10 @@ Hinweis mandant: die Datei weicht ab — es gilt Version 1 der Datenbank; übern
 
 `pruefen` meldet immer ohne Werte:
 
-- **Fehler** (Exit 1): gebrochene Hash-Kette, Version ohne Journaleintrag, Platzhalter in
-  einer Version, ungültige Version.
+- **Fehler** (Exit 1): gebrochene Hash-Kette, Version oder Antrag ohne Journaleintrag (an
+  accounti vorbei geschrieben), Platzhalter in einer Version, ungültige Version. Ist die
+  Datei nicht lesbar (YAML, Tippfehler unter `einstellungen`), ist das der einzige Fehler,
+  bis sie repariert ist.
 - **Warnungen**: ungültige Datei, unbekannte Felder und Abschnitte, unvollständige Version,
   Datei nach der letzten Version geändert, Kontenrahmen nur unter `mandant`, zwei
   verschiedene Steuernummern, unpassende oder nach einem Update geänderte Standards,

@@ -241,11 +241,12 @@ Gesellschaft dabei nicht lesbar, steht dort „Einstellungen <kürzel>: nicht pr
 einstellungen pruefen“ (ohne Ursache, die eine URL mit Kennwort enthalten kann), und der Server
 startet trotzdem; Anfragen an diese Gesellschaft scheitern, bis sie wieder lesbar ist. Den
 Datei-Stand übernimmt `accounti einstellungen uebernehmen --aus-datei [ABSCHNITT] --grund "…"`.
-Fehler in `pruefen` (Hash-Kette, Version ohne Journaleintrag, Platzhalter in einer Version,
-ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst nicht
-lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`), meldet
-`pruefen` nur das als Fehler (`Fehler datei: …`); die übrigen Befehle von `einstellungen`, die
-Einstellungen lesen, enden mit derselben Meldung (Exit 1), `verlauf` liest nur die Datenbank.
+Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
+Version, ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst
+nicht lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`),
+meldet `pruefen` nur das als Fehler (`Fehler datei: …`); die übrigen Befehle von
+`einstellungen`, die Einstellungen lesen, enden mit derselben Meldung (Exit 1), `verlauf` liest
+nur die Datenbank.
 
 **Verlauf.** Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts
 wird überschrieben oder gelöscht (Organisationsunterlagen, § 147 Abs. 1 Nr. 1 AO, 10 Jahre).
@@ -341,6 +342,9 @@ lässt (anderer Schlüssel, andere Gesellschaft).
 Löschen schützen gegen Versehen und machen Änderungen über accounti nachvollziehbar; die
 Trigger verhindern, dass bestehende Versionen geändert oder gelöscht und entschiedene Anträge
 umgeschrieben werden (wer Trigger entfernen darf, umgeht auch sie).
+`einstellungen pruefen` macht nur unvollständige Wege an accounti vorbei sichtbar: eine Version
+oder einen Antrag ohne Journaleintrag (einen solchen Antrag bestätigt accounti trotzdem, wenn er in
+sich stimmig ist; der Fehler bleibt danach stehen) und eine gebrochene Kette.
 Wer roh in die Datenbank schreiben kann, kann aber auch eine neue Version samt Journaleintrag
 und passendem Hash anfügen — die Hash-Kette hat kein Geheimnis. Gegen Zugriff an accounti
 vorbei schützen nur die Rechte auf Server und Datenbank.
