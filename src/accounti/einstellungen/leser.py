@@ -130,28 +130,50 @@ def abschnitt_hash(daten: Mapping[str, Any] | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+TIEFE = 32  # Ebenen in einer Eingabe; die Einstellungen selbst brauchen keine zehn
+
+_AUF = (
+    yaml.BlockMappingStartToken,
+    yaml.BlockSequenceStartToken,
+    yaml.FlowMappingStartToken,
+    yaml.FlowSequenceStartToken,
+)
+_ZU = (yaml.BlockEndToken, yaml.FlowMappingEndToken, yaml.FlowSequenceEndToken)
+
+
 def parse_text(text: str, *, grenze: int = 64 * 1024) -> Any:
-    """YAML aus einer Eingabe (``--datei``, später die Experten-Ansicht): höchstens
-    ``grenze`` Bytes, ohne Anker und Aliase (keine Vervielfachung beim Speichern als
-    JSON); ein Fehler nennt Zeile und Spalte."""
+    """YAML aus einer Eingabe (``--datei``, ``WERT``, später die Experten-Ansicht):
+    höchstens ``grenze`` Bytes und ``TIEFE`` Ebenen (64 KB erlaubten sonst Tausende,
+    und PyYAML baut rekursiv: RecursionError statt Meldung), ohne Anker und Aliase
+    (keine Vervielfachung beim Speichern als JSON); ein Fehler nennt Zeile und
+    Spalte. Der Scanner arbeitet ohne Rekursion — er prüft vor dem Aufbau."""
     groesse = len(text.encode("utf-8"))
     if groesse > grenze:
         msg = f"zu groß ({groesse} Bytes, höchstens {grenze})"
         raise KonfigurationError(msg)
+    tiefe = 0
     try:
         for token in yaml.scan(text, Loader=yaml.SafeLoader):
+            stelle = token.start_mark
+            wo = f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}"
             if isinstance(token, yaml.AnchorToken | yaml.AliasToken):
-                stelle = token.start_mark
-                msg = (
-                    f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}: Anker und "
-                    "Aliase (&, *) sind nicht erlaubt"
-                )
+                msg = f"{wo}: Anker und Aliase (&, *) sind nicht erlaubt"
                 raise KonfigurationError(msg)
+            if isinstance(token, _AUF):
+                tiefe += 1
+                if tiefe > TIEFE:
+                    msg = f"{wo}: zu tief verschachtelt (höchstens {TIEFE} Ebenen)"
+                    raise KonfigurationError(msg)
+            elif isinstance(token, _ZU):
+                tiefe -= 1
         return yaml.safe_load(text)
     except yaml.YAMLError as fehler:
         wo, grund = _yaml_fehler(fehler)
         msg = f"{f'{wo}: ' if wo else ''}kein gültiges YAML ({grund})"
         raise KonfigurationError(msg) from fehler
+    except RecursionError:  # Rückfall: die Ebenen oben zählen nicht jede Form
+        msg = "zu tief verschachtelt"
+        raise KonfigurationError(msg) from None
 
 
 def _yaml_fehler(fehler: yaml.YAMLError) -> tuple[str | None, str]:

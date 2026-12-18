@@ -538,6 +538,18 @@ _GROSS = b"name: " + b"x" * (64 * 1024) + b"\n"
             id="datei_kein_yaml",
         ),
         pytest.param(
+            ["setzen", "mandant", "--datei", "{teil}", "--grund", "g"],
+            b"name: 4711\nbank: " + b"[" * 5000 + b"]" * 5000 + b"\n",
+            "{teil}: Zeile 2, Spalte 38: zu tief verschachtelt (höchstens 32 Ebenen)",
+            id="datei_zu_tief",
+        ),
+        pytest.param(
+            ["setzen", "rechnung.zahlungsziel_tage", "[" * 5000, "--grund", "g"],
+            None,
+            "rechnung.zahlungsziel_tage: kein YAML-Wert (Zeile 1, Spalte 33: zu tief",
+            id="wert_zu_tief",
+        ),
+        pytest.param(
             ["zeigen", "gibtsnicht"],
             None,
             "gibtsnicht: unbekannter Abschnitt",
