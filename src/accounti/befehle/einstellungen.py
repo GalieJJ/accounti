@@ -95,13 +95,19 @@ def _json_aus(text: str) -> None:
 
 @contextmanager
 def _sitzung(db: str) -> Iterator[Session]:
+    """Sitzung für einen Befehl der Gruppe. Lässt sich die Konfiguration nicht lesen
+    (YAML, ``einstellungen.quelle``/``festgelegt``), endet er mit der Meldung (Exit 1)
+    wie ``setzen`` — nie mit Traceback (Prüfung P4b tests-doku-n1)."""
     from accounti.db import init_db, session_factory
+    from accounti.konfiguration import KonfigurationError
 
     engine, fabrik = session_factory(db)
     init_db(engine)
     try:
         with fabrik() as s:
             yield s
+    except KonfigurationError as fehler:
+        raise _fehler(str(fehler)) from fehler
     finally:
         engine.dispose()
 

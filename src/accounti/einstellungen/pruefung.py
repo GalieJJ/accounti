@@ -1323,7 +1323,15 @@ def pruefe_alles(
     ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22). Die Empfehlung
     „Vier-Augen für Steuermeldungen“ kommt mit dem Feld in P4c."""
     pfad = Path(pfad)
-    arten = {n: herkunft(pfad, n) for n, i in ABSCHNITTE.items() if i.ziel != "datei"}
+    try:
+        arten = {
+            n: herkunft(pfad, n) for n, i in ABSCHNITTE.items() if i.ziel != "datei"
+        }
+    except KonfigurationError as fehler:
+        # Ohne lesbare Datei (YAML, einstellungen.quelle/festgelegt) ist offen, was
+        # gilt — nichts weiter prüfbar; der Fehler nennt die Ursache, auf die auch
+        # serve bei „nicht prüfbar“ verweist (Prüfung P4b tests-doku-n1)
+        return [Befund("fehler", "datei", str(fehler))]
     befunde = [
         *_befunde_versionen(s, pfad),
         *_befunde_gueltigkeit(s, pfad, arten),

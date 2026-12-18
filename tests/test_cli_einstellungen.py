@@ -759,6 +759,104 @@ def test_verlauf_alt_neu_ohne_geheimnis(welt, monkeypatch):
     assert "«aus Umgebungsvariable SMTP_PASS (gesetzt)»" in r.output
 
 
+# Prüfung P4b tests-doku-n1: Eine Datei, aus der sich nicht ablesen lässt, welche
+# Abschnitte festgelegt sind, beendet jeden Befehl, der Einstellungen liest, mit der
+# Meldung (Exit 1) — wie setzen, nie mit Traceback
+KAPUTT = {
+    "tippfehler": (
+        "einstellungen:\n  festgelegt: [elstr]\n",
+        "einstellungen.festgelegt: unbekannter Abschnitt elstr (möglich: abschluss,",
+    ),
+    "quelle": ("einstellungen:\n  quelle: datenbak\n", "einstellungen.quelle"),
+    "yaml": ("mandant: [\n", "kein gültiges YAML"),
+}
+
+
+def _kaputt(welt, art: str) -> str:
+    """Version 1 von mandant, dann die Datei mit dem Fehler ``art`` — die Meldung."""
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "mandant.rechnung.zahlungsziel_tage",
+        "21",
+        "--grund",
+        "g",
+    )
+    assert r.exit_code == 0, r.output
+    zusatz, meldung = KAPUTT[art]
+    welt.schreibe(MANDANT + zusatz)
+    return meldung
+
+
+@pytest.mark.parametrize("art", sorted(KAPUTT))
+@pytest.mark.parametrize(
+    "befehl",
+    [
+        ("zeigen",),
+        ("zeigen", "mandant"),
+        ("zeigen", "--herkunft"),
+        ("zeigen", "--json"),
+        ("geheimnis", "liste"),
+    ],
+)
+def test_unlesbare_festlegung_beendet_lesende_befehle(welt, befehl, art):
+    meldung = _kaputt(welt, art)
+    r = welt.run("einstellungen", *befehl)
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception  # kein Traceback
+    assert meldung in text(r)
+    assert "Muster GmbH" not in r.output and "DE89" not in r.output
+
+
+@pytest.mark.parametrize("art", sorted(KAPUTT))
+def test_unlesbare_festlegung_ist_ein_fehler_in_pruefen(welt, art):
+    """``pruefen`` (auf das ``serve`` bei „nicht prüfbar“ verweist) nennt die Ursache
+    als Fehler — auch mit ``--json`` bleibt die Ausgabe JSON."""
+    meldung = _kaputt(welt, art)
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception
+    assert f"Fehler datei: {welt.konfig}: {meldung}" in text(r)
+    assert "1 Fehler, 0 Warnung(en), 0 Hinweis(e)" in text(r)
+    r = welt.run("einstellungen", "pruefen", "--json")
+    assert r.exit_code == 1, r.output
+    (befund,) = json.loads(r.output)
+    assert {"stufe": "fehler", "abschnitt": "datei"}.items() <= befund.items()
+    assert meldung in befund["text"]
+    for wert in ("Muster GmbH", "DE89", "Erika"):
+        assert wert not in r.output
+
+
+def test_unlesbare_datei_beendet_antraege(welt):
+    """Ein offener Antrag ohne Basisversion zeigt „alt“ aus der Datei — ist sie nicht
+    lesbar, endet ``antraege`` mit der Meldung."""
+    welt.schreibe(MANDANT + ZAHLUNG)
+    r = welt.run(
+        "einstellungen",
+        "setzen",
+        "zahlung.vier_augen",
+        "false",
+        "--grund",
+        "g",
+        env={"ACCOUNTI_BENUTZER": "anna"},
+    )
+    assert r.exit_code == 0 and "Antrag 1 angelegt" in text(r), r.output
+    welt.schreibe(MANDANT + ZAHLUNG + KAPUTT["yaml"][0])
+    r = welt.run("einstellungen", "antraege")
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception
+    assert KAPUTT["yaml"][1] in text(r)
+
+
+def test_verlauf_liest_nur_die_datenbank(welt):
+    """``verlauf`` zeigt nur Versionen der Datenbank — eine nicht lesbare Festlegung
+    hält ihn nicht auf (Handbuch, Kapitel 2)."""
+    _kaputt(welt, "tippfehler")
+    r = welt.run("einstellungen", "verlauf", "mandant")
+    assert r.exit_code == 0, r.output
+    assert "mandant Version 1" in r.output
+
+
 def test_sperre_gilt_in_der_cli(welt):
     """A46: Die Sperrprüfung ist Fachfunktion — in der CLI ebenso (Kontenrahmen nach
     der ersten Buchung)."""
