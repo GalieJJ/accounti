@@ -241,3 +241,41 @@ def test_postgresql_rundlauf(pg_datenbank):  # noqa: F811
             assert v.execute(funktion).scalar() == 1
     finally:
         engine.dispose()
+
+
+@mit_postgresql
+def test_postgresql_db_upgrade_ohne_vermerk_erkennt_den_trigger_schritt(
+    pg_datenbank,  # noqa: F811
+):
+    """PostgreSQL (Prüfung P4b tests-11): ``upgrade._mit_trigger`` liest die Trigger aus
+    ``pg_trigger``. Ohne Vermerk auf ``VOR`` leitet ``db upgrade`` ``VOR`` ab und holt
+    nur die Trigger nach; ohne Vermerk auf ``REV`` leitet es ``REV`` ab (sähe es die
+    Trigger nicht, hielte es ``REV`` für offen)."""
+    from sqlalchemy import create_engine, text
+
+    abfrage = text(
+        "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "WHERE c.relname = 'einstellungsantraege' AND NOT t.tgisinternal"
+    )
+    erwartet = {
+        "einstellungsantraege_nur_entscheiden",
+        "einstellungsantraege_nicht_leeren",
+    }
+    for stand, trigger_vorher in ((VOR, set()), (REV, erwartet)):
+        url = pg_datenbank()
+        ok(alembic(url, "upgrade", stand))
+        engine = create_engine(url)
+        try:
+            with engine.begin() as v:
+                v.execute(text("DROP TABLE alembic_version"))
+                assert set(v.execute(abfrage).scalars()) == trigger_vorher
+            r = runner.invoke(
+                app, ["db", "upgrade", "--db", url], env={"COLUMNS": "250"}
+            )
+            assert r.exit_code == 0, r.output
+            assert f"abgeleitet: {stand}" in r.output, r.output
+            with engine.connect() as v:
+                assert set(v.execute(abfrage).scalars()) == erwartet
+            assert "No new upgrade operations detected" in ok(alembic(url, "check"))
+        finally:
+            engine.dispose()
