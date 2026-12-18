@@ -7,6 +7,7 @@ database:
 
 # Einstellungen (optional): Ab der ersten Änderung über "accounti einstellungen" (bzw. im
 # Browser) gilt je Abschnitt der Stand aus der Datenbank; diese Datei ist dann Startwert.
+# Herkunft und Abweichungen zeigt "accounti einstellungen pruefen" bzw. "zeigen --herkunft".
 # einstellungen:
 #   quelle: datei                # alle Abschnitte nur aus dieser Datei
 #   festgelegt: [elster, zahlung]  # oder nur diese Abschnitte
@@ -102,7 +103,8 @@ llm:
   # Provider: anthropic, openai, ollama
   provider: "anthropic"
   model: "claude-sonnet-4-20250514"
-  api_key: "${ANTHROPIC_API_KEY}"    # Umgebungsvariable
+  api_key: "${ANTHROPIC_API_KEY}"    # Umgebungsvariable; ohne Zeile: Geheimnis llm.api_key
+                                     # (accounti einstellungen geheimnis setzen llm.api_key)
 
   # Ab welcher Confidence automatisch buchen (0.0-1.0)? Wirkt ab Baustein 10c — für
   # Regeln und LLM, auch für das Sachkonto einer Buchung aus dem Beleg und für
@@ -227,6 +229,7 @@ elster:
     log: /var/log/accounti/eric
     zertifikat: /etc/accounti/elster.pfx
     pin_datei: /etc/accounti/elster-pin.enc   # 'accounti elster pin', Schlüssel aus ACCOUNTI_SCHLUESSEL
+                                              # (ohne Zeile: Geheimnis elster.pin)
   abweichung_prozent: 50           # Vormonats-/Vorjahresvergleich: ab hier ein Hinweis …
   abweichung_mindestens: 1000      # … wenn die Differenz mindestens so groß ist (Euro)
   # steuerrelevante_konten: ["2750-2752", "8000-8959"]  # ersetzt die Standardliste
@@ -357,7 +360,8 @@ aufgaben:
       "@leitung": "chefin@meine-firma.example"
       gemeinsam: "buchhaltung@meine-firma.example"
     # webhook:
-    #   url: "${ACCOUNTI_AUFGABEN_WEBHOOK}"   # http(s); Slack/Mattermost-kompatibel (Feld "text")
+    #   url: "${ACCOUNTI_AUFGABEN_WEBHOOK}"   # http(s); Slack/Mattermost-kompatibel (Feld "text");
+    #                                         # ohne url: Geheimnis aufgaben.benachrichtigung.webhook.url
     #   timeout_sekunden: 10
 
 # Belegvollständigkeit & Ordnungsmäßigkeit (optional — ohne diesen Abschnitt gelten die Standards)
@@ -392,7 +396,8 @@ versand:
     host: "smtp.meine-firma.example"
     port: 587
     benutzer: "rechnung@meine-firma.example"
-    passwort: "${ACCOUNTI_SMTP_PASSWORT}"   # Umgebungsvariable, nie im Klartext
+    passwort: "${ACCOUNTI_SMTP_PASSWORT}"   # Umgebungsvariable, nie im Klartext; ohne Zeile:
+                                            # Geheimnis versand.smtp.passwort
     verschluesselung: starttls             # starttls, ssl oder keine
   # betreff/text überschreibbar, Platzhalter: {nummer} {firma} {datum} {faellig} {brutto} {format}
 

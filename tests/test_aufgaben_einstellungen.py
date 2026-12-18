@@ -92,7 +92,8 @@ aufgaben:
         ("zustaendigkeit: [{wenn: {art: x}}]", "an oder rolle"),
         ("zustaendigkeit: [{wenn: {art: x}, an: jan, rolle: b}]", "an oder rolle"),
         ("fristen: {beleg_fehlt: -2}", "fristen"),
-        ("benachrichtigung: {kanaele: [webhook]}", "webhook.url"),
+        # ohne webhook.url meldet seit P4b der Kanal (die URL kann ein Geheimnis
+        # sein, D8): test_einstellungen_geheimnisse::test_webhook_url_als_geheimnis
         ("benachrichtigung: {webhook: {url: 'hooks.example/x'}}", "http"),
         ("benachrichtigung: {webhook: {url: 'ftp://hooks.example/x'}}", "http"),
         ("benachrichtigung: {webhook: {url: 'https:///x'}}", "Host"),
@@ -117,15 +118,21 @@ def test_fehlende_umgebungsvariable(tmp_path, monkeypatch):
 
 
 def test_webhook_url_bleibt_in_der_meldung_geheim(tmp_path):
+    """Die Meldung nennt den Pfad der Datei — der Marker darf nur dort nicht zählen
+    (ein Arbeitsordner mit „geheim“ im Namen machte den Test sonst rot, Prüfung P4b
+    tests-10)."""
     pfad = tmp_path / "accounti.yaml"
     pfad.write_text(
         "aufgaben:\n  benachrichtigung:\n"
-        "    webhook: {url: 'hooks.example.com/services/T0/B0/geheim'}\n",
+        "    webhook: {url: 'hooks.example.com/services/T0/B0/geheim-4711'}\n",
         encoding="utf-8",
     )
     with pytest.raises(KonfigurationError) as fehler:
         lade_aufgaben_einstellungen(pfad)
-    assert "geheim" not in str(fehler.value)
+    meldung = str(fehler.value).replace(str(pfad), "")
+    assert "webhook.url" in meldung
+    for teil in ("geheim-4711", "hooks.example.com", "T0/B0"):
+        assert teil not in meldung
 
 
 def test_kanaele_aus_der_registry_nicht_aus_einer_festen_liste():

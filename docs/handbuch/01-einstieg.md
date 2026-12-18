@@ -75,7 +75,7 @@ die persönlichen Einstellungen; weitere Seiten folgen mit Baustein 10c.
 | Übersicht der Kennzahlen | — | ja: Übersicht (`/`); „Heute zu tun“ geplant (P2) |
 | Gesellschaft wechseln | `-g` | ja: Gesellschaft (`/gesellschaft`) |
 | Sprache, Darstellung, Tastenkürzel | — | ja: Mein Konto (`/konto`) |
-| Konfiguration und Einstellungen | Datei `config/accounti.yaml` | geplant (P5) |
+| Konfiguration und Einstellungen | Datei `config/accounti.yaml` und `einstellungen …` | geplant (P5) |
 | Benutzer, Rollen, zweiter Faktor | ja (`benutzer …`) | geplant (P6) |
 | Einrichtungsassistent | — | geplant (P7) |
 | Steuern, Abschluss, DATEV, Mahnwesen | ja | — (Fristenliste geplant: P2; weitere Ansichten nur als Entwurf, [Kapitel 11](11-weboberflaeche.md#geplant)) |
@@ -175,6 +175,7 @@ Die Befehlsgruppen im Überblick:
 |--------|-------|---------|
 | `db` | Datenbank anlegen und migrieren | 2 |
 | `gesellschaft`, `benutzer`, `token` | Gesellschaften, Benutzer und Rollen, API-Token | 2, 10 |
+| `einstellungen` | Einstellungen in der Datenbank: zeigen, ändern, Verlauf, Anträge, Geheimnisse | 2 |
 | `belege`, `kanaele`, `rechnung` | Belegeingang, Kanäle, E-Rechnung | 3, 6 |
 | `import`, `bank`, `fints`, `kreditkarte`, `classify`, `lerne`, `regeln` | Umsätze und Kontierung | 4 |
 | `review`, `bestaetige`, `korrigiere`, `buchung`, `pruefen`, `nachfordern`, `aufgaben` | Prüfen, Freigeben, Aufgaben | 5 |
@@ -242,10 +243,10 @@ accounti db upgrade --db sqlite:///probe.db
 
 ```
 Datenbank initialisiert: sqlite:///probe.db
-sqlite:///probe.db: Stand 83dfa5750c7f (0 Migration(en))
+sqlite:///probe.db: Stand 7741b6c9930b (0 Migration(en))
 ```
 
-`83dfa5750c7f` ist die Kennung der neuesten Migration (hier die von Paket P4a); „0
+`7741b6c9930b` ist die Kennung der neuesten Migration (hier die von Paket P4b); „0
 Migration(en)“ heißt: Die Datenbank war schon auf dem Stand des Codes.
 
 Fehlen in einer vorhandenen Datenbank Tabellen, legt accounti sie beim ersten Befehl selbst
@@ -273,8 +274,20 @@ llm:
   api_key: "${ANTHROPIC_API_KEY}"
 ```
 
-Seit Paket P4a kann ein Abschnitt der Konfiguration auch aus der Datenbank kommen; solange
-dort nichts gespeichert ist — und das ist auf `main` noch nicht möglich —, gilt allein die
+Alternativ legt `accounti einstellungen geheimnis setzen` SMTP-Passwort, LLM-API-Schlüssel,
+Webhook-Adresse und ELSTER-PIN verschlüsselt in der Datenbank ab (mit `ACCOUNTI_SCHLUESSEL`;
+der Wert kommt über stdin); ein `${VARIABLE}` der Datei geht vor.
+
+Die Datei ist der **Startwert**. Seit Paket P4b lassen sich die Abschnitte mit `accounti
+einstellungen` in der Datenbank der Gesellschaft ändern — mit Verlauf, Person und Grund:
+
+```bash
+accounti einstellungen zeigen mandant --herkunft
+accounti einstellungen setzen mandant.rechnung.zahlungsziel_tage 21 --grund "neue AGB"
+```
+
+Ab der ersten Änderung gilt für diesen Abschnitt der Stand aus der Datenbank, und die Datei
+wird für ihn nicht mehr gelesen; solange ein Abschnitt keine Version hat, gilt allein die
 Datei. Einzelheiten: [Kapitel 2 › Einstellungen in der Datenbank](02-einrichtung.md#einstellungen-in-der-datenbank).
 
 Ist die Datei kaputt (YAML-Fehler, fehlerhafte Registry), laufen `accounti version` und

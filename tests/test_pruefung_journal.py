@@ -493,3 +493,73 @@ def test_gebundene_datenbank_kennzeichnet_ohne_eigene_benutzer(make_session):
         anlegen(make_session, buchung())
     (e,) = _journal(make_session)
     assert e.person == "chef (ungeprüft)"
+
+
+# ---------------------------------------------------------------------------
+# Teilstände (Baustein 10c P4b, D27): Einstellungen tragen nur geänderte Felder
+# ---------------------------------------------------------------------------
+
+
+def _einstellung(s, n: int, vorher: dict, nachher: dict) -> None:
+    schreibe(
+        s,
+        "einstellung_geaendert",
+        "einstellung",
+        "mandant",
+        vorher=vorher,
+        nachher=nachher,
+        bezug=f"einstellung:mandant:v{n}",
+    )
+
+
+def test_einstellung_zwei_felder_nacheinander_kein_befund(make_session):
+    """v2 ändert das Zahlungsziel, v3 den Namen: Der Vorher-Stand von v3 kennt nur
+    ``name`` — ohne Teilstände meldete die Prüfung ``rechnung.zahlungsziel_tage``
+    als an accounti vorbei geändert (H2)."""
+    with make_session() as s:
+        _einstellung(
+            s, 1, {"name": None}, {"name": "A", "rechnung.zahlungsziel_tage": 14}
+        )
+        _einstellung(
+            s, 2, {"rechnung.zahlungsziel_tage": 14}, {"rechnung.zahlungsziel_tage": 21}
+        )
+        _einstellung(s, 3, {"name": "A"}, {"name": "B"})
+        _einstellung(
+            s, 4, {"rechnung.zahlungsziel_tage": 21}, {"rechnung.zahlungsziel_tage": 30}
+        )
+        s.commit()
+        p = pruefe_journal(s)
+    assert p.in_ordnung, [b.text for b in p.befunde]
+
+
+def test_einstellung_falsches_vorher_ist_befund(make_session):
+    """v3 nennt für das Zahlungsziel ein anderes Vorher als v2 Nachher — dazwischen
+    wurde an accounti vorbei geändert; auch nach einer Änderung an einem anderen Feld
+    (der Stand wird je Schlüssel fortgeschrieben)."""
+    with make_session() as s:
+        _einstellung(
+            s, 2, {"rechnung.zahlungsziel_tage": 14}, {"rechnung.zahlungsziel_tage": 21}
+        )
+        _einstellung(s, 3, {"name": "A"}, {"name": "B"})
+        _einstellung(
+            s, 4, {"rechnung.zahlungsziel_tage": 45}, {"rechnung.zahlungsziel_tage": 30}
+        )
+        s.commit()
+        p = pruefe_journal(s)
+    (befund,) = [b for b in p.befunde if b.art == "verlauf"]
+    assert befund.nr == 3 and befund.objekt == "mandant"
+    assert "rechnung.zahlungsziel_tage: 21 → 45" in befund.text
+
+
+def test_teilstaende_nur_fuer_einstellungen(make_session):
+    """Andere Objekttypen vergleichen weiter über die Vereinigung der Schlüssel: ein
+    fehlender Schlüssel im Vorher-Stand bleibt dort ein Befund."""
+    from accounti.pruefung.journal import TEILSTAENDE
+
+    assert {"einstellung", "einstellungsantrag", "einstellungsstandard"} <= TEILSTAENDE
+    with make_session() as s:
+        schreibe(s, "x", "export", "e1", vorher={"a": 1}, nachher={"a": 2, "b": 1})
+        schreibe(s, "x", "export", "e1", vorher={"a": 2}, nachher={"a": 3})
+        s.commit()
+        p = pruefe_journal(s)
+    assert [b.art for b in p.befunde] == ["verlauf"]

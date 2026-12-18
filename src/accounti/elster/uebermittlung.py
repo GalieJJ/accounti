@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Protocol
 
 from accounti.bank.tresor import UMGEBUNG, TresorError
+from accounti.einstellungen.leser import GeheimnisError, geheimnis
 from accounti.elster.konfiguration import ElsterEinstellungen
 from accounti.elster.pin import PinError, lade_pin
 
@@ -89,6 +90,32 @@ class AttrappenUebermittler:
         )
 
 
+def _pin(pin_datei: str | None, umgebung: Mapping[str, str]) -> tuple[str | None, str]:
+    """(PIN oder ``None``, Grund) — die PIN-Datei geht vor dem Geheimnis ``elster.pin``
+    (E4, D8); ist sie gesetzt, gilt nur sie (fehlt die Datei, ist das ein Fehler, kein
+    stiller Wechsel zum Geheimnis). Prüfbefund N5: die Datei ist keine Pflicht mehr."""
+    if pin_datei:
+        schluessel = umgebung.get(UMGEBUNG)
+        if not schluessel:
+            grund = f"ERiC: {UMGEBUNG} fehlt — ohne ihn bleibt die PIN verschlossen"
+            return None, grund
+        try:
+            return lade_pin(pin_datei, schluessel), ""
+        except (PinError, TresorError) as fehler:
+            return None, f"ERiC: PIN nicht verfügbar — {fehler}"
+    try:
+        pin = geheimnis("elster.pin", umgebung)
+    except GeheimnisError as fehler:
+        return None, f"ERiC: PIN nicht verfügbar — {fehler}"
+    if not pin:
+        grund = (
+            "ERiC nicht eingerichtet: elster.eric.pin_datei oder Geheimnis elster.pin "
+            "fehlt"
+        )
+        return None, grund
+    return pin, ""
+
+
 def waehle_uebermittler(
     einstellungen: ElsterEinstellungen, umgebung: Mapping[str, str] | None = None
 ) -> tuple[Uebermittler | None, str]:
@@ -99,10 +126,10 @@ def waehle_uebermittler(
         grund = "Attrappe (elster.uebermittler) — nichts wird abgegeben"
         return AttrappenUebermittler(), grund
     eric = einstellungen.eric
-    for feld in ("bibliothek", "zertifikat", "pin_datei"):
+    for feld in ("bibliothek", "zertifikat"):
         if not getattr(eric, feld):
             return None, f"ERiC nicht eingerichtet: elster.eric.{feld} fehlt"
-    assert eric.bibliothek and eric.zertifikat and eric.pin_datei
+    assert eric.bibliothek and eric.zertifikat
     for name, pfad in (
         ("Bibliothek", eric.bibliothek),
         ("Zertifikat", eric.zertifikat),
@@ -110,13 +137,9 @@ def waehle_uebermittler(
         if not Path(pfad).is_file():
             return None, f"ERiC: {name} {pfad} nicht gefunden"
     umgebung = os.environ if umgebung is None else umgebung
-    schluessel = umgebung.get(UMGEBUNG)
-    if not schluessel:
-        return None, f"ERiC: {UMGEBUNG} fehlt — ohne ihn bleibt die PIN verschlossen"
-    try:
-        pin = lade_pin(eric.pin_datei, schluessel)
-    except (PinError, TresorError) as fehler:
-        return None, f"ERiC: PIN nicht verfügbar — {fehler}"
+    pin, grund = _pin(eric.pin_datei, umgebung)
+    if pin is None:
+        return None, grund
     uebermittler = EricUebermittler(
         bibliothek=eric.bibliothek,
         zertifikat=eric.zertifikat,

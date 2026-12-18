@@ -24,7 +24,10 @@
 >
 > **Vor Schritt 7 (P4b) vom Nutzer zu entscheiden:** D6 (Standards nicht einfrieren, Abweichung
 > vom Wortlaut von F1; Ausgleich über Journaleinträge der Standards, keine Spalte). Siehe „Offene
-> Punkte“ 5. **D26 ist entschieden** (26.10.2026, wie vorgeschlagen): Ziel-Host-Felder sind K2;
+> Punkte“ 5. **D6 ist entschieden** (04.11.2026, Nutzer): „Nur Datei + Änderung“, wie
+> vorgeschlagen — Standards werden nicht eingefroren, der Ausgleich läuft über Journaleinträge
+> `einstellung_standards`. **D26 ist entschieden** (26.10.2026, wie vorgeschlagen; vom Nutzer
+> am 04.11.2026 bestätigt): Ziel-Host-Felder sind K2;
 > die Ergänzung von Anhang A der Spec steht als Doku-Baustein „Spec 10c, Anhang A“ und wird mit
 > P4b eingetragen.
 
@@ -111,6 +114,180 @@ gilt `main`; die Stellen stehen hier und an den Schritten.
   keinen kopfabhängigen Test mehr; die P1-Tests (`test_migration_web.py`,
   `test_db_upgrade.py`, `test_api_schema.py`) führen `VORLIEBEN` fest und lesen `VOR` aus
   dem `ScriptDirectory`. Umzustellen war nichts; nachgeprüft mit P4a als Kopf (Schritt 1).
+
+---
+
+## Umsetzung P4b — Stand und Abweichungen von `main`
+
+Abgezweigt am 04.11.2026 als `feat/oberflaeche-p4b-einstellungen-schreiben` von `main`
+0afcdc3 (P4a = #41 auf 10c P1 = #40). Wo `main` vom Plan abweicht, gilt `main`; die Stellen
+stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheinander.
+
+- **Entscheidungen des Nutzers (04.11.2026):** D6 „Nur Datei + Änderung“ (der Vorschlag;
+  Standards nicht eingefroren, Ausgleich über `einstellung_standards`, Offener Punkt 5);
+  D26 bestätigt (Ziel-Host-Felder K2).
+- **Kopf der Migrationen** ~~unverändert `83dfa5750c7f` = `SCHEMA_STAND`; P4b bringt keine
+  Migration (wie geplant).~~ **Abweichung (Abschnitt B):** P4b bringt die Migration
+  `7741b6c9930b` an `83dfa5750c7f` (nur Trigger für `einstellungsantraege`, siehe unten);
+  `SCHEMA_STAND` = `7741b6c9930b`.
+- **Signaturen auf `main`** wie in P4a beschrieben; für den Schreibweg zusätzlich gelesen:
+  `repo_einstellungen.fuege_version_an` (Schreibsperre, Hash), `journal.schreibe`
+  (ohne Zeitparameter), `leser.Stand.binde(…, sofort=False)` im Web,
+  `BETRIEBSFELD_NAMEN` (P4a, sicher-2), `repo_elster.lade_freigaben`/`lade_uebermittlungen`,
+  `tabellen_abschluss.AbschlussRow`, `pruefung.perioden.schliesse`.
+- **Abschnitt A (Schritte 7 und 8, Offener Punkt 9):** Schreiben mit Versionen, Journal,
+  Gleichzeitigkeit und Validierung, Standards festhalten (D6), Teilstände im Journal (D27),
+  Sperren, Größengrenze, Betriebsfelder unter Alias und Feldname, Geheimnisse im Klartext und
+  eigene `${…}`, Konsistenz im Web (späterer Schnappschuss, D4). Abweichungen als
+  „Umgesetzt“ an den Schritten 7 und 8. Neues Modul `einstellungen/fehler.py`.
+  Offen für die Abschnitte B und C: Schritte 9 (Stufen, Anträge; dann `bestaetigung` und
+  `berechtigte` an `speichere`, Spec-Ergänzung Anhang A zu D26), 10, 12 (samt
+  `test_sperre_gilt_in_der_cli`), 13, 16 und der P4b-Teil von Schritt 17.
+- **Abschnitt B (Schritte 9 und 10, Trigger für `einstellungsantraege`):** Stufen und Anträge
+  (`stufen.py`, `Bestaetigung`, Pflichtparameter `bestaetigung`/`berechtigte` an `speichere`,
+  `bestaetige_antrag`, `lehne_antrag_ab`, `recht_zum_ablehnen`, `verfalle_antraege`,
+  `auth.dienst.berechtigte`), Spec-Ergänzung Anhang A zu D26, Geheimnisse (`setze_geheimnis`,
+  `entferne_geheimnis`, `leser.geheimnis`, vier Verbrauchsstellen). Abweichungen als
+  „Umgesetzt“ an den Schritten 9 und 10.
+  - **Trigger für `einstellungsantraege`** (Nacharbeit aus der Prüfung von P4a; bisher Grenzen
+    db-1 „keine Trigger, nur ORM und `GESCHUETZT`“). *Entscheidung: ja.* Grund: `inhalt_hash`
+    (N14) deckt nur `aenderungen`. Roh änderbar blieben `antragsteller` (die Prüfung „zweite
+    Person“ vergleicht genau damit — wer die Spalte umschreibt, bestätigt seinen eigenen
+    Antrag), `recht`, `kontrolle`, `gueltig_bis`; ein abgelehnter Antrag ließe sich roh wieder
+    öffnen und bestätigen, ein Antrag löschen, obwohl er Organisationsunterlage ist
+    (Schritt 16). Das widerspricht D10 („nur anfügen auch gegen rohes SQL“) für den Teil, der
+    das Vier-Augen-Prinzip trägt. **Reichweite (berichtigt nach der gegnerischen Prüfung P4b,
+    sicher-3):** Die Trigger verhindern das **Umschreiben** bestehender Anträge (feste Spalten,
+    Status aus „offen“ nur einmal, Löschen, Wiederöffnen, Ersetzen); das Einfügen bleibt
+    erlaubt. Ein roh eingefügter, in sich stimmiger Antrag mit beliebigem Antragsteller wird
+    bestätigt — wer so schreiben kann, kann aber ebenso gleich eine Version samt Journaleintrag
+    anfügen (beide Ketten sind SHA-256 ohne Geheimnis). Gegen ihn schützen weder Trigger noch
+    Kette, nur der Zugriffsschutz auf die Datenbank. Einen Journal-Bezug als Bedingung der
+    Bestätigung gibt es deshalb bewusst nicht; `einstellungen pruefen` meldet einen Antrag ohne
+    Journaleintrag „beantragt“ aber als Fehler, auch nach der Bestätigung (d25589d). Seit der
+    Behebung (2e609a0) folgt das Recht zum Bestätigen und Ablehnen aus der Kontrolle
+    (`stufen.KONTROLLEN`, `dienst.recht_zum_bestaetigen`, `recht_zum_ablehnen`), nicht aus der
+    Spalte `recht` (sie muss dazu passen, sonst `AntragError`), und `_speichere` bewertet die
+    Stufe beim Bestätigen neu: genau diese Kontrolle, genau die Felder des Antrags.
+    `schutz.nur_entscheiden_sql`:
+    SQLite `BEFORE UPDATE` mit
+    Bedingung (alter Status `offen`, neuer einer der anderen, feste Spalten unverändert),
+    `BEFORE DELETE`, `BEFORE INSERT` gegen `REPLACE` über `id`; PostgreSQL Funktion
+    `accounti_einstellungsantrag()` für UPDATE/DELETE je Zeile und TRUNCATE (Upsert und MERGE
+    laufen darüber). Einfügen bleibt erlaubt (anlegen, Sicherung einspielen). Die festen
+    Spalten (`ANTRAG_FEST`) hält ein Strukturtest gleich „alle außer den
+    Entscheidungsfeldern“. Eigene Migration `7741b6c9930b` an `83dfa5750c7f`; das Downgrade
+    entfernt nur Trigger und Funktion und geht deshalb auch mit Anträgen. Tests:
+    `test_einstellungen_tabellen.py::test_antrag_gegen_rohes_sql_sqlite`, `::test_trigger_*`
+    (PostgreSQL), `test_migration_einstellungsantraege.py` (feste `REV`/`VOR`).
+  - **`db upgrade` und ein Schritt nur mit Triggern:** Ohne Tabellen und Spalten hatte der
+    Schritt keine Merkmale, `Schritt.passt` war immer wahr — eine Datenbank ohne Vermerk auf
+    `83dfa5750c7f` wäre als `7741b6c9930b` abgeleitet worden, ohne die Trigger je zu bekommen.
+    `upgrade._merkmale` nimmt deshalb „Tabelle hat Trigger“ als Merkmal auf (wie Indizes nicht
+    Struktur; je Tabelle, nicht je Name, weil SQLite und PostgreSQL die Trigger verschieden
+    benennen). Test `::test_db_upgrade_ohne_vermerk_auf_vor_holt_die_trigger_nach`.
+- **Abschnitt C (Schritte 12, 13, 16 und der P4b-Teil von 17):** CLI `accounti einstellungen`
+  (`befehle/einstellungen.py`: `zeigen`, `setzen`, `verlauf`, `pruefen`, `uebernehmen`,
+  `geheimnis setzen|entfernen|liste`, `antraege [bestaetigen|ablehnen]`), `einstellungen/
+  verlauf.py`, in `pruefung.py` `Herkunft`/`herkunft`/`abweichend`/`abweichungen`,
+  `wert_aus_text`, `Befund`/`pruefe_alles`, `standards_geaendert`; in `dienst.py` `wirksam` und
+  `geheimnisstand`; `leser.aktuelles_kuerzel`; Startmeldung von `serve`
+  (`api/server.einstellungsstand`); Aufbewahrung als Organisationsunterlage; Rundlauf der
+  Sicherung; Protokoll- und Gleichlauftest; Doku-Bausteine; Handprobe als Skript (nicht
+  ausgeführt). Abweichungen als „Umgesetzt“ an den Schritten 12, 13, 16 und im Stand von
+  Schritt 17. Übernommen aus B: Commit bei `AntragVerfallenError`, `BestaetigungNoetig` als
+  Meldung, `Bestaetigung.rechte` aus `auth.dienst.rechte_in`, `test_sperre_gilt_in_der_cli`,
+  Geheimnisse nur über stdin, `pruefen` warnt „Geheimnis lässt sich nicht entschlüsseln“; der
+  PostgreSQL-Test für `geheimnisse` ist der Rundlauf der Sicherung unter PostgreSQL.
+  **Vorgefunden und behoben:** zehn Tests scheiterten auch auf `main` seit dem 02.12.2026
+  (`test_cli_sicherung.py::test_fremde_gesellschaft_bekommt_den_merker_des_ziels`,
+  `test_api_bestand_design.py::test_ergebnis_einer_freigabe_mit_h1_und_hinweis`,
+  `test_api_fehlerseiten.py::test_ueberschrift_passt_zum_fehler`,
+  `test_api_gesellschaften.py::test_eigene_konfiguration_je_gesellschaft`,
+  `test_api_web_nachpruefung.py::test_zahlungslauf_doppelklick_409_ohne_fehlversuch` und
+  fünf in `test_api_rechte_matrix.py`: `test_akzeptanz_3_betrachter_nichts_buchhalter_kein_zahlungslauf`,
+  `test_vier_augen_im_browser`, `test_freigabe_gilt_nur_fuer_den_angezeigten_inhalt`,
+  `test_ersteller_darf_freigeben_im_browser_mit_der_serverkonfiguration`,
+  `test_freigabe_im_browser_steht_geprueft_im_journal`) —
+  `tests/gesellschaft_hilfe.zahlungslauf` legte den Lauf mit festem `--stichtag 2026-12-01` an,
+  der Ausführungstag lag inzwischen in der Vergangenheit (Zeitbombe im Test, nicht im Code).
+  Der Stichtag ist jetzt `max(01.12.2026, heute)`.
+- **Nachbau nach der Vollständigkeitsprüfung** (Branch gegen diesen Plan, fünf Lücken):
+  - (1) **D7, Platzhalterfeld der Datei** — `::test_platzhalter_feld_abgewiesen` fehlte samt
+    Verhalten; ein einfacher Wert an einem `${VAR}`-Blatt der Datei ergab still eine Version
+    ohne Wirkung. Behoben mit `dienst._pruefe_platzhalterfelder` (Schritt 7, „Nachgeholt …“).
+  - (2) **Handprobe Docker** — am 17.12.2026 ausgeführt und **bestanden** (Schritt 17), auf
+    dem Stand 9348d5c vor den Behebungen der gegnerischen Prüfung; davor schon die Ersatzprobe
+    ohne Image mit PostgreSQL, als `nobody`, mit nur lesbarer Konfiguration bestanden.
+  - (3) **Gegnerische Prüfung P4b** — am 17.12.2026 gemacht (30 Befunde, keiner offen ohne
+    Umgang), Abschnitt „Gegnerische Prüfung P4b“ unter „Prüfbefunde und Umgang“; die
+    Behebungen stehen unten unter „Behebungen nach der gegnerischen Prüfung“ und an den
+    Schritten.
+  - (4) **Prüfläufe** — Ergebnisse von P4b an Schritt 17 eingetragen, Unterpunkt P4b abgehakt.
+  - (5) **Handprobe-Skript** — `trap` zum Aufräumen, jede Prüfung fatal; dabei der Abbruch mit
+    Exit 141 (SIGPIPE beim Passwort) gefunden und behoben (Schritt 17).
+- **Behebungen nach der gegnerischen Prüfung P4b** (17.12.2026, Befunde im Abschnitt
+  „Gegnerische Prüfung P4b“; jede Behebung testgetrieben, reine Testlücken mit
+  Mutationsnachweis). Abweichungen und Ergänzungen gegenüber den Schritten:
+  - **Feldnamen statt Datei-Schlüssel** (sicher-2, 7b6f618, d68df0d): Modelle mit
+    `populate_by_name` nehmen auch `oss_roh`, `gewinnermittlung_roh`,
+    `voranmeldungszeitraum_roh`, `dauerfrist_roh` an. `setzen` weist einen Feldnamen ab
+    („Feldname des Modells — in Datei und Einstellungen heißt es …“); aus einer Datei oder
+    einer alten Version gilt der Datei-Schlüssel (Hinweis „…: Feldname — als … übernommen“
+    bzw. „… — es gilt …, nicht übernommen“). Alle Leser des Rohwerts gehen über
+    `perioden.rohwert` (Alias, sonst Feldname), auch Sperren und Stufen.
+  - **Stufen roh kanonisch** (sicher-4, 330d4ea): Der Rohvergleich in `stufen` setzt den
+    Feldnamen unter den Datei-Schlüssel; ist eine Seite typisiert und die andere roh
+    (gültig ↔ ungültig), ist die Änderung K2 (`dienst._Vergleich.gemischt`, fail-closed).
+  - **Connector-Pfade** (sicher-5, 6c3ec40): `liste.pfad`/`datei.pfad` nur relativ zu
+    `basis_url` — beim Speichern (`querpruefungen._connector_regeln`), in `pruefen` und zur
+    Laufzeit (`KanalError`). Die Felder bleiben K1; die Host-Bindung ersetzt K2 (D26).
+  - **Steuerzeichen im Freitext** (sicher-1, c152ebb, da864ee): Der Dienst weist im Grund
+    (auch Entscheidungsgrund, Entfernen eines Geheimnisses) C0 außer Zeilenumbruch und
+    Tabulator, DEL, C1 und Bidi-Steuerzeichen ab; ein roh gespeicherter Grund mit
+    Steuerzeichen wird nicht bestätigt. Die CLI maskiert jeden Freitext aus der Datenbank
+    (`anzeige.maskiere`, `--json` mit `\uXXXX`); in der Anzeige eines Antrags steht der Grund
+    vor der Änderung.
+  - **Recht aus der Kontrolle** (sicher-3, 2e609a0): siehe Abschnitt B, Trigger.
+  - **Meldepflichtig nur bei echter Änderung** (verhalten-1, fach-3, tests-4, 91fb4ef):
+    `_meldepflichtig` vergleicht je Feld aus `MELDEPFLICHTIG` den geltenden Wert vorher und
+    nachher (fehlend = Standard; erste Version gegen Datei bzw. Standard), nicht mehr das
+    erweiterte `nachher` von D27. Text der CLI „Meldepflichtige Änderung: …“; die
+    Benachrichtigung kommt mit P5 (A60).
+  - **Sperren fail-closed** (fach-1, de92a76, b5fd307) und **Freigaben sperren das Quartal**
+    (fach-4, b997563): siehe Schritt 8.
+  - **Kontenrahmen-Umzug auf der Datei-Seite** (verhalten-3, 7089c34):
+    `pruefung.mit_umzug_der_datei` für Abweichung und Übernehmen; `mandant.kontenrahmen` gleich
+    Basis, Datei oder wirksamem Wert entfällt mit Hinweis statt Fehler.
+  - **Eingerichtete Bankkonten in `pruefen`** (verhalten-4, b1a6c96): `_befunde_gueltigkeit`
+    ruft `querpruefungen` mit Sitzung; nach einem Bankwechsel ein Hinweis, wenn
+    `zahlung.auftraggeber.iban` dadurch kein eigenes Konto mehr ist.
+  - **Webhook ohne Adresse** (fach-8, 415e89a): siehe Schritt 10.
+  - **`serve` mit unlesbarer Gesellschaft** (verhalten-2, aee9177): siehe Schritt 13.
+  - **Fehlende Datei, unvollständige Version** (verhalten-5, 45c827d): neues Feld
+    `Ergebnis.unvollstaendig` (auch `--json`); `setzen` nennt eine fehlende Datei, wenn dadurch
+    eine erste Version entsteht, und jede unvollständige Version mit ihren Feldern.
+    **Abweichung:** `uebernehmen --aus-datei` ohne Datei ist ein Fehler (Exit 1, „… nicht
+    gefunden — nichts zu übernehmen“) statt eines Hinweises — es kann nie etwas tun.
+  - **Einzelwert für ein Periodenfeld** (fach-7, 46679de): Hinweis „…: gilt für alle
+    Zeiträume; für einen Wechsel ab einem Zeitraum --ab angeben“. Die Semantik von E3 bleibt;
+    die Grenze (extern abgegebene Zeiträume kennt die Sperre nicht) steht in Grenzen,
+    `docs/betrieb.md` und Handbuch.
+  - **K2 ergänzt** (fach-2, fach-5, 8b26af6): `elster.finanzamt`,
+    `integrationen.ermaessigte_artikel`, `integrationen.eu_fernverkaeufe_sonstige` —
+    Spec-Ergänzung von Anhang A (17.12.2026), wie D26. Im Commit fehlt die Leerzeile nach dem
+    Betreff (ohne Folgen beim Squash-Merge).
+  - **Nur Tests:** tests-3 (d282135), tests-5/tests-7 (17e0e19), tests-6 (4df4dc6; die
+    Grenze von 64 KB zählt Zeichen, nicht Bytes — vermerkt, nicht geändert), tests-8
+    (224ef0e), tests-9 (6030413), tests-10 (ad7c821), tests-11 (821491d; PostgreSQL:
+    Anträge entscheiden, Rundlauf der Sicherung mit entschiedenen Anträgen). **Offen:** der
+    PostgreSQL-Zweig von `upgrade._mit_trigger` („db upgrade ohne Vermerk holt die Trigger
+    nach“) hat weiter keinen eigenen Test.
+  - **Doku** (tests-1, tests-2, tests-12, Doku-Teile von fach-4, fach-7, sicher-3): Handbuch
+    auf dem Stand nach P4b, `docs/betrieb.md` (Synopsis, Sperren je Feld, Grenzen, neue
+    Meldungen), dieser Plan, Spec Anhang A, CHANGELOG. Beim Abgleich der Beispielausgaben
+    gefunden und behoben (acf76d7): Die Antragszeile lautete seit 2e609a0 „bestätigt von eine
+    zweite Person …“, jetzt „bestätigt durch eine zweite Person mit Recht …“ (Test zuerst rot).
 
 ---
 
@@ -296,8 +473,8 @@ Stelle, an der der Plan von der Spec abweicht oder sie präzisiert.
    für b den Kontenrahmen aus der Datenbank von a. Außerhalb von CLI und Web (Unit-Tests,
    Werkzeuge) gibt es keinen Stand. Dann gilt nur die Datei, wie heute.
 6. **D6 — Die erste Version ist der Roh-Abschnitt der Datei plus Änderung, nicht `model_dump()`.**
-   **Abweichung vom Wortlaut von E2/F1** („Datei bzw. Standard plus Änderung“), **Freigabe durch
-   den Nutzer nötig vor Schritt 7** (Offener Punkt 5).
+   **Abweichung vom Wortlaut von E2/F1** („Datei bzw. Standard plus Änderung“), **vom Nutzer
+   entschieden am 04.11.2026: „Nur Datei + Änderung“** (Offener Punkt 5).
    „Vollständig“ (E2) heißt hier: Alles, was die Datei für den Abschnitt angibt, steht in der
    Version. Die Datei wird danach für diesen Abschnitt nicht mehr gelesen, außer Betriebs- und
    Platzhalterfeldern. Es gibt also keine stille Mischung aus Datei und Datenbank. Standards des
@@ -442,7 +619,8 @@ Stelle, an der der Plan von der Spec abweicht oder sie präzisiert.
       „veraltet“.
     - Erst die Bestätigung schreibt die Versionen (`quelle="antrag"`, `antrag_id`).
     - `einstellungsantraege` ist veränderlich, aber nur aus `offen` heraus und nur in Status und
-      Entscheidungsfeldern (ORM-Sperre). Jede Statusänderung steht im Journal.
+      Entscheidungsfeldern (ORM-Sperre; seit P4b auch Trigger unter SQLite und PostgreSQL,
+      Migration `7741b6c9930b`). Jede Statusänderung steht im Journal.
 12. **D12 — Rechte in der CLI wie 10a.**
     - **Schreibende Befehle:** `setzen`, `uebernehmen`, `geheimnis setzen|entfernen` brauchen
       mit eingerichteten Benutzern `VERWALTEN` und den Einmalcode. In der CLI gibt es keinen
@@ -675,6 +853,14 @@ Stelle, an der der Plan von der Spec abweicht oder sie präzisiert.
     `${VAR}` an einen eigenen Host lenken. Wer das
     ausschließen will, legt die Abschnitte in der Datei fest (`einstellungen.festgelegt: [versand,
     belegkanaele, llm]`). Das steht in den Grenzen und in `docs/betrieb.md`.
+    **Nachtrag nach der gegnerischen Prüfung P4b (17.12.2026):** `liste.pfad` und `datei.pfad`
+    eines Connectors lenkten den Zugang als absolute oder schema-relative URL ebenfalls an einen
+    fremden Host (sicher-5). Sie bleiben K1, sind aber an `basis_url` gebunden: nur relativ,
+    geprüft beim Speichern, in `pruefen` und beim Abruf. Nach demselben Gedanken — ein Feld, das
+    bestimmt, wohin Geld geht oder wie Steuer berechnet wird — sind `elster.finanzamt` (Name und
+    IBAN des Kreditors „Finanzamt“, fach-2) und die Steuersatz- und Lieferschwellenfelder
+    `integrationen.ermaessigte_artikel` und `integrationen.eu_fernverkaeufe_sonstige` (fach-5)
+    K2; Ergänzung von Anhang A mit Datum.
 27. **D27 — Journalprüfung mit Teilständen** (Prüfbefund H2). `einstellung_geaendert` trägt nach
     A40 nur die geänderten Felder, als flache Punkt-Pfade (`{"rechnung.zahlungsziel_tage": 14}`),
     mit `objekt_id` = Abschnitt. `pruefung/journal._pruefe_verlauf` vergleicht heute den
@@ -1632,13 +1818,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 7 — Schreiben: Versionen, Journal, Gleichzeitigkeit, Validierung · P4b
 
-- [ ] **`einstellungen/pruefung.py`**: `validiere` über die Lader unter Überlagerung, zweimal
+- [x] **`einstellungen/pruefung.py`**: `validiere` über die Lader unter Überlagerung, zweimal
   (ohne und mit Änderung) im Prüfmodus, mit der Zurechnung aus D16; `unbekannte_felder` (D16,
   M4); `querpruefungen(s, pfad, wirksam, gesetzt)` nur für gesetzte Werte (D16). Neu ist
   `Kontenrahmen.form_fehler(konto, sachkonten_laenge) -> str | None` (Form statt „in einer
   Spanne“, M10), dazu `mit_eingerichteten_konten` für Bankkonto-Sachkonten. `fehlend` kommt aus
   den Fehlerarten `missing` und `pflicht_fehlt` bei `unvollstaendig_erlaubt` (M5).
-- [ ] **`einstellungen/dienst.py::speichere`**:
+- [x] **`einstellungen/dienst.py::speichere`**:
   1. Unter `journal.schreibsperre` die aktuelle Version **frisch** lesen (nicht aus dem
      Schnappschuss). Weicht sie von `erwartete_version` ab → `KonfliktError` mit Person und
      Zeitpunkt der aktuellen Version (A45). Es wird nichts geschrieben.
@@ -1661,7 +1847,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   7. Journal: `schreibe(s, "einstellung_geaendert", "einstellung", abschnitt, vorher=<nur
      geänderte Felder als Punkt-Pfade>, nachher=<…>, grund=, bezug=f"einstellung:{abschnitt}:v{n}",
      person=)`. Das geschieht in derselben Transaktion (A40). Werte in Normalform (D9).
-- [ ] **`pruefung/journal.py`** (D27, H2): `TEILSTAENDE` und `_pruefe_verlauf` mit
+- [x] **`pruefung/journal.py`** (D27, H2): `TEILSTAENDE` und `_pruefe_verlauf` mit
   fortgeschriebenem Stand je Schlüssel für diese Objekttypen. *Tests zuerst* in
   `tests/test_pruefung_journal.py`:
   - `::test_einstellung_zwei_felder_nacheinander_kein_befund` (v2 ändert
@@ -1669,7 +1855,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_einstellung_falsches_vorher_ist_befund` (v3 nennt für `rechnung.zahlungsziel_tage`
     ein anderes Vorher als v2 Nachher → Befund „verlauf“)
   - `::test_andere_objekttypen_unveraendert` (bestehende Verlaufstests bleiben grün)
-- [ ] **Standards festhalten** (D6, G-M4; gehört zum Vorschlag D6): `pruefung.standards()` und
+- [x] **Standards festhalten** (D6, G-M4; gehört zum Vorschlag D6): `pruefung.standards()` und
   `dienst.halte_standards_fest(s)` mit dem Journal `einstellung_standards`. Aufrufe in `speichere`
   (Punkt 6 oben) und in `accounti db upgrade` nach der Migration, je Gesellschaftsdatenbank. Die
   Serialisierung `golden_lader.serialisiere` (D20) zieht dafür nach `einstellungen/pruefung.py`,
@@ -1699,7 +1885,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     keiner)
   - `::test_festgelegt_abgewiesen` (AK26)
   - `::test_betriebsfeld_abgewiesen_und_aus_datei` (AK26)
-  - `::test_platzhalter_feld_abgewiesen`
+  - `::test_platzhalter_feld_abgewiesen` (Datei `versand.smtp.host: ${SMTP_HOST}` und
+    Connector-Kopfzeile mit `${…}`: anderer Wert bzw. `None` per `setze_feld`/`setze_abschnitt`
+    → `PlatzhalterError` ohne Wert; fehlend oder gleich → erlaubt, `lade_versand` nimmt die
+    Variable; nachgeholt nach der Vollständigkeitsprüfung)
   - `::test_eigener_platzhalter_abgewiesen` (H1: `setze_feld versand.betreff 'x ${HOME}'`,
     `setze_abschnitt versand` mit `smtp.passwort: ${ACCOUNTI_SCHLUESSEL}` und eigenem `smtp.host`,
     `belegkanaele.connectoren[].kopfzeilen` mit `${…}` → je `PlatzhalterError`; `uebernehmen`
@@ -1744,9 +1933,116 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_journal_ohne_geheimnisse`
   - `::test_rollback_nimmt_version_und_journal_zurueck`
 
+  *Umgesetzt (Schritt 7, P4b Abschnitt A), Abweichungen und Ergänzungen:*
+  - **Fehler** in `einstellungen/fehler.py` (neu, im Plan nicht genannt; ohne Fachimporte wie
+    der Leser): `Einstellungsfehler(KonfigurationError)` mit `feld` und `meldung` als Basis von
+    `KonfliktError`, `FestgelegtError`, `BetriebsfeldError`, `PlatzhalterError`,
+    `GeheimnisImKlartextError`, `GesperrtError`, `ValidierungError`; dazu `Feldfehler`
+    (mit `stelle` im Abschnitt, damit der Dienst unbekannte Felder der Basis entfernen kann).
+    Meldungen nennen Pfade, nie Werte. `BestaetigungNoetig` und `AntragError` folgen mit
+    Schritt 9.
+  - **`speichere(s, pfad, aenderungen, *, person, grund, quelle, jetzt=None)`** — noch ohne
+    `bestaetigung` und `berechtigte`; beide kommen mit den Stufen (Schritt 9, Abschnitt B).
+    `grund` ist Pflicht, ein unbekannter Abschnitt ist ein Fehler, ein Betriebsabschnitt
+    `BetriebsfeldError`. **Reihenfolge:** Festlegung vor dem Konflikt (sonst meldete ein
+    festgelegter Abschnitt mit alten Versionen `KonfliktError` statt `FestgelegtError`).
+  - **Gleichzeitigkeit gegen den gelesenen Stand** (A45, D4; Prüfauftrag „Konsistenz im
+    Web“): Seit P4a entsteht der Schnappschuss im Web erst beim ersten Lesen. Gefunden: (1)
+    Schreibt eine Anfrage vor dem ersten Lesen, hinge es von der Reihenfolge ab, ob sie danach
+    den alten oder den neuen Stand liest, und ein später Schnappschuss nach `flush` stünde
+    unter SQLite hinter der eigenen Schreibsperre (D3 b). (2) Speichert ein Stand zweimal
+    denselben Abschnitt, läge die zweite Änderung mit der Version des Schnappschusses auf der
+    alten Basis — mit der neuen Version als `erwartete_version` ginge die erste Änderung still
+    verloren. Geregelt: `speichere` nimmt den Schnappschuss des Stands **vor** der
+    Schreibsperre (`_gelesener_stand`, der Stand muss zur Datenbank der Sitzung gehören, sonst
+    `EinstellungsquelleFehlt`); `setze_feld`, `setze_periodenwert`, `setze_abschnitt` und
+    `uebernehme_aus_datei` nehmen Basis **und** Version aus diesem Stand
+    (`leser.gespeichert`); unter der Sperre liest der Dienst die Versionen frisch
+    (`repo_einstellungen.aktuelle_zeilen`), vergleicht und prüft dann alles (Basis,
+    Validierung, Querprüfungen, Sperren) gegen genau diesen frischen Stand in der eigenen
+    Transaktion (`leser.mit_schnappschuss`, keine zweite Verbindung). Was die Anfrage danach
+    liest, ist der Stand vor dem Schreiben (A54); ein zweites Speichern im selben Stand ist
+    ein Konflikt (P5: speichern → Weiterleitung). Tests
+    `test_einstellungen_dienst.py::test_web_schreiben_vor_dem_lesen_sieht_danach_den_alten_stand`,
+    `::test_zweites_speichern_im_selben_stand_ist_ein_konflikt`,
+    `::test_fremde_version_nach_dem_lesen_ist_ein_konflikt`,
+    `::test_schnappschuss_vor_der_schreibsperre`, `::test_andere_datenbank_als_der_stand_fail_closed`,
+    `::test_web_ungebunden_fail_closed`.
+  - **Betriebsfelder beim Schreiben** unter Alias **und** Feldname (`leser.betriebsblaetter`
+    über `BETRIEBSFELD_NAMEN`, sicher-2; Grenze aus P4a erledigt). „Geändert“ heißt: anders
+    als das Blatt der Datei an derselben Stelle (`None` gilt wie „fehlt“); gleiche Blätter
+    gehen durch und werden nicht gespeichert (`leser.zum_speichern`).
+  - **Geheimfelder:** `None` gilt wie „fehlt“; ein `${…}` darin prüft die Platzhalterregel.
+  - **Unbekannte Felder:** Ein unbekanntes Feld, dessen Wert gleich der Basis (Version) oder
+    der Datei ist, gilt als Feld der Basis (Hinweis, entfernt) — so auch beim Übernehmen,
+    wenn eine Version das Feld nicht hat.
+  - **Umzug:** Ein anderer Wert unter `mandant.kontenrahmen` als in der Basis
+    (`setze_abschnitt`) ist `ValidierungError` „gehört nach buchhaltung.kontenrahmen“,
+    `setze_feld mandant.kontenrahmen` ein `Einstellungsfehler`.
+  - **Gleiche Daten:** verglichen mit der aktuellen Version; ohne Version entsteht immer eine
+    (`uebernehmen` soll die Datei gerade festhalten).
+  - **Journal der ersten Version:** `vorher` = Unterschiede zum Datei-Abschnitt, `nachher` =
+    der ganze Inhalt (D27: der fortgeschriebene Stand kennt so jedes Feld).
+  - **`validiere`:** führt alle Lader aus `inventar.LADER` aus, die einen geänderten Abschnitt
+    lesen, außer `pruefung.OHNE_PRUEFUNG` (je mit Grund: `_Doku.abschnitt`,
+    `gewinnermittlung_angegeben`, die drei Betriebslader); `lade_oss` fragt mit heute. Die
+    Feldfehler kommen aus dem `ValidationError` des Modells (`title` → Abschnitt über
+    `MODELL`), sonst aus dem Text; Listenelemente mit ihrem Namen. Doppelte Fehler mehrerer
+    Lader zählen einmal.
+  - **`querpruefungen(s, pfad, abschnitte)`** (statt `wirksam, gesetzt`): wirksam ist das
+    Ergebnis des Hauptladers (`pruefung.HAUPTLADER`), gesetzt, was im wirksamen Rohabschnitt
+    steht. Erfolgskonto über `Kontenrahmen.art(…, "bilanz")` (Steuerkonten zählen nicht);
+    eingerichtete Bankkonten (`lade_bankkonten`) gelten als Bankkonto; die Auftraggeber-IBAN
+    muss `mandant.bank` oder einem eingerichteten Konto gehören. Ein unpassender Standard ist
+    ein Hinweis (es gibt keine eigene Warnliste im `Pruefergebnis`).
+  - **Standards (D6):** `pruefung.standards()` je Abschnitt mit Hauptlader auf einem leeren
+    Stand (`mit_quelle(None)`, `os.devnull`), als Punkt-Pfade; `SKR04:<pfad>` nur, wo SKR04
+    anders ist; ohne Betriebs- und Geheimfelder (sonst hingen sie an
+    `ACCOUNTI_EVATR_URL`/`ACCOUNTI_FINTS_PRODUKT_ID`); `mandant` mit den Standards der
+    Modellfelder, weil `lade_firma` ohne Pflichtfelder nur einen Fehler liefert; je Prozess
+    einmal berechnet. `halte_standards_fest(s)` ohne `jetzt` (die Zeit setzt das Journal);
+    Abschnitte, deren Standards alle `None` sind, bekommen keinen Eintrag.
+    `accounti db upgrade` ruft danach `dienst.halte_standards_nach_upgrade` (nur mit
+    Versionen), meldet „Standards festgehalten: …“ und endet bei einem Fehler mit Exit 1.
+    `serialisiere` liegt jetzt in `einstellungen/pruefung.py`, `tests/werkzeuge/golden_lader.py`
+    importiert sie.
+  - `tests/test_lader_umbau.py::test_jeder_lader_ist_registriert` kennt `KEIN_LADER` (drei
+    Prüffunktionen und `dienst._umzug`, die Rohabschnitte lesen, je mit Grund).
+  - Neu im Leser (für den Schreibweg): `datei_abschnitt`, `festgelegt`, `gespeichert`,
+    `mit_schnappschuss`, `datenbank_schluessel`, `Stand.quellschluessel`, `pfadtext`,
+    `wert_an`, `platzhalterblaetter`, `betriebsblaetter`, `zum_speichern`, `FEHLT`.
+  - Tests: `tests/test_einstellungen_dienst.py` (41 Tests, 44 Fälle, davon einer
+    `@mit_postgresql`: Advisory-Lock, Kette, Journal, Konflikt), `tests/test_einstellungen_standards.py` (5),
+    `tests/test_pruefung_journal.py` (3 neue). Zusätzlich zur Liste oben
+    `::test_ohne_grund_abgewiesen`, `::test_listenindex_und_unbekannter_abschnitt_abgewiesen`,
+    `::test_periodenwert_ab_jahr`, `::test_ungueltiger_wert_abgewiesen`,
+    `::test_groesse_der_normalform_begrenzt` und die Tests zur Gleichzeitigkeit.
+    **TDD:** Die Journal-Tests (D27) und die Verdrahtung von `db upgrade` liefen zuerst rot;
+    Dienst und Prüfung entstanden in einem Entwurf vor ihren Tests. Dass die Tests das
+    Verhalten festhalten, ist mit 20 Mutationen nachgewiesen (jede rot: Platzhalter,
+    Betriebsfelder samt Feldname, Geheimnisse, Konflikt, Schnappschuss vor der Sperre, fremde
+    Datenbank, Speichern ohne Platzhalter/Betriebsfelder, Größe, Zurechnung in beide
+    Richtungen, Platzhalterfehler, Unvollständig, Standard als gesetzt, Kontoform,
+    Auftraggeber, Umzug, gleiche Daten, unbekannte Felder).
+  - **Nachgeholt nach der Vollständigkeitsprüfung (P4b):** `::test_platzhalter_feld_abgewiesen`
+    fehlte samt Verhalten. `_pruefe_platzhalter` sah nur Blätter der **neuen** Daten mit `${`; ein
+    einfacher Wert an einem Blatt, das in der **Datei** ein Platzhalter ist
+    (`versand.smtp.host: ${SMTP_HOST}`, `setze_feld versand.smtp.host boese.example`), ergab
+    still eine Version ohne Wirkung (der Leser legt das Blatt der Datei darüber). Neu
+    `dienst._pruefe_platzhalterfelder` (nach `_pruefe_platzhalter`): Jedes Platzhalterblatt der
+    Datei (auch im Listenelement über `name`, auch ein Schlüssel mit `${`) darf in den neuen
+    Daten fehlen oder gleich sein; jeder andere Wert, auch `None` (wie bei Betriebsfeldern),
+    ist `PlatzhalterError` „in <Datei> als Platzhalter ${…} festgelegt — der Wert kommt aus der
+    Umgebung, hier nicht änderbar“ — ohne Wert und ohne Variablennamen. Ein Geheimfeld mit
+    Klartext meldet weiter zuerst `GeheimnisImKlartextError`. Ein Antrag, dessen Feld die Datei
+    inzwischen über `${VAR}` festlegt, scheitert beim Bestätigen (fail-closed). Test rot
+    („DID NOT RAISE“), dann grün; Mutationsprobe mit 7 Mutanten, alle rot (Aufruf entfernt,
+    `None` wie fehlt, nur außerhalb von Listen, Fehlen abgewiesen, gleicher Wert abgewiesen,
+    Wert bzw. Variable in der Meldung). Doku: `docs/betrieb.md`, CHANGELOG.
+
 ### Schritt 8 — Sperren (A46 Teil 2) · P4b
 
-- [ ] **`perioden.pruefe_sperren(s, pfad, alt, neu)`** über die wirksamen Lader-Ergebnisse vor und
+- [x] **`perioden.pruefe_sperren(s, pfad, alt, neu)`** über die wirksamen Lader-Ergebnisse vor und
   nach der Änderung (D15). Gesperrt sind:
   - `buchhaltung.kontenrahmen` (auch über den Fallback) und `datev.wirtschaftsjahr_beginn`, sobald
     es eine Buchung gibt (`exists(buchungssaetze)`)
@@ -1770,9 +2066,42 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_gewinnermittlung_wj_mit_abschluss`
   - `::test_sperre_gilt_in_der_cli` (über `setzen`)
 
+  *Umgesetzt (Schritt 8, P4b Abschnitt A):* `perioden.pruefe_sperren(session, pfad, alt, neu)`
+  mit `alt`/`neu` als Überlagerungen (`speichere` übergibt `{}` und die geänderten Abschnitte)
+  und gibt die Liste zurück; `speichere` wirft den ersten `GesperrtError`. Gründe:
+  Freigaben jeder Art, nur **erfolgreiche Echt**-Übermittlungen, festgeschriebene Monate,
+  jeder Jahresabschluss (`abschluesse`, auch wieder geöffnet — „Jahresabschluss 2025
+  (gesperrt)“); ein Jahresabschluss sperrt auch die Kalenderjahre und Quartale seines
+  Wirtschaftsjahres. ~~Ein Lader, der scheitert, vergleicht sein Feld nicht (den Fehler meldet
+  die Validierung).~~ **Berichtigt (gegnerische Prüfung P4b, fach-1):** Das war fail-open — ein
+  ungültiger Nachbarabschnitt oder ein `${…}` ohne Variable hob die Sperre auf. Jetzt gilt:
+  Scheitert der Lader auf einer Seite, zählt der Rohwert des Felds, geprüft wie im Modell
+  (`_periodenwert_roh`, `_kontenrahmen_roh`); lässt auch der sich nicht deuten, werden die
+  Rohangaben verglichen, und jede Änderung für einen gesperrten Zeitraum ist gesperrt („…;
+  nicht prüfbar – der bisherige/neue Wert lässt sich nicht lesen, zuerst Abschnitt …
+  reparieren (accounti einstellungen pruefen)“). Ist `datev.wirtschaftsjahr_beginn` nicht
+  lesbar, sperrt ein Jahresabschluss n jedes mögliche WJ (Februar n−1 bis Dezember n). Grenze:
+  Ein unlesbarer eigener Wert eines gesperrten Felds lässt sich über accounti nicht mehr ändern
+  (nur über die Datei, wenn der Abschnitt von dort kommt). **Ergänzt (fach-4):** Auch eine
+  bloße Freigabe einer USt-VA sperrt das Quartal für `mandant.oss` (bisher nur die
+  Übermittlung); eine Dauerfrist sperrt nur das Jahr, kein Quartal; ein festgeschriebener Monat
+  sperrt nur `mandant.oss`. Tests `::test_reparatur_des_alten_stands_umgeht_die_sperre_nicht`,
+  `::test_kaputter_nachbarabschnitt_hebt_die_sperre_nicht_auf`,
+  `::test_unlesbarer_eigener_wert_ist_nicht_pruefbar`,
+  `::test_unlesbarer_wirtschaftsjahr_beginn_sperrt_jedes_moegliche_wj`,
+  `::test_oss_quartal_mit_nur_freigegebener_ustva`, `::test_dauerfrist_freigabe_sperrt_kein_quartal`
+  u. a. Die Meldung fasst gleiche Gründe zusammen („UStVA 2026-01 bis 2026-08
+  übermittelt“). **Abweichung Test:** die Übermittlung wird über
+  `repo_elster.speichere_uebermittlung` angelegt statt über einen Test-Übermittler.
+  `::test_sperre_gilt_in_der_cli` gehört zum CLI-Befehl (Schritt 12). Tests
+  `tests/test_einstellungen_sperren.py` (9; zusätzlich
+  `::test_freigabe_und_dauerfrist_sperren_das_jahr`,
+  `::test_ganzer_abschnitt_unterliegt_derselben_sperre`); acht Mutationen der Sperrgründe
+  und des Vergleichs über den wirksamen Wert sind rot.
+
 ### Schritt 9 — Bestätigungsstufen und Anträge (E6, A39 Anträge) · P4b
 
-- [ ] **`einstellungen/stufen.py`**: Anhang A als Daten. K2-Felder je Abschnitt, K3-Lockerungen mit
+- [x] **`einstellungen/stufen.py`**: Anhang A als Daten. K2-Felder je Abschnitt, K3-Lockerungen mit
   Kontrolle und Recht. Vergleicher:
   - `aus` (an → aus)
   - `an` (aus → an)
@@ -1784,7 +2113,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   entschieden). Die K3-Regeln, die an `elster.vier_augen` hängen (Schwelle senken,
   Prüfregeln abschalten), stehen schon hier in den Daten; sie greifen erst, wenn P4c das Feld
   bringt (bis dahin ist die Kontrolle nie an).
-- [ ] **K2:** `speichere` mit `bestaetigung.k2 is False` und K2-Feld → `BestaetigungNoetig(K2)`.
+- [x] **K2:** `speichere` mit `bestaetigung.k2 is False` und K2-Feld → `BestaetigungNoetig(K2)`.
   **K3:** Antrag nach D11 (Journal `einstellung_beantragt`, objekt_typ `einstellungsantrag`).
   `bestaetige_antrag`:
   - prüft Status `offen`, Ablauf (7 Tage → `abgelaufen`) und Basisversionen (→ `veraltet`)
@@ -1799,7 +2128,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Kontrolle lehnt ab (D12, N7). Auch `uebernehme_aus_datei` und `setze_abschnitt` laufen durch
   `stufe`: Ein Datei-Stand mit `zahlung.vier_augen: false`, während die Datenbank `true` hat, wird
   ein Antrag (N8).
-- [ ] **Kein Aussperren** (A125) gehört zu `elster.vier_augen` und kommt mit P4c (Schritt 11):
+- [x] **Kein Aussperren** (A125) gehört zu `elster.vier_augen` und kommt mit P4c (Schritt 11):
   `elster.vier_augen` aus → an mit eingerichteten Benutzern nur, wenn
   `berechtigte(Recht.STEUER_FREIGEBEN) ≥ 2` (aktive Benutzer mit dem Recht in der Gesellschaft,
   aus der Systemdatenbank). Sonst Feldfehler mit dem Text aus A125. `berechtigte` gibt `None`
@@ -1835,14 +2164,51 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Die Tests zu `elster.vier_augen` (Schwelle senken, Prüfregeln erweitern, ausschalten,
   einschalten) stehen in Schritt 11 (P4c).
 
+  **Umgesetzt (P4b, Abschnitt B)** — Abweichungen und Ergänzungen:
+  - **`Bestaetigung(k2, verfahren, rechte)`**: dazu das Verfahren `sitzung` (angemeldet ohne
+    Code; `k2=False`, für P5) und `rechte` (Rechte der per Code bestätigten Person in der
+    Gesellschaft). `k2` muss zum Verfahren passen (sonst `ValueError`). `bestaetigung` und
+    `berechtigte` sind **Pflicht** an `speichere` (auch über `setze_*` und
+    `uebernehme_aus_datei`) — kein Standard, der still „bestätigt“ hieße.
+  - **Fail-closed „ohne Benutzer“:** `verfahren="ohne_benutzer"`, obwohl `berechtigte` Benutzer
+    meldet, ist ein Fehler — und umgekehrt. Ohne Benutzer zählt bei K3 der Anmeldename über die
+    UID (`zahlung.freigabe.betriebssystem_benutzer`, D13) für Antragsteller und Bestätiger, nie
+    `person`.
+  - **Rechte im Dienst, nicht nur in der CLI** (Plan: D12 in der CLI): `bestaetige_antrag` und
+    `lehne_antrag_ab` prüfen selbst Verfahren `einmalcode` (nicht `verwaltungsmodus`, nicht
+    `sitzung`) und das nötige Recht in `bestaetigung.rechte` — so kann es P5 nicht vergessen.
+    `recht_zum_ablehnen(antrag, person)` nennt das Recht vor der Code-Abfrage (N7).
+  - **Signaturen:** `bestaetige_antrag(s, pfad, antrag_id, *, person, bestaetigung,
+    berechtigte, inhalt_hash=None, jetzt=None)` — `inhalt_hash` ist der angezeigte Hash (N14:
+    Inhalt geändert → „an accounti vorbei“, angezeigter Hash weicht ab → „nicht der angezeigte
+    Antrag“); `lehne_antrag_ab(s, antrag_id, *, person, grund, bestaetigung, berechtigte,
+    jetzt=None)`; neu `verfalle_antraege(s, *, jetzt=None)` (für die Liste, Schritt 12).
+  - **Verfallen:** Abgelaufen bzw. veraltet schreibt `bestaetige_antrag` den Status samt Journal
+    (`einstellungsantrag_abgelaufen|veraltet`, Person `accounti`) und wirft
+    `AntragVerfallenError` (Name nach Konvention `…Error`); der Aufrufer committet. Eine Sperre
+    (`GesperrtError`) beim Bestätigen lässt den Antrag offen.
+  - **Mehrere Kontrollen in einer Änderung** (etwa `zahlung.vier_augen` und eine
+    `elster`-Lockerung): `Einstellungsfehler` „je Kontrolle getrennt beantragen“ — ein Antrag
+    hat genau ein Recht.
+  - **Kein Aussperren schon jetzt, datengetrieben:** `stufen.NUR_MIT_ZWEITER_PERSON` (heute nur
+    `elster.vier_augen`); der Mechanismus und `auth.dienst.berechtigte(s, gesellschaft)` sind
+    da, wirksam wird er mit dem Feld in P4c. Getestet über ein eingesetztes
+    `zahlung.vier_augen`.
+  - **Stufe des alten und neuen Stands** über den Hauptlader (`pruefmodus`, `ueberlagert`),
+    fällt er aus, über die Rohabschnitte (`stufen` deutet Rohwerte fail-closed);
+    `test_lader_umbau.KEIN_LADER` kennt `dienst._Vergleich._lies`.
+  - Version aus einem Antrag: Person und Grund der antragstellenden Person, `quelle="antrag"`,
+    `antrag_id`; Journal `einstellungsantrag_bestaetigt` mit Antragsteller und Bestätiger.
+  - Spec-Ergänzung Anhang A zu D26 eingetragen (Doku-Baustein „Spec 10c, Anhang A“).
+
 ### Schritt 10 — Geheimnisse (E4, A48) · P4b
 
-- [ ] **`setze_geheimnis`/`entferne_geheimnis`**: Chiffrat mit `verschluessele({"wert": …},
+- [x] **`setze_geheimnis`/`entferne_geheimnis`**: Chiffrat mit `verschluessele({"wert": …},
   schluessel, f"{kuerzel}:{name}")`. Erlaubte Namen stehen in `GEHEIMFELDER` mit Prüffunktion
   (URL-Form für den Webhook). Ohne `ACCOUNTI_SCHLUESSEL` folgt eine `TresorError`-Meldung für den
   Betreiber. Das Journal schreibt nur „Geheimnis `<name>` ersetzt/entfernt“, ohne Wert und ohne
   Chiffrat.
-- [ ] **`leser.geheimnis(name)`** entschlüsselt aus dem Schnappschuss (D8). Verbrauchsstellen:
+- [x] **`leser.geheimnis(name)`** entschlüsselt aus dem Schnappschuss (D8). Verbrauchsstellen:
   - `VersandDienst` mit `passwort = smtp.passwort or geheimnis("versand.smtp.passwort")`
   - `LLMEngine` mit `api_key = llm.api_key or geheimnis("llm.api_key")`
   - Webhook-Kanal mit `url = webhook.url or geheimnis("aufgaben.benachrichtigung.webhook.url")`
@@ -1868,6 +2234,33 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_webhook_url_als_geheimnis`
   - `::test_ohne_schluessel_meldung`
   - `::test_bezug_bindet_an_gesellschaft` (Chiffrat aus a in b eingespielt → `TresorError`)
+
+  **Umgesetzt (P4b, Abschnitt B)** — Abweichungen und Ergänzungen:
+  - **Lesefehler als `leser.GeheimnisError`** (eine `KonfigurationError`) statt `TresorError`:
+    Schlüssel fehlt, anderer Schlüssel oder Chiffrat einer anderen Gesellschaft — die Befehle
+    melden das wie jeden Konfigurationsfehler, die Meldung nennt nur den Namen und den Weg
+    „einstellungen geheimnis setzen“. Beim **Setzen** ohne Schlüssel bleibt es `TresorError`.
+  - `setze_geheimnis(…, schluessel: str | None, …)`: `None` → `TresorError` für den Betreiber.
+    Journal `geheimnis_gesetzt|ersetzt|entfernt` (objekt_typ `geheimnis`, Zustand nur
+    `{"gesetzt": true}`), `entferne_geheimnis` mit Grund; nicht gesetzt → Fehler.
+  - `geheimnis(name, umgebung=None)`: `umgebung` für `waehle_uebermittler(…, umgebung)`.
+  - **PIN:** der neue Helfer `elster.uebermittlung._pin` ist die Verbrauchsstelle
+    (`GEHEIMFELDER["elster.pin"].verbrauch`); Strukturtest
+    `::test_gelesen_nur_an_den_verbrauchsstellen` hält die vier Stellen fest. Ein
+    verschlossenes `elster.pin` ergibt einen Grund („PIN nicht verfügbar — …“), keine Ausnahme.
+  - **SMTP:** gelesen in `SmtpVersand.sende` vor dem Verbindungsaufbau, nur mit
+    `smtp.benutzer`; **LLM:** in `LLMEngine.__init__` (der Befehl baut sie unter seinem Stand).
+  - **Webhook:** mit `url` optional entfällt die Modellprüfung „Kanal webhook braucht
+    webhook.url“ (das Modell sieht das Geheimnis nie); die Meldung „…webhook.url fehlt“ kommt
+    vom Kanal. **Ersatz (gegnerische Prüfung P4b, fach-8):** Ist der Kanal `webhook` an und
+    weder eine Adresse noch das Geheimnis gesetzt, gibt das Speichern von `aufgaben` einen
+    Hinweis und `pruefen` eine Warnung (`pruefung._webhook_ohne_adresse`, ohne Werte). Eine
+    Adresse im Klartext der Datei wirkt nur, solange `aufgaben` keine Version hat (D8). Der
+    Fall in `test_aufgaben_einstellungen::test_fehler_werden_benannt` ist entfernt.
+  - `test_zeigen_und_export_ohne_wert` prüft Modell, Abschnitt und die Liste der Geheimnisse;
+    die Befehle `zeigen`/`export` selbst kommen mit Schritt 12.
+  - `test_nur_geheimfelder_mit_pruefung` (Name außerhalb `GEHEIMFELDER`, leer, URL-Form; keine
+    Meldung nennt den Wert) ergänzt.
 
 ### Schritt 11 — Vier-Augen für Steuermeldungen (A125) · P4c
 
@@ -1929,7 +2322,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
-- [ ] **`befehle/einstellungen.py`** (`NAME = "einstellungen"`; jede Option `--db` und `--config`
+- [x] **`befehle/einstellungen.py`** (`NAME = "einstellungen"`; jede Option `--db` und `--config`
   wie `DB_OPTION`/`KONFIG_OPTION`):
 
   ```bash
@@ -1998,9 +2391,72 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_verlauf_alt_neu_ohne_geheimnis`
   - `::test_hilfe_ohne_gesellschaft` (Paket A: Hilfe ohne `-g`)
 
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen (der Code gilt):
+  - **Ablauf eines schreibenden Befehls** (`_schreibe`): Fachprobe in einer Sitzung, die
+    zurückgerollt wird, dann `befehlsrecht_oder_ende(…, vorab=probe)` (Rechte, dann Probe,
+    dann Code — ein Fachfehler kostet den Code nicht, wie `zahlung freigeben`), dann der Lauf
+    unter `geprueft_als(benutzer)`. Die Probe läuft nur mit Benutzern; ihre `Bestaetigung`
+    trägt `rechte={recht}` (die Rechteprüfung ist da schon bestanden). Danach
+    `Bestaetigung(k2=True, "einmalcode", rechte=rechte_in(…))` (aus Abschnitt B übernommen),
+    ohne Benutzer `"ohne_benutzer"` mit `aktuelle_person()`.
+  - **`berechtigte`** zählt die Rechte **vorab** in der Systemsitzung und schließt sie, bevor
+    der Dienst schreibt (ohne Registry ist es dieselbe SQLite-Datei — eine offene
+    Lese-Transaktion hielte die Schreibsperre auf).
+  - **`AntragVerfallenError`**: Status samt Journal werden committet, dann Exit 1 — auch in
+    der Fachprobe (`test_veralteter_antrag_bleibt_veraltet`, `…_ohne_benutzer`).
+    **`BestaetigungNoetig`** kann in der CLI nicht kommen (sie bestätigt immer per Code bzw.
+    „ohne Benutzer“); falls doch, eine Meldung mit Verweis auf `ACCOUNTI_EINMALCODE`.
+  - **Meldungen:** Antrag mit `RECHT_TEXT` („…mit Recht „Zahlungsläufe freigeben““, nicht
+    „Zahlungen freigeben“); meldepflichtige Felder („Meldepflichtige Änderung: …“, nur bei
+    echter Änderung, nach der gegnerischen Prüfung P4b; die Benachrichtigung kommt mit P5) und
+    Hinweise des Dienstes gelb; `--json`
+    gibt das `Ergebnis` aus. `bestaetigen` meldet „Antrag N bestätigt“ und die Version,
+    `ablehnen` „abgelehnt“ bzw. „zurückgezogen“. Nach der gegnerischen Prüfung P4b ergänzt:
+    `::test_antraege_kennzeichnet_veraltete_und_abgelaufene_vor_der_liste` (tests-8),
+    `::test_bestaetigen_gibt_den_angezeigten_hash_weiter` (tests-9, N14),
+    `::test_meldepflichtig_nur_bei_echter_aenderung` (verhalten-1),
+    `::test_antraege_ohne_steuerzeichen_grund_vor_der_aenderung` (sicher-1),
+    `::test_cli_fehlertabelle` (tests-7), `::test_ohne_datei_hinweis_und_unvollstaendig`
+    (verhalten-5), `::test_einzelwert_fuer_periodenfeld_mit_hinweis` (fach-7).
+  - **`zeigen`** ohne Abschnitt: alle Datenbank-Abschnitte, deren Herkunft nicht „Standard“
+    ist; Betriebsabschnitt und unbekannter Abschnitt → Exit 1. YAML über `typer.echo`, mit
+    `--herkunft` je Abschnitt `# <Herkunft.text()>`; `--json` als
+    `{abschnitt: {daten, herkunft}}`. Die Werte liefert **`dienst.wirksam(s, pfad,
+    abschnitt)`** (mit Sitzung: „gesetzt am … von …“ braucht die Geheimnisse der Datenbank),
+    die Markierungen `dienst.geheimnisstand(s, pfad)` (auch `geheimnis liste`).
+  - **`WERT`** liest `pruefung.wert_aus_text(ziel, text)` (braucht die Modelltypen, D17).
+    `--datei` nimmt den Abschnitt mit oder ohne seinen Namen als obersten Schlüssel; ein
+    `ZIEL` mit Punkt, `WERT` oder `--ab` zusammen mit `--datei` → Exit 1.
+  - **`verlauf`** über das neue Modul `einstellungen/verlauf.py` (`verlauf(s, abschnitt=None,
+    *, bis=None) -> list[Versionsdiff]`, Modelle `Feldaenderung`/`Versionsdiff` in
+    `models/einstellungen.py`); Zeilen `feld: alt → neu` mit JSON-Werten, `—` für „fehlt“.
+  - **`antraege`** ist eine Gruppe mit Callback (`invoke_without_command`, `--alle`, `--json`):
+    vor der Liste `verfalle_antraege` (committet). `bestaetigen` zeigt den Antrag (Felder alt →
+    neu: alt = Basisversion bzw. der Datei-Abschnitt bei Basis 0; Hash `[:12]`) vor Rechten und
+    Code und übergibt den angezeigten `inhalt_hash`.
+  - **`geheimnis setzen`** prüft den Namen vor stdin und Rechten; stdin höchstens 64 KB,
+    `\r\n` bzw. `\n` am Ende fällt weg; am Terminal `typer.prompt(hide_input,
+    confirmation_prompt)` (über `_ist_terminal`, im Test ersetzbar). Ausgabe „gesetzt“ bzw.
+    „ersetzt“, nie der Wert. Kürzel aus `aktueller_kontext().kuerzel`.
+  - **`uebernehmen`** ohne `--aus-datei` → Exit 1 (in P4b die einzige Quelle).
+  - **`FREIGABEWEGE`** (`models/auth.py`, Verfahrensdoku) nennen die neuen Befehle.
+  - `tests/test_lader_umbau.py::KEIN_LADER` um `dienst.wirksam`/`geheimnisstand` (und die
+    Prüffunktionen aus Schritt 13) ergänzt — sie rufen `lies_abschnitt`, sind aber keine Lader.
+  - **Tests:** alle der Liste; dazu `::test_k2_mit_code_und_recht`, `::test_fachfehler_vor_dem_code`,
+    `::test_zeigen_mit_herkunft_und_json`, `::test_sperre_gilt_in_der_cli` (aus Schritt 8),
+    `::test_antraege_zeigt_aenderung_und_hash`, `::test_antrag_ohne_benutzer_zaehlt_der_anmeldename`,
+    `::test_veralteter_antrag_*`, `::test_freigabewege_nennen_die_befehle`,
+    `::test_geheimnis_verdeckt_vom_terminal`, `::test_geheimnis_fehlerwege`,
+    `::test_geheimnis_mit_benutzern_braucht_code`. `test_liste_nur_ueber_datei` setzt eine
+    **kürzere** Freigeberliste (eine längere wäre bei aktivem Vier-Augen ein Antrag).
+    TDD: die erste Gruppe rot („No such command“), die Fälle für Anträge und Geheimnisse kamen
+    nach dem Code — Mutationsprobe (10 Mutanten, alle rot): Commit bei Verfall, Fachprobe,
+    Anzeige vor dem Code, Zeilenumbruch von stdin, Rechte aus `rechte_in`, Recht zum Ablehnen,
+    Text-Vorrang, Markierung der Geheimfelder, Terminal-Weiche.
+
 ### Schritt 13 — Herkunft, Abweichung, `pruefen` (A43 Fachkern, A53, A122) · P4b
 
-- [ ] **`pruefung.herkunft`** (D9, D23; auf `leser.herkunft_roh`) und **`pruefung.pruefe_alles`**,
+- [x] **`pruefung.herkunft`** (D9, D23; auf `leser.herkunft_roh`) und **`pruefung.pruefe_alles`**,
   dazu der CLI-Befehl `einstellungen pruefen` (aus Schritt 12 hierher, M9). Die Befunde sind:
   - Validierungsfehler je wirksamem Abschnitt (Datei-Werte nach D16 als Warnung)
   - gebrochene Hash-Kette bzw. Lücke in den Versionen (Fehler)
@@ -2049,6 +2505,59 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_vollstaendig_false_nennt_felder`
   - `::test_empfehlung_vier_augen`
   - `::test_herkunft_jeder_art`
+
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen:
+  - **`Befund(stufe, abschnitt, text)`** (frozen dataclass), **`pruefe_alles(s, pfad, *,
+    name_der_registry=None, kuerzel=None) -> list[Befund]`**, Fehler zuerst. `kuerzel` ohne
+    Angabe aus dem Stand (neu `leser.aktuelles_kuerzel()`, auch von `leser.geheimnis`
+    genutzt); die CLI gibt `aktueller_kontext().kuerzel` und den Namen der Registry mit.
+  - **Gültigkeit:** alle Prüflader einmal im Prüfmodus plus `querpruefungen` über die
+    wirksamen Abschnitte. Fehler in einem Abschnitt aus der Datenbank → Fehler („(Version n)“),
+    aus der Datei → Warnung, in einem **nicht eingerichteten** Abschnitt (Herkunft Standard,
+    etwa `versand` fehlt) → Hinweis „(nicht eingerichtet)“ — sonst warnte jede Installation
+    ohne Versand. Fehlende Pflichtfelder einer unvollständigen Version stehen nur unter
+    „unvollständig“; Fehler an Platzhalterstellen der Datei → Hinweis „nicht prüfbar“.
+    Unpassende Standards (Hinweise von `querpruefungen`) → Warnung.
+  - **Platzhalter in Versionen** über **alle** Versionen (nicht nur die neueste), verglichen
+    mit den Platzhalterstellen der heutigen Datei.
+  - **Standards:** neu `standards_geaendert(s) -> {abschnitt: [felder]}` (auch für `serve`),
+    eine Warnung je Abschnitt mit den Feldnamen.
+  - **`llm`-Hinweis** nur, solange `llm` aus der Datei kommt, und nur für Felder, die vom
+    Standard abweichen — mit Feldnamen, **ohne Wert** (Plan: „0,80 wirkt seit …“).
+  - **Unbekannte Felder:** `inventar.UMZUG` (`mandant.kontenrahmen`) ausgenommen, dafür die
+    eigene Warnung (N1). Zwei Steuernummern unter Abschnitt `elster`.
+  - **Geheimnisse** entschlüsselt `pruefe_alles` direkt mit `bank.tresor.entschluessele`
+    (`leser.geheimnis` darf nur an den vier Verbrauchsstellen stehen, Strukturtest); ohne
+    `ACCOUNTI_SCHLUESSEL` eine eigene Warnung.
+  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant).
+  - **`serve`:** `api/server.einstellungsstand(dienste) -> list[str]`, gelb auf stderr nach
+    der Prüfung der Benutzer: je Gesellschaft „Einstellungen <kürzel>: n Abschnitt(e) weichen
+    von der Datei ab (…) — es gilt die Datenbank; Einzelheiten: accounti einstellungen
+    pruefen“ und die Standards-Zeile; mit Kürzel statt Name (der Name stammt aus `mandant`).
+    Ist die Datenbank nicht lesbar: „nicht prüfbar“, der Start geht weiter. **Berichtigt
+    (gegnerische Prüfung P4b, verhalten-2):** Bis dahin fing `api/server.einstellungsstand` nur
+    `KonfigurationError`; eine unlesbare Gesellschaft hielt den ganzen Start an. Jetzt auch
+    `EinstellungenNichtLesbar`, `EinstellungsquelleFehlt`, `SQLAlchemyError` und `OSError` —
+    Zeile „Einstellungen <kürzel>: nicht prüfbar — accounti einstellungen pruefen“ ohne
+    Ursache (sie kann eine URL mit Kennwort enthalten). `pruefe_alles` ruft die
+    Querprüfungen mit Sitzung (verhalten-4: eingerichtete Bankkonten zählen).
+    `test_serve_meldet_abweichung_ohne_werte` prüft Ausgabe **und** `caplog`.
+  - **CLI `pruefen`:** Zeilen „Fehler|Warnung|Hinweis <abschnitt>: <text>“, Summe, `--json`
+    (Liste der Befunde), Exit 1 bei mindestens einem Fehler.
+  - **Tests:** alle der Liste außer `::test_empfehlung_vier_augen` (P4c);
+    `::test_abweichung_sichtbar_und_uebernehmen_erzeugt_version` heißt
+    `::test_uebernehmen_beseitigt_die_abweichung` (CLI-Teil: `test_cli_einstellungen.py::
+    test_uebernehmen_mit_grund`). Dazu `::test_abweichung_normalisiert`,
+    `::test_ungueltige_version_fehler_ungueltige_datei_warnung`, `::test_abweichung_ist_hinweis`,
+    `::test_datei_befunde`, `::test_geheimnis_nicht_entschluesselbar_warnung`,
+    `::test_keine_werte_in_befunden`, `::test_unpassender_standard_nur_warnung`,
+    `::test_nicht_eingerichteter_abschnitt_ist_hinweis`,
+    `::test_beispielkonfiguration_ohne_fehler_und_warnung` (AK80) und
+    `test_cli_einstellungen.py::test_pruefen_geheimnis_nicht_entschluesselbar`. TDD: 13 rot
+    gegen einen Stummel (`pruefe_alles` → `[]`), CLI rot („No such command“), `serve` rot;
+    die übrigen nach dem Code mit Mutationsprobe (10 Mutanten; drei überlebten zuerst und
+    führten zu schärferen Tests: Platzhalter an umbenannter Stelle, `llm` mit Standardwert,
+    gleicher Name in der Registry).
 
 ### Schritt 14 — Export und Rundlauf (A50) · P4c
 
@@ -2108,7 +2617,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 16 — Sicherung und Aufbewahrung (A52) · P4b
 
-- [ ] **Sicherung**: Die neuen Tabellen laufen über `Base.metadata` automatisch mit, es gibt keine
+- [x] **Sicherung**: Die neuen Tabellen laufen über `Base.metadata` automatisch mit, es gibt keine
   Ausnahmeliste. **Aufbewahrung**: `Unterlage.ORGANISATION` (10 Jahre, `_NR1`) und `BESTAND` um
   `einstellungen` (`erstellt_am`) und `einstellungsantraege` (`erstellt_am`) ergänzt. Die Zeile
   sagt „wird nicht ausgesondert (Verlauf der Verfahrensdokumentation)“ statt eines Datums.
@@ -2120,30 +2629,98 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_..._postgresql` (`@mit_postgresql`; Trigger blockieren das Einspielen nicht)
   - `tests/test_betrieb_aufbewahrung.py::test_einstellungsversionen_als_organisationsunterlagen`
 
+  **Umgesetzt (P4b, Abschnitt C)** — Abweichungen und Ergänzungen:
+  - **Aufbewahrung:** `Unterlage.ORGANISATION` mit `Frist(…, 10, _NR1)`, `NICHT_AUSSONDERN`
+    (Unterlage → Hinweistext) und `Zeile.hinweis`; der Bericht setzt für sie `aussonderbar`
+    auf 0 und trägt den Hinweis, die CLI zeigt ihn statt der Zahl
+    (`::test_aufbewahrung_cli_zeigt_den_hinweis_statt_einer_zahl`). Beide Tests rot vor dem
+    Code.
+  - **Sicherung:** mit anderem Schlüssel `leser.GeheimnisError` „nicht entschlüsseln“ statt
+    `TresorError` (wie Abschnitt B); der Rundlauf vergleicht `einstellungen`,
+    `einstellungsantraege`, `geheimnisse` und `journal` Zeile für Zeile, prüft Kette, Journal
+    und `geheimnis()` unter der Ziel-Datenbank. Die Tests waren sofort grün (die Tabellen
+    liefen schon mit); Mutationsprobe: `geheimnisse` bzw. `einstellungsantraege` in
+    `sicherung.AUSGELASSEN` → rot. Die PostgreSQL-Variante läuft gegen den Container.
+
 ### Schritt 17 — Abschluss · je PR
 
-- [ ] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
+- [x] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
   Architektur, Betrieb, `config/accounti.example.yaml`), je PR der dort vermerkte Teil (D28).
   `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c).
-- [ ] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
+- [x] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
   `tests/test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll`. Über `setzen`,
   `uebernehmen`, `geheimnis setzen`, Antrag, `serve`-Start mit Abweichung und Fehlerwege prüft
   er, dass IBAN, Steuernummer, USt-IdNr., E-Mail, Namen und Geheimnis nicht in der
   Protokollausgabe stehen.
-- [ ] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
+- [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
 - [ ] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
   `last`-Marker); PostgreSQL läuft ab P4a im CI-Job `postgresql` mit (Schritt 1, M11).
-- [ ] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
+  - [x] *P4b:* Abschnitt C — ganze Suite wie in CI ohne `-m`, in 6 Gruppen nacheinander über
+    `schwer`: **6.390 passed, 41 skipped, 0 failed** (im ersten Lauf rot nur die Zeitbombe
+    der Testhilfe, behoben mit `9652ff4`, und einmal
+    `test_betrieb_protokoll.py::test_lange_sprachangabe_haelt_den_server_nicht_an` wegen der
+    Zeitmessung unter Serverlast — in der Wiederholung grün, der Branch berührt den Pfad nicht);
+    PostgreSQL im eigenen Container (`postgres:16-alpine`, die 14 Dateien mit
+    `@mit_postgresql`): **400 passed, 0 skipped**; `ruff check`, `ruff format --check`,
+    `mypy src/` (347 Dateien) sauber. Nach dem Nachbau (D7, siehe Schritt 7): Gruppe 3 der
+    Suite (alle `test_einstellungen_*`, CLI, Sicherung) und `test_api_einstellungsstand`,
+    `test_betrieb_protokoll`, `test_lader_umbau` über `schwer`: **1.520 passed, 22 skipped,
+    0 failed**; `ruff check`, `ruff format --check`, `mypy src/` sauber. Der CI-Lauf folgt mit
+    dem PR.
+  - [ ] *P4c:* in seinem PR.
+- [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
   → 21 (Protokoll im PR). Dazu einmal ohne `config/accounti.yaml` im Container (nur
   Datenbank-Versionen von `mandant` und `buchhaltung`): `einstellungen zeigen mandant` zeigt die
   Datenbank-Werte (D25). Die Browser-Probe folgt in P5.
-- [x] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
-  nachtragen. *P4a (PR #41): erledigt, 21 Befunde — „Prüfbefunde und Umgang“, Abschnitt
-  „Gegnerische Prüfung P4a (PR #41)“. P4b und P4c je in ihrem PR.*
+  **17.12.2026, bestanden** — mit dem Handprobe-Skript im eigenen Compose-Projekt
+  (`accounti-test-p4b`, Image des Branches, `config/:ro`, `read_only`), auf dem Stand 9348d5c,
+  also **vor** den Behebungen der gegnerischen Prüfung. Kurzbefund (sinngemäß aus dem
+  Protokoll): `setzen` → „mandant: Version 1 gespeichert“; nach dem Neustart `zeigen` → 21; die
+  Startmeldung lautet „Einstellungen standard: 1 Abschnitt weicht von der Datei ab (mandant) —
+  es gilt die Datenbank; Einzelheiten: accounti einstellungen pruefen“, ohne Werte; `verlauf`
+  in Ordnung; `pruefen` → 0 Fehler, 0 Warnungen, 1 Hinweis (Exit 0); `uebernehmen --aus-datei
+  mandant buchhaltung` → `mandant` Version 2, `buchhaltung` Version 1, danach erneut `setzen` →
+  `mandant` Version 3; ohne `config/accounti.yaml` gelten die Versionen (`zeigen` → 21,
+  `buchhaltung` mit `kontenrahmen: SKR03`); `/gesund` → ok. Aufgeräumt: `down -v`, das Image
+  entfernt. Das Protokoll zeigt beim ersten `setzen` noch „Meldepflichtige Änderung (Verwalter
+  und Freigeber erfahren sie): mandant.bank“ — genau den Befund verhalten-1/fach-3, inzwischen
+  behoben (91fb4ef); eine Wiederholung auf dem Stand nach den Behebungen gab es nicht, die
+  CLI-Ausgabe danach ist mit den Tests und einem Probelauf auf einer Scratch-Datenbank belegt.
+  *Vorher (nach der Vollständigkeitsprüfung):* Das Skript wurde überarbeitet: `trap` räumt bei
+  jedem Ende auf (Rückbenennung von `config/accounti.yaml`, `down -v` nur, wenn nichts Fremdes
+  betroffen ist), jede Prüfung endet bei Abweichung mit Exit ≠ 0 (auch die Startmeldung,
+  vorher nur eine Warnung), Ausgaben werden erst ganz gelesen und dann durchsucht. Dabei
+  gefunden: Das alte Skript wäre schon vor dem ersten Docker-Befehl mit Exit 141 abgebrochen —
+  `tr … < /dev/urandom | head -c 24` endet unter `pipefail` mit SIGPIPE; das Passwort kommt
+  jetzt aus `secrets.token_hex`. Nachweis mit Attrappen für `docker`, `curl`, `ss`, `sleep`
+  (kein echter Docker-Aufruf, fünf Fälle: Erfolg, falsches `zeigen`, Fehler ohne Datei,
+  fehlende Startmeldung, fremder Container): altes Skript 5 von 5 rot (mit behobenem Passwort
+  3 rot: kein `down -v`, Konfiguration bleibt umbenannt, fehlende Startmeldung mit Exit 0),
+  neues Skript 5 von 5 grün.
+  **Ersatzprobe ohne Image (davor, ersetzt die Containerprobe nicht):** derselbe Ablauf gegen
+  PostgreSQL 16 im eigenen Container, mit `ACCOUNTI_DB`, `ACCOUNTI_KONFIG`, `ACCOUNTI_ARCHIV`,
+  `ACCOUNTI_SCHLUESSEL` wie im Image, der Prozess als `nobody` mit leerer Umgebung,
+  Arbeitsordner und `config/` nur lesbar (root, 555/444), schreibbar nur `daten/` und `tmp/`:
+  `serve` startet, `setzen` → „mandant: Version 1 gespeichert“, Neustart von `serve` mit der
+  Startmeldung „Einstellungen standard: 1 Abschnitt weicht von der Datei ab (mandant) — es gilt
+  die Datenbank; …“, `zeigen mandant --herkunft` → „Datenbank, Version 1 …, probe — die Datei
+  weicht ab“, `zeigen` → `zahlungsziel_tage: 21`, `verlauf`, `pruefen` (1 Hinweis, Exit 0),
+  `uebernehmen --aus-datei mandant buchhaltung`, erneut 21; ohne `config/accounti.yaml`:
+  `serve` startet, `/gesund` ok, `mandant` aus Version 3 mit 21, `buchhaltung` aus Version 1
+  mit `kontenrahmen: SKR03` (D25). Keine Werte in der Ausgabe von `serve` (Startbanner mit
+  dem Firmennamen wie auf `main`). **Bestanden.**
+- [ ] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
+  nachtragen.
+  - [x] *P4a (PR #41):* erledigt, 21 Befunde — „Prüfbefunde und Umgang“, Abschnitt
+    „Gegnerische Prüfung P4a (PR #41)“.
+  - [x] *P4b:* erledigt am 17.12.2026, 30 Befunde (sicher, verhalten, fach, tests) mit
+    Gegenprüfung — „Prüfbefunde und Umgang“, Abschnitt „Gegnerische Prüfung P4b“; Behebungen
+    unter „Umsetzung P4b — Stand und Abweichungen“.
+  - [ ] *P4c:* in seinem PR.
 
   *Stand P4a (Abschnitt B):* Doku-Bausteine des P4a-Teils eingearbeitet — CHANGELOG
   („Hinzugefügt“: Lesen aus der Datenbank, Periodenwerte, neue Felder; „Geändert“: `llm`,
@@ -2160,6 +2737,32 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   der Umgang stehen unter „Prüfbefunde und Umgang“, die Berichtigungen an den Schritten 2–6, in
   D4, D10, D18, Sicherheit, Migration und Grenzen (jeweils „nach der gegnerischen Prüfung“).
 
+  *Stand P4b (Abschnitt C):* Doku-Bausteine des P4b-Teils eingearbeitet — README
+  (Feature-Zeile ohne „Verfahrensdokumentation zu jedem Stichtag“, Abschnitt „Einstellungen“
+  ohne `export`), CHANGELOG („Hinzugefügt“: Schreiben, Anträge, Geheimnisse, CLI, `pruefen`,
+  Startmeldung, Sicherung/Aufbewahrung, Migration `7741b6c9930b`; „Geändert“: Journalprüfung
+  feldweise, `elster.eric.pin_datei` und `aufgaben.benachrichtigung.webhook.url` optional,
+  `FREIGABEWEGE`), `docs/bauplan.md` (P4a und P4b, offen P4c), `docs/architektur.md`
+  (`dienst.py`, `stufen.py`, `pruefung.py`, `verlauf.py`, Datenmodell der drei Tabellen,
+  Sicherheit, Erweiterungspunkt mit `stufen.py`, `HAUPTLADER` und `einstellung_standards`;
+  „API-Keys nie in der Datenbank“ → „nie im Klartext“), `docs/betrieb.md` (Abschnitt
+  „Einstellungen: Datei und Datenbank“ ohne Vier-Augen für Steuermeldungen und ohne Export,
+  dafür mit der Befehlsübersicht, `WERT`/`--datei`, `pruefen`-Exit und dem Weg des Antrags;
+  Sicherung, Aufbewahrung, Upgrade-Block P4b), Vorlage (Kommentare: Geheimnis statt
+  `${VAR}`/PIN-Datei/Webhook-Adresse, Hinweis auf `pruefen`). Spec Anhang A stand schon
+  (Abschnitt B). `i18n/en.yaml`: keine neuen Web-Texte in P4b. **Abweichung Container-Beispiel:**
+  `docker compose exec app accounti einstellungen …` statt `run --rm app …` (wie die übrigen
+  Beispiele in `docs/betrieb.md`; `run` ginge ebenso). **Handprobe:** Skript im
+  Arbeitsordner geschrieben (nicht im Repository), damals **nicht** ausgeführt — am
+  17.12.2026 ausgeführt und bestanden, siehe oben (eigenes Projekt `accounti-test-p4b`, Image
+  `accounti-test-p4b:lokal`, Port 8497 nur auf 127.0.0.1, `mem_limit: 512m` auch für
+  PostgreSQL, `config/:ro`, `read_only`, `OCR=nein`; Compose ≥ 2.24.4 für
+  `!override`/`!reset`; bricht bei fremden Containern ab; am Ende `down -v`; das Image wurde
+  nach dem Lauf von Hand entfernt). Protokoll- und Gleichlauftest waren sofort grün
+  (Schutztests); Mutationsprobe: Werte per `logging` im Dienst bzw. beim Geheimnis → rot;
+  `quelle`, `WERT` ohne `wert_aus_text`, `grund` in der CLI verändert → Gleichlauf rot. Die
+  Fehlermeldungen der Fehlerwege enthalten keine Werte (auch per `logging` ausgegeben grün).
+
 ---
 
 ## Dateien
@@ -2173,6 +2776,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 | `src/accounti/einstellungen/stufen.py` | neu | K1/K2/K3 nach Anhang A, Ziel-Host-Felder (D26) |
 | `src/accounti/einstellungen/pruefung.py` | neu | Validierung über Lader mit Zurechnung, unbekannte Felder, Querprüfungen, `herkunft`, `pruefe_alles`, `abweichungen` |
 | `src/accounti/einstellungen/dienst.py` | neu | Schreiben, Anträge, Geheimnisse |
+| `src/accounti/einstellungen/fehler.py` | neu (P4b) | Fehler des Schreibwegs (`feld`, `meldung`), `Feldfehler` |
 | `src/accounti/einstellungen/verlauf.py` | neu | Versionsdiffs |
 | `src/accounti/einstellungen/export.py` | neu | YAML-Export |
 | `src/accounti/db/tabellen_einstellungen.py`, `db/repo_einstellungen.py`, `db/schutz.py` | neu | Tabellen, Repository, Trigger SQLite/PG |
@@ -2259,11 +2863,20 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   (D10): ORM-Sperre, `GESCHUETZT` gegen Massenwege und Trigger unter SQLite (UPDATE, DELETE und
   nach der gegnerischen Prüfung, db-1, auch das Ersetzen per `REPLACE INTO`/`INSERT OR
   REPLACE`) **und** PostgreSQL (UPDATE, DELETE, Upsert, MERGE, TRUNCATE).
-  Die Hash-Kette je Abschnitt und der Journal-Bezug je Version machen auch Wege an accounti
-  vorbei sichtbar (rohes `INSERT`, Kette neu gerechnet, aber ohne Journaleintrag →
-  `einstellungen pruefen` meldet einen Fehler). Wer Schreibzugriff auf die SQLite-Datei hat
-  (bzw. unter PostgreSQL der Tabelleneigentümer), kann Trigger entfernen; gegen ihn sind die
-  Trigger keine Grenze, dort helfen nur Hash-Kette und Journal-Bezug (P4b).
+  Die Trigger schützen gegen das **Umschreiben** bestehender Zeilen (Versionen; Anträge nach
+  ihrer Entscheidung). Hash-Kette und Journal-Bezug machen **unvollständige** Wege an accounti
+  vorbei sichtbar: Eine roh eingefügte Version ohne passenden Journaleintrag oder mit falschem
+  Hash meldet `einstellungen pruefen` als Fehler, ebenso (seit der Gegenprüfung der Behebung,
+  d25589d) einen roh eingefügten Antrag ohne Journaleintrag „beantragt“ — auch nachdem er
+  bestätigt ist. **Berichtigt nach der gegnerischen Prüfung
+  P4b (sicher-3):** Mehr leisten sie nicht. Wer roh in die Datenbank schreiben kann (die
+  SQLite-Datei bzw. unter PostgreSQL die Rolle der App oder der Tabelleneigentümer), kann
+  Version **und** Journaleintrag stimmig anfügen — beide Ketten sind SHA-256 ohne Geheimnis —,
+  dann bleiben `einstellungen pruefen` und `journal pruefen` stumm; wer Trigger entfernen darf,
+  schreibt auch bestehende Zeilen um. Gegen ihn helfen nur der Zugriffsschutz auf Server und
+  Datenbank und eine Sicherung außerhalb. Bei Anträgen folgt das Recht zum Bestätigen aus der
+  Kontrolle, nicht aus der gespeicherten Spalte, und die Stufe wird beim Bestätigen neu
+  bewertet (Abschnitt B, Trigger).
 - **Geheimnisse:**
   - AES-GCM mit `ACCOUNTI_SCHLUESSEL`, an `<kuerzel>:<name>` gebunden (D22). Ein Chiffrat lässt
     sich keiner anderen Gesellschaft unterschieben.
@@ -2281,8 +2894,11 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   SMTP-Passwortfeld an sich leiten.
 - **Zugänge bleiben bei ihrem Ziel** (D26, entschieden; Ergänzung von Anhang A). Host, Port und
   Verschlüsselung von SMTP und IMAP, `basis_url`, `erlaubte_hosts` und `kopfzeilen` eines
-  Connectors sowie `llm.provider`/`model` sind K2. Eine Sitzung ohne Code kann einen gespeicherten
-  Zugang nicht an einen eigenen Server lenken (wirksam ab P5 im Browser). Mit Code bzw. im
+  Connectors sowie `llm.provider`/`model` sind K2. `liste.pfad` und `datei.pfad` eines
+  Connectors bleiben K1, sind aber an den Host von `basis_url` gebunden (nur relative Pfade,
+  geprüft beim Speichern und beim Abruf; gegnerische Prüfung P4b, sicher-5). Eine Sitzung ohne
+  Code kann einen gespeicherten Zugang nicht an einen eigenen Server lenken (wirksam ab P5 im
+  Browser). Mit Code bzw. im
   Verwaltungsmodus geht das, auch für einen Zugang des Betreibers aus `${VAR}`. Wer das
   ausschließen will, legt den Abschnitt in der Datei fest (G-N4, Grenzen).
 - **YAML.** Nur `yaml.safe_load`, zentral in `parse_text`/`lies_datei`, mit 64 KB, ohne Anker und
@@ -2293,6 +2909,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - K3 wird ein Antrag, bestätigt von einer zweiten Person mit dem Recht der Kontrolle und
     eigenem Code. Ohne Benutzer zählt der Anmeldename über die UID (D13).
   - Anträge laufen ab und verfallen, wenn sich der Stand inzwischen geändert hat.
+  - Der Grund eines Antrags kann die Anzeige vor der Bestätigung nicht fälschen: Der Dienst
+    weist Steuerzeichen ab, die CLI maskiert Freitext aus der Datenbank (sicher-1). Für die
+    Seiten in P5 gilt dasselbe (Jinja maskiert HTML, nicht Bidi: `<bdi>` bzw. dieselbe
+    Maskierung).
   - Einschalten von `elster.vier_augen` ohne zweite berechtigte Person ist ausgeschlossen (kein
     Aussperren vor einer Frist, R13).
 - **Rechte in der CLI** wie 10a (D12). Schreiben braucht mit Benutzern `VERWALTEN` und immer den
@@ -2357,6 +2977,11 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   ab P4c auch `einstellungen export` (G-N5).
 - **Keine Datenmigration.** Bestehende Installationen bleiben unverändert, bis jemand speichert
   (A53). `elster.vier_augen` braucht keine Migration (A125, D19).
+- **P4b: `7741b6c9930b` an `83dfa5750c7f`** — nur Trigger für `einstellungsantraege`
+  (`schutz.nur_entscheiden_sql`, Abschnitt „Umsetzung P4b“). `init_db` auf einer Datenbank mit
+  der Tabelle legt sie nicht neu an, `after_create` feuert nicht — die Trigger kommen dort nur
+  über `db upgrade`. `db upgrade` ohne Vermerk erkennt den Schritt an „Tabelle hat Trigger“.
+  Downgrade entfernt nur Trigger und Funktion (Anträge bleiben).
 - **Reihenfolge beim Update:** Sicherung → `db upgrade` → Start. Läuft ein Befehl des neuen
   Abbilds vorher, legt `init_db` die Tabellen samt Triggern selbst an. Das ist unkritisch.
 
@@ -2391,8 +3016,12 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   **`import.standard_bank`/`duplikat_check`** haben ein Modell, aber weiter keine Wirkung (die
   Erkennung ist automatisch, Dubletten prüft accounti immer).
 - **Periodenwerte** gibt es nur für die vier Felder aus A46. `sondervorauszahlung` bleibt „je
-  Jahr“. Die OSS-Sperre je Quartal stützt sich auf Monatsabschluss, Jahressperre und übermittelte
-  USt-VA. Ein eigenes OSS-Meldeprotokoll gibt es nicht (Abgabe im BZSt-Portal).
+  Jahr“. Die OSS-Sperre je Quartal stützt sich auf Monatsabschluss, Jahresabschluss und
+  freigegebene oder übermittelte USt-VA (die Freigabe seit der gegnerischen Prüfung P4b,
+  fach-4). Alle Sperren kennen nur, was in accounti freigegeben, übermittelt, festgeschrieben
+  oder abgeschlossen ist: Zeiträume, die außerhalb gemeldet wurden (ELSTER-Portal,
+  Steuerkanzlei), sperrt nichts; ein Einzelwert ohne `--ab` gilt dort rückwirkend — `setzen`
+  weist darauf hin (fach-7). Ein eigenes OSS-Meldeprotokoll gibt es nicht (Abgabe im BZSt-Portal).
 - **„Konto bekannt“** prüft in P4 nur die Form (Ziffern, Sachkontenlänge, kein Personenkonto in
   einem Sachkontenfeld) und die Kontoart je Feld. Die `arten`-Spannen von SKR03 und SKR04 decken
   0000–9999 lückenlos ab, „liegt in einer Spanne“ wäre keine Prüfung. Ob ein Konto im Rahmen
@@ -2432,14 +3061,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Quellcode diese Wege nicht erreicht.
 - **Web, später Schnappschuss** (D4, sicher-3): Eine Anfrage, die selbst eine Version schreibt,
   bevor sie zum ersten Mal einen Datenbank-Abschnitt liest, sieht die neue Version (P4b:
-  speichern → Weiterleitung, oder vorher lesen, wenn der alte Stand gebraucht wird). Hält ein
+  speichern → Weiterleitung, oder vorher lesen, wenn der alte Stand gebraucht wird). **P4b
+  regelt das** (Schritt 7, „Gleichzeitigkeit gegen den gelesenen Stand“): `speichere` nimmt den
+  Schnappschuss vor der Schreibsperre, die Anfrage liest danach also den Stand vor dem
+  Schreiben, und ein zweites Speichern im selben Stand ist ein Konflikt. Hält ein
   anderer Prozess die SQLite-Datei gesperrt, scheitert das Lesen von Einstellungen nach 3 s
   (`QUELLE_WARTEN`) mit `EinstellungenNichtLesbar` (500), statt wie die Datenseiten bis zu 30 s
   zu warten (unter PostgreSQL begrenzt `connect_timeout` den Verbindungsaufbau, nicht eine
   hängende Abfrage).
 - **P4b, Schreibweg:** Die Abweisung von Betriebsfeldern beim Schreiben prüft auch
   `BETRIEBSFELD_NAMEN` (Feldname `rechtsstand_datei`), sonst landete der Pfad in der Version
-  (wirkungslos, denn der Leser entfernt ihn, sicher-2).
+  (wirkungslos, denn der Leser entfernt ihn, sicher-2). *Erledigt in P4b (Schritt 7).*
 - **Geheimfelder einer Version** (sicher-4, widerlegt): Der Leser entfernt Klartext in
   Geheimfeldern einer roh angefügten Version nicht; D8 weist Klartext beim Schreiben ab (P4b).
   In P4a gibt es keinen Schreibweg, und wer roh schreibt, setzt nur einen eigenen Wert.
@@ -2462,8 +3094,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   `ustid_pruefungen`, `kassenbuch`, die ELSTER-, Zahlungs- und Abschlussprotokolle,
   `verrechnungen` u. a. haben unter SQLite nur `BEFORE UPDATE`/`BEFORE DELETE`; `REPLACE INTO`
   ersetzt dort weiter Zeilen. Nachrüsten über `nur_anfuegen_sql(…, eindeutig=…)` mit eigener
-  Migration ist ein eigener Schritt. `einstellungsantraege` hat keine Trigger (nur ORM und
-  `GESCHUETZT`, D11), `geheimnisse` ist bewusst veränderlich.
+  Migration ist ein eigener Schritt. ~~`einstellungsantraege` hat keine Trigger (nur ORM und
+  `GESCHUETZT`, D11)~~ **P4b:** `einstellungsantraege` hat Trigger (Migration `7741b6c9930b`);
+  `geheimnisse` ist bewusst veränderlich.
 - **Entwicklungs-Datenbanken des PR-Stands vor der Prüfung** bekommen den Trigger
   `einstellungen_kein_ersetzen` nicht nach (`after_create` feuert nur beim Anlegen, die Migration
   ist gestempelt). Unveröffentlicht, betrifft nur Test- und Vorschau-Datenbanken; Abhilfe:
@@ -2493,6 +3126,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
    Spec sagt „Datei bzw. Standard plus Änderung“. Der Ausgleich braucht keine Spalte, die
    Migration von P4a hängt also nicht an der Entscheidung. Den von der Gegenprüfung genannten
    `standard_hash` je Version empfiehlt der Plan nicht (D6).
+   *Erledigt (04.11.2026):* Der Nutzer hat „Nur Datei + Änderung“ entschieden (der Vorschlag).
+   Umgesetzt in Schritt 7: `pruefung.standards`, `dienst.halte_standards_fest`, Aufruf in
+   `speichere` und `db upgrade`; `inventar.ABGELEITET` entfällt.
 6. **D26 entschieden** (26.10.2026, wie vorgeschlagen): Ziel-Host-Felder sind K2. Mit P4b wird
    Anhang A der Spec um den Doku-Baustein „Spec 10c, Anhang A“ ergänzt (**Spec-Ergänzung**).
 7. Beim Abzweigen **von P4a**, P4b und P4c prüfen, ob P1 inzwischen gemergt ist und Berührungspunkte
@@ -2508,6 +3144,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 9. **(P4b, aus P4a)** Beim Übernehmen aus der Datei und bei `setze_abschnitt` die Größe
    der Normalform begrenzen (64 KB wie `parse_text`): `lies_datei` weist Anker und Aliase
    in der Datei des Betreibers nicht ab (Schritt 2, Abweichung).
+   *Erledigt (P4b, Schritt 7):* `dienst.GRENZE` = 64 KB; `speichere` prüft jede Änderung vor
+   der Schreibsperre und den Abschnitt, wie er gespeichert würde, `setze_abschnitt` schon
+   beim Aufruf (`test_einstellungen_dienst.py::test_groesse_der_normalform_begrenzt`, auch
+   mit Ankern in der Datei).
 
 ---
 
@@ -2754,8 +3394,9 @@ mehr gelesen — mit drei Ausnahmen:
   `bank.fints.produkt_id`. Sie lassen sich nicht über `einstellungen setzen` ändern.
 - **Umgebungsvariablen** gehen vor: Steht in der Datei `${VAR}`, gilt die Variable, auch wenn
   der Abschnitt in der Datenbank gepflegt ist (dazu `ACCOUNTI_EVATR_URL`). Platzhalter gibt es
-  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, und aus der Datenbank
-  wird nie eine Umgebungsvariable eingesetzt.
+  nur in der Datei: `einstellungen setzen` weist einen eigenen `${…}` ab, ebenso einen anderen
+  Wert an einem Feld, das in der Datei ein `${VAR}` hat (er bliebe ohne Wirkung), und aus der
+  Datenbank wird nie eine Umgebungsvariable eingesetzt.
 - **Festlegung:** Wer Konfiguration als Code führt, legt Abschnitte in der Datei fest — sie sind
   dann nur noch dort änderbar:
 
@@ -2863,6 +3504,8 @@ Migration: Es hält geänderte Standards der Einstellungen im Journal fest (Verf
 ```
 
 ### Spec 10c, Anhang A (Ergänzung, P4b; **Spec-Ergänzung**, D26)
+
+**Eingetragen (P4b, Abschnitt B):** unter der Tabelle von Anhang A als „Weitere K2-Felder“.
 
 **Ergänzt** in Anhang A der Spec (`docs/specs/2026-10-26-oberflaeche-einrichtung.md`) bei den
 K2-Feldern, mit Datum und Verweis auf diesen Plan:
@@ -3031,6 +3674,82 @@ Kein Befund ist ganz zurückgewiesen. Teilweise nicht übernommen, jeweils oben 
 - G-M3: `wirksam_alle` im Leser (unnötig, `_Doku.abschnitt` über `lies_abschnitt`)
 - G-M4: `standard_hash` je Version bzw. Build-Kennung (ersetzt durch Journaleinträge der Standards)
 - G-N4: Ziel-Host-Felder bei `${VAR}`-Zugang als Betriebsfelder (D26 ist anders entschieden; Restrisiko benannt)
+
+### Gegnerische Prüfung P4b
+
+Prüfung am 17.12.2026 (Lauf wf_ce495c75-a15) des Branches
+`feat/oberflaeche-p4b-einstellungen-schreiben` (9348d5c, gegen `main` 5c5ba4b) in vier Blicken
+(sicher, verhalten, fach, tests) mit Gegenprüfung. Die Schwere ist die nach der Gegenprüfung,
+in Klammern die des Prüfers, wo sie abweicht; „Urteil“ ist das der Gegenprüfung. Behoben in
+fünf Gruppen (vier nach Dateien getrennt, eine für die Doku): Jeder Befund, der Code betrifft,
+testgetrieben (Test zuerst rot), reine Testlücken mit Mutationsnachweis. Einzelheiten zu den
+Behebungen unter „Umsetzung P4b — Stand und Abweichungen“ und an den Schritten 8, 10, 12, 13.
+
+| Nr. | Schwere | Urteil | Befund | Umgang |
+|-----|---------|--------|--------|--------|
+| sicher-1 | Mittel (von Hoch) | teilweise | Steuerzeichen im Antragsgrund fälschen die Anzeige, die die zweite Person vor der Bestätigung sieht | **behoben mit Test** (c152ebb, da864ee): Der Dienst weist Steuerzeichen im Grund ab, die CLI maskiert Freitext aus der Datenbank, der Grund steht vor der Änderung |
+| sicher-2 | Hoch | bestätigt | `mandant.oss` unter dem Feldnamen `oss_roh` umgeht die Festschreibungssperre und spaltet die OSS-Logik | **behoben mit Test** (7b6f618, d68df0d): Feldnamen beim Setzen abgewiesen, alle Leser über `perioden.rohwert`, beim Übernehmen gilt der Datei-Schlüssel (Hinweis) |
+| sicher-3 | Niedrig (von Mittel) | teilweise | Roh eingefügter Antrag wird ohne Journal-Bezug bestätigt, Antragsteller und Recht frei wählbar | **teilweise behoben mit Test** (2e609a0): Recht aus der Kontrolle, Stufe beim Bestätigen neu bewertet. **Bewusst kein** Journal-Bezug: Wer roh einfügen kann, fügt Version und Journal genauso an. Zu starke Zusagen berichtigt (Abschnitt B, Sicherheit, `docs/betrieb.md`). Nach der Gegenprüfung der Behebung: `pruefen` meldet einen Antrag ohne Journaleintrag (d25589d) |
+| sicher-4 | Niedrig (von Mittel) | teilweise | K2-Feld unter dem Feldnamen im Rohvergleich als K1 eingestuft (wirksam ab P5) | **behoben mit Test** (330d4ea): Rohvergleich kanonisch, gültig ↔ ungültig ist K2 |
+| sicher-5 | Mittel | bestätigt | `liste.pfad`/`datei.pfad` (K1) lenken den gespeicherten Zugang an einen fremden Host | **behoben mit Test** (6c3ec40): nur Pfade relativ zu `basis_url`, beim Speichern, in `pruefen` und beim Abruf; die Felder bleiben K1. Die Prüfung der fertigen Adresse hat seit der Gegenprüfung der Behebung eigene Tests (52ecd53, code-n1) |
+| verhalten-1 | Niedrig (von Mittel) | teilweise | `Ergebnis.meldepflichtig` meldet bei jeder ersten Version auch unveränderte Felder | **behoben mit Test** (91fb4ef, mit fach-3 und tests-4): geltender Wert vorher/nachher; Text ohne Versprechen einer Benachrichtigung (P5) |
+| verhalten-2 | Mittel | bestätigt | `serve` startet nicht, wenn die Datenbank einer Gesellschaft nicht lesbar ist | **behoben mit Test** (aee9177): Zeile „nicht prüfbar“ ohne Ursache, der Start geht weiter |
+| verhalten-3 | Mittel | bestätigt | Nach dem Kontenrahmen-Umzug kippt `uebernehmen --aus-datei buchhaltung` SKR04 still auf SKR03; `uebernehmen mandant` scheitert dauerhaft | **behoben mit Test** (7089c34): Umzug auch auf der Seite der Datei, gleicher Wert unter `mandant` entfällt mit Hinweis |
+| verhalten-4 | Niedrig | bestätigt | `pruefen` kennt eingerichtete Bankkonten nicht (falscher Fehler, Exit 1) | **behoben mit Test** (b1a6c96): Querprüfung mit Sitzung; Hinweis, wenn ein Bankwechsel den Auftraggeber ungültig macht |
+| verhalten-5 | Niedrig | bestätigt | Fehlende oder vertippte `--config`: erste Version still aus `{}` + Änderung | **behoben mit Test** (45c827d): Hinweis, `Ergebnis.unvollstaendig`; `uebernehmen` ohne Datei Exit 1 |
+| fach-1 | Mittel | bestätigt | Sperren fail-open, wenn der wirksame Stand schon ungültig ist | **behoben mit Test** (de92a76, b5fd307): Rohwert, sonst „nicht prüfbar“; unlesbarer WJ-Beginn sperrt jedes mögliche WJ |
+| fach-2 | Niedrig (von Mittel) | teilweise | Finanzamt-IBAN (Empfänger der Steuerzahlung) ist K1 | **behoben mit Test** (8b26af6): `elster.finanzamt` K2; **Spec-Ergänzung** Anhang A (17.12.2026) |
+| fach-3 | Niedrig (von Mittel) | bestätigt | Erste Version meldet Bank- und Freigabeänderungen, die es nicht gab | **behoben mit Test** (91fb4ef, siehe verhalten-1) |
+| fach-4 | Niedrig | bestätigt | Sperrgründe je Feld enger als A46 bzw. als in `docs/betrieb.md` beschrieben | **behoben mit Test** (b997563: auch die Freigabe sperrt das Quartal) und **dokumentiert** (Sperren je Feld in `docs/betrieb.md` und Handbuch) |
+| fach-5 | Niedrig | teilweise | Steuersatz- und Lieferschwellenfelder in `integrationen` sind K1 | **behoben mit Test** (8b26af6); **Spec-Ergänzung** Anhang A (17.12.2026) |
+| fach-6 | Niedrig | teilweise | Zahlungsgrenzen und Freigeberliste ohne `vier_augen` K1, `einzelbuchung` K2 | **bewusst spec-konform** (Anhang A, E6: K3 nur „solange `vier_augen` an ist“); die Freigabe jedes Zahlungslaufs verlangt weiter den Code, eine Lockerung wird gemeldet. **Designanmerkung für P5:** Grenzen und Freigeberliste auch ohne Vier-Augen als K2 erwägen (dann Spec-Änderung) |
+| fach-7 | Niedrig | teilweise | Einzelwert für ein Periodenfeld ohne `--ab` wirkt still rückwirkend | **behoben mit Test** (46679de): Hinweis in `setzen`; E3 bleibt; Grenze „extern abgegebene Zeiträume kennt die Sperre nicht“ **dokumentiert** (Grenzen, `docs/betrieb.md`, Handbuch) |
+| fach-8 | Niedrig | teilweise | Webhook-Kanal ohne Adresse und Geheimnis wird gespeichert, `pruefen` schweigt | **behoben mit Test** (415e89a): Hinweis beim Speichern, Warnung in `pruefen` |
+| tests-1 | Niedrig (von Mittel) | teilweise | Handbuch nennt nach P4b weiter „Wo: Datei“ | **dokumentiert** (99d4749): Handbuch auf dem Stand nach P4b; „für bestehende Installationen ändert sich nichts“ bleibt richtig (keine Datenmigration) |
+| tests-2 | Niedrig | bestätigt | Handbuch: weitere durch P4b veraltete Stellen | **dokumentiert** (99d4749) |
+| tests-3 | Niedrig | bestätigt | Ungetestet: Journal der ersten Version trägt den ganzen Abschnitt | **Test ergänzt** (d282135, Mutation rot) |
+| tests-4 | Niedrig | bestätigt | `Ergebnis.meldepflichtig` ohne Test | **behoben mit Test** (91fb4ef, siehe verhalten-1) |
+| tests-5 | Niedrig | bestätigt | Ungetestet: `setzen ABSCHNITT --datei … --ab` wird abgewiesen | **Test ergänzt** (17e0e19, Mutationen rot) |
+| tests-6 | Niedrig | bestätigt | Ungetestet: 64-KB-Grenze und CR LF beim Geheimnis über stdin | **Test ergänzt** (4df4dc6; mit echtem Strom, der CliRunner übersetzt CR LF selbst) |
+| tests-7 | Niedrig | bestätigt | CLI-Fehlerpfade ohne Test | **Tests ergänzt** (17e0e19, Fehlertabelle mit 17 Fällen; jede Mutation rot) |
+| tests-8 | Niedrig | bestätigt | Ungetestet: `antraege` kennzeichnet Abgelaufene und Veraltete vor der Liste | **Test ergänzt** (224ef0e, Mutation rot) |
+| tests-9 | Niedrig | bestätigt | Ungetestet: die CLI gibt den angezeigten Hash an `bestaetige_antrag` weiter (N14) | **Test ergänzt** (6030413, Mutation rot) |
+| tests-10 | Niedrig | bestätigt | Test hängt vom tmp-Pfad ab | **Test berichtigt** (ad7c821) |
+| tests-11 | Niedrig | teilweise | PostgreSQL: Entscheiden von Anträgen und Rundlauf mit entschiedenen Anträgen ungetestet | **Tests ergänzt** (821491d); **offen:** PostgreSQL-Zweig von `upgrade._mit_trigger` |
+| tests-12 | Niedrig | bestätigt | Synopsis `geheimnis …` ohne `NAME`, ohne Pflicht-`--grund` bei `entfernen` | **dokumentiert** (65fdfff): Synopsis wie die CLI |
+
+**Vor der Prüfung vorgemerkt:** (1) Die Vollständigkeitsprüfung des Branches fand fünf Lücken,
+alle geschlossen (Schritte 7 und 17); die Docker-Handprobe ist am 17.12.2026 bestanden
+(Schritt 17). (2) Die Beobachtung aus der Ersatz-Handprobe — die **erste** Version meldete
+`mandant.bank` als meldepflichtig, obwohl sich nichts geändert hatte — ist derselbe Fehler wie
+verhalten-1/fach-3/tests-4 und **behoben** (91fb4ef).
+
+**Beim Abgleich der Doku gefunden:** Seit 2e609a0 lautete die Antragszeile „bestätigt von eine
+zweite Person mit Recht …“ — **behoben mit Test** (acf76d7, „bestätigt durch eine zweite
+Person …“).
+
+**Offen nach der Prüfung (benannt, nicht Auftrag):** PostgreSQL-Zweig von
+`upgrade._mit_trigger` ohne Test (tests-11); `journal liste|zeige` und andere Befehle drucken
+alte Gründe aus dem Journal roh (vor P4b, modulübergreifend); Benutzernamen in den Abfragen von
+`auth.cli` nicht maskiert; die Seiten in P5 brauchen dieselbe Maskierung (Bidi); die Grenze von
+64 KB für Geheimnisse zählt Zeichen, nicht Bytes.
+
+#### Gegenprüfung der Behebung
+
+Eine unabhängige Gegenprüfung der Behebungen (17.12.2026, Stand 38b7d46) ließ vier Befunde
+teilweise offen (sicher-3, fach-4, fach-6, tests-11) und fand drei neue (code-n1,
+tests-doku-n1, tests-doku-n2). Jeder Punkt wurde am Code nachgeprüft; Code-Änderungen
+testgetrieben (Test zuerst rot), reine Testlücken mit Mutationsnachweis.
+
+| Nr. | Art | Nachprüfung | Umgang |
+|-----|-----|-------------|--------|
+| code-n1 | neu, Mittel | trifft zu: `/ //host/…`, `/\t//…`, `/\n//…`, `/\x00//…` und auch `/https://host/…` haben für sich weder Schema noch Host; erst `urljoin` macht aus dem Rest nach dem führenden `/` eine Adresse auf `host`. Allein die Prüfung der fertigen Adresse in `json_http.unter_basis` fängt sie — ohne Test, im Docstring und in den Notizen als „Reserve, durch keinen Test erreichbar“ beschrieben | **Test ergänzt** (52ecd53): Speichern (Modell, Dienst) und Abruf (keine Anfrage an den fremden Host); Docstring berichtigt — die Prüfung der Adresse ist die eigentliche Grenze. Mutation „Prüfung der Adresse entfernt“: 14 Tests rot (vorher überlebte sie). Die erste Stufe bleibt bewusst wie sie ist: Schärfer gefasst (Leer- und Steuerzeichen, Rest nach dem `/`), wäre die zweite wieder durch keinen Test erreichbar |
+| tests-doku-n1 | neu, Niedrig | trifft zu: Tippfehler in `einstellungen.festgelegt` (ebenso eine ungültige `einstellungen.quelle` oder kaputtes YAML) ließ `einstellungen zeigen`, `pruefen` und `geheimnis liste` mit Traceback enden, `antraege` bei einem offenen Antrag ohne Basisversion ebenso; `serve` verweist bei „nicht prüfbar“ gerade auf `pruefen` | **behoben mit Test** (781ce84): Jeder Befehl der Gruppe endet mit der Meldung (Exit 1); `pruefen` meldet sie als Fehler `datei` (auch `--json`). `verlauf` liest nur die Datenbank und läuft weiter (Test). Handbuch und `docs/betrieb.md` angepasst (c9f6252) |
+| tests-doku-n2 | neu, Niedrig | trifft zu: Handbuch Kapitel 2 sagte, `uebernehmen` übernehme Feldnamen des Programms nicht; der Dienst stellt einen Feldnamen unter den Schlüssel der Datei, wenn dieser fehlt (`dienst._ohne_unbekannte`, Hinweis „… als mandant.oss übernommen“) | **dokumentiert** (c9f6252), wie `docs/betrieb.md` |
+| sicher-3 | teilweise | Code-Teil hält: Ein Antrag mit `recht='buchen'` scheitert („Recht passt nicht zur Kontrolle“). Ein roh eingefügter, in sich stimmiger Antrag wird weiter bestätigt — bewusst (wer so schreibt, fügt Version und Journal ebenso an). **Neu gefunden:** Er blieb danach unsichtbar, denn accounti schreibt bei der Bestätigung Version und Journal selbst; die Zusage „unvollständige Wege an accounti vorbei sind sichtbar“ galt nur für Versionen | **behoben mit Test** (d25589d): `einstellungen pruefen` meldet einen Antrag ohne Journaleintrag „beantragt“ als Fehler, auch nach der Bestätigung (Probe des Prüfers: jetzt „Antrag 1 ohne Journaleintrag — an accounti vorbei angelegt“). Kein Journal-Bezug als Bedingung der Bestätigung (Entscheidung bleibt); Sicherheit, Abschnitt B, `docs/betrieb.md`, Handbuch ergänzt |
+| fach-4 | teilweise | trifft nicht (mehr) zu: Die Freigabe sperrt das Quartal für `mandant.oss` (b997563). Dass ein festgeschriebener Monat `elster.voranmeldungszeitraum` nicht sperrt, ist spec-konform: A46 sperrt Periodenwerte bei „freigegebener oder übermittelter Meldung bzw. Jahresabschluss oder Jahressperre“; die Jahressperre entsteht mit dem Jahresabschluss und ist abgedeckt. Probe `test_vaz_trotz_festgeschriebenem_monat_aenderbar` weiter grün, wie gewollt | **bewusst so**, dokumentiert (`docs/betrieb.md`, Tabelle „gesperrt“) |
+| fach-6 | teilweise | trifft als Entscheidung zu: Anhang A legt K3 für Grenzen und Freigeberliste nur „solange `vier_augen` an ist“ fest; Probe `test_zahlungsgrenzen_ohne_vier_augen_k1` grün, wie gewollt | **bewusst spec-konform**, Designanmerkung für P5 bleibt (Tabelle oben) |
+| tests-11 | teilweise | trifft zu: Der PostgreSQL-Zweig von `upgrade._mit_trigger` (`# pragma: no cover — nur Postgres`) läuft zwar in `test_db_upgrade.py::test_postgresql_migration_und_db_upgrade` mit, dort entscheiden aber fehlende Spalten; kein PG-Test prüft den Stand, dem **nur** die Trigger fehlen. Die übrigen PG-Tests töten die Mutationen am Trigger und an `entscheide_antrag` | **offen**, benannt: Ein Test braucht PostgreSQL (Container), den dieser Lauf nicht starten durfte. Vorschlag für den nächsten Lauf mit PostgreSQL: `test_db_upgrade_ohne_vermerk_auf_vor_holt_die_trigger_nach` (`tests/test_migration_einstellungsantraege.py`) als PG-Variante |
 
 ### Gegnerische Prüfung P4a (PR #41)
 

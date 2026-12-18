@@ -93,6 +93,7 @@ Was gebaut wird, steht im [Bauplan](docs/bauplan.md) — zwölf Bausteine, jeder
 | ✅ | **Ordnungsmäßigkeit** | Pflichtangaben nach § 14 Abs. 4 UStG aus dem Original (Kleinbetragsrechnung § 33 UStDV bis 250 €), Rechenprobe, Steuerschlüssel ./. Sachkonto (DATEV-Automatikkonten), Bankumsatz ohne Bankkonto (Regel aus fremdem Kontenrahmen), Steuersatz zum Land, Adressat, Vorsteuer aus ig. Erwerb ohne USt-IdNr., Dubletten, Zeitgerechtheit, Festschreibung — `accounti pruefen` |
 | ✅ | **Belegnachforderung** | Fehlende Belege werden Aufgaben mit Umsatz, Betrag und Gegenpartei, erinnern und verstummen, sobald der Beleg abgeglichen ist; Anfrage an den Lieferanten als Entwurf, gesendet nur auf Befehl |
 | ✅ | **Unveränderbares Journal** | Jede Buchung, Freigabe, Korrektur, jedes Storno, jeder Export, Beleg und Zahlungslauf hash-verkettet im Journal (`journal pruefen` findet Manipulationen, auch am Bestand vorbei); freigegebene Buchungen nur per Storno mit Neubuchung; Monate festschreiben; mit Benutzern nur mit Rolle und Einmalcode, im Journal steht der Benutzer; Verfahrensdokumentation aus dem eingerichteten System |
+| ✅ | **Einstellungen mit Verlauf** | Einstellungen je Gesellschaft in der Datenbank — nur anfügend versioniert mit Person, Grund und Journal; Werte, die vom Zeitraum abhängen (Voranmeldungszeitraum, Dauerfrist, OSS, Gewinnermittlung), wirken nie zurück; Lockerungen von Kontrollen nur auf Antrag mit zweiter Person; Geheimnisse verschlüsselt; die YAML bleibt Startwert und Festlegung (`accounti einstellungen`) |
 | ✅ | **Aufgaben & Rückfragen** | Aufgaben mit Bezug auf Buchung, Beleg, Umsatz, Kontakt oder Bankkonto; Prüfläufe (unsichere Kontierung, Beleg fehlt, Beleg/Kontakt zur Prüfung, Bankfreigabe) idempotent und mit Selbstabschluss; Zuständigkeit an Person oder Rolle, sonst gemeinsame Liste; Rückfragen am Beleg; gebündelte Tagesübersicht per E-Mail oder Webhook |
 | ✅ | **Supervisionsansicht** | Prüfen im Browser: Beleg links (PDF, Bild, E-Rechnung lesbar), Vorschlag rechts mit Confidence und gespeicherter Herkunft und Begründung; freigeben, korrigieren, zurückstellen per Tastatur; aus einer Korrektur wird auf Wunsch eine Regel mit Vorschau — nur in der Zahlungsrichtung des Umsatzes, abschaltbar —, die beim nächsten Lauf Vorrang hat; freigegebene Buchungen nur per Storno mit Einmalcode |
 
@@ -664,6 +665,28 @@ accounti betrieb lauf --intervall-minuten 60       # bank lauf + aufgaben lauf j
 Mit eingerichteten Benutzern verlangen `zahlung freigeben` und `ustva freigeben` die Rolle
 `freigeber` und den Einmalcode der handelnden Person, Buchungsfreigabe, Korrektur, Storno und
 Festschreibung die Rollen aus dem Abschnitt oben; ohne Benutzer bleibt alles wie bisher.
+
+### Einstellungen
+
+Ab der ersten Änderung gilt für einen Abschnitt der Stand aus der Datenbank der Gesellschaft —
+die YAML bleibt Startwert. Jede Änderung ist eine neue Version mit Person und Grund; nichts wird
+überschrieben.
+
+```bash
+accounti einstellungen zeigen elster --herkunft          # wirksamer Wert und woher er kommt
+accounti einstellungen setzen mandant.rechnung.zahlungsziel_tage 21 --grund "neue AGB"
+accounti einstellungen setzen elster.voranmeldungszeitraum quartal --ab 2027 \
+  --grund "Bescheid vom 12.10.2026"                     # 2026 bleibt monatlich
+accounti einstellungen verlauf elster                    # Versionen: Feld alt → neu, Person, Grund
+accounti einstellungen pruefen                           # Validierung, Verlauf, Datei ≠ Datenbank
+printf '%s' "$SMTP_PASS" | accounti einstellungen geheimnis setzen versand.smtp.passwort
+```
+
+Mit eingerichteten Benutzern braucht jede Änderung die Rolle `verwalter` und den Einmalcode.
+Wer bei aktivem Vier-Augen-Prinzip eine Kontrolle abschwächt (z. B. `zahlung.vier_augen` aus),
+stellt einen Antrag; wirksam wird er erst, wenn eine zweite Person mit Freigaberecht ihn mit
+`accounti einstellungen antraege bestaetigen ID` bestätigt. Details:
+[docs/betrieb.md](docs/betrieb.md#einstellungen-datei-und-datenbank).
 
 ### Prüfen im Browser
 

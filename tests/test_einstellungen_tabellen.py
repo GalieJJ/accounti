@@ -448,6 +448,117 @@ def test_antrag_nicht_loeschbar(fabrik):
             s.flush()
 
 
+# --- einstellungsantraege gegen rohes SQL (P4b, Nacharbeit aus P4a) -----------------
+
+# Spalten, die nach dem Anlegen nie mehr wechseln — der Inhalt, wer ihn gestellt hat,
+# welche Kontrolle und welches Recht er braucht, und bis wann er gilt
+ANTRAG_FEST = (
+    "id",
+    "aenderungen",
+    "inhalt_hash",
+    "grund",
+    "antragsteller",
+    "erstellt_am",
+    "gueltig_bis",
+    "kontrolle",
+    "recht",
+    "felder",
+)
+ANTRAG_ENTSCHEIDUNG = (
+    "status = 'abgelehnt', entschieden_von = 'erika', "
+    "entschieden_am = '2026-11-05 10:00:00', entscheidungsgrund = 'nein'"
+)
+
+
+def _antrag_spalten(v) -> tuple[str, str, dict]:  # noqa: ANN001
+    zeile = dict(v.execute(text("SELECT * FROM einstellungsantraege")).mappings().one())
+    return ", ".join(zeile), ", ".join(f":{k}" for k in zeile), zeile
+
+
+def test_antrag_gegen_rohes_sql_sqlite(fabrik, tmp_path):
+    """Trigger statt nur ORM: Ein Antrag ändert sich auch roh nur aus „offen“ heraus
+    und nur in Status und Entscheidungsfeldern, nie gelöscht, nie ersetzt —
+    ``inhalt_hash`` deckt nur ``aenderungen``, nicht Antragsteller, Recht, Frist."""
+    with fabrik() as s:
+        s.add(_antrag())
+        s.commit()
+    db = tmp_path / "e.db"
+    with sqlite3.connect(db) as v:
+        for spalte in ANTRAG_FEST:  # auch zusammen mit einer erlaubten Entscheidung
+            wert = "99" if spalte == "id" else "'mallory'"
+            for zusatz in ("", f", {ANTRAG_ENTSCHEIDUNG}"):
+                with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+                    v.execute(
+                        f"UPDATE einstellungsantraege SET {spalte} = {wert}{zusatz}"
+                    )
+        for status in ("offen", "unbekannt"):
+            with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+                v.execute(f"UPDATE einstellungsantraege SET status = '{status}'")
+        with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+            v.execute("UPDATE einstellungsantraege SET status = NULL")
+        with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+            v.execute("DELETE FROM einstellungsantraege")
+        spalten = ", ".join(c.name for c in EinstellungsantragRow.__table__.columns)
+        for sql in (
+            f"REPLACE INTO einstellungsantraege ({spalten}) "
+            f"SELECT {spalten} FROM einstellungsantraege",
+            f"INSERT INTO einstellungsantraege ({spalten}) SELECT {spalten} FROM "
+            "einstellungsantraege WHERE true ON CONFLICT (id) DO UPDATE SET "
+            "antragsteller = 'mallory'",
+        ):
+            with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+                v.execute(sql)
+        v.execute(f"UPDATE einstellungsantraege SET {ANTRAG_ENTSCHEIDUNG}")  # erlaubt
+        for sql in (
+            "UPDATE einstellungsantraege SET status = 'offen'",
+            "UPDATE einstellungsantraege SET status = 'bestaetigt'",
+            "UPDATE einstellungsantraege SET entscheidungsgrund = 'doch'",
+            "DELETE FROM einstellungsantraege",
+        ):
+            with pytest.raises(sqlite3.DatabaseError, match="Einstellungsantrag"):
+                v.execute(sql)
+        # ein neuer Antrag (auch roh, etwa beim Einspielen einer Sicherung) geht
+        v.execute(
+            f"INSERT INTO einstellungsantraege ({spalten}) SELECT 2, aenderungen, "
+            "inhalt_hash, grund, antragsteller, erstellt_am, gueltig_bis, kontrolle, "
+            "recht, felder, status, entschieden_von, entschieden_am, "
+            "entscheidungsgrund, versionen FROM einstellungsantraege"
+        )
+        assert v.execute(
+            "SELECT id, antragsteller, status, entscheidungsgrund "
+            "FROM einstellungsantraege ORDER BY id"
+        ).fetchall() == [
+            (1, "jan", "abgelehnt", "nein"),
+            (2, "jan", "abgelehnt", "nein"),
+        ]
+
+
+def test_antrag_trigger_kennt_jede_spalte():
+    """Strukturtest: Fest ist jede Spalte außer den Entscheidungsfeldern — eine neue
+    Spalte ohne Eintrag bliebe roh änderbar."""
+    from accounti.db import tabellen_einstellungen as modul
+
+    spalten = {c.name for c in EinstellungsantragRow.__table__.columns}
+    assert set(modul.ANTRAG_FEST) == spalten - modul._ENTSCHEIDUNG
+    assert set(ANTRAG_FEST) == set(modul.ANTRAG_FEST)
+
+
+def test_antrag_trigger_nach_init_db_und_entscheidung_ueber_orm(fabrik):
+    """Der Weg über die ORM (bestätigen) bleibt offen: genau ein Übergang."""
+    with fabrik() as s:
+        s.add(_antrag())
+        s.commit()
+    with fabrik() as s:
+        a = s.scalars(select(EinstellungsantragRow)).one()
+        a.status = "bestaetigt"
+        a.entschieden_von = "erika"
+        a.entschieden_am = JETZT
+        a.versionen = '{"zahlung":2}'
+        s.commit()
+    with fabrik() as s:
+        assert s.scalars(select(EinstellungsantragRow.status)).one() == "bestaetigt"
+
+
 def test_geheimnis_name_eindeutig(fabrik):
     with fabrik() as s:
         for chiffrat in ("c1", "c2"):
@@ -528,12 +639,72 @@ def _pruefe_trigger_pg(url: str) -> None:
         engine.dispose()
 
 
+def _pruefe_antrag_trigger_pg(url: str) -> None:
+    """Wie ``test_antrag_gegen_rohes_sql_sqlite`` unter PostgreSQL (dazu TRUNCATE,
+    Upsert und MERGE)."""
+    engine, fabrik = session_factory(url)
+    try:
+        with fabrik() as s:
+            s.add(_antrag())
+            s.commit()
+        with engine.connect() as v:
+            spalten, werte, zeile = _antrag_spalten(v)
+        verboten = [
+            *(
+                f"UPDATE einstellungsantraege SET {spalte} = "
+                + (
+                    "99"
+                    if spalte == "id"
+                    else "gueltig_bis + interval '1 day'"
+                    if spalte in ("erstellt_am", "gueltig_bis")
+                    else "'mallory'"
+                )
+                + zusatz
+                for spalte in ANTRAG_FEST
+                for zusatz in ("", f", {ANTRAG_ENTSCHEIDUNG}")
+            ),
+            "UPDATE einstellungsantraege SET status = 'offen'",
+            "UPDATE einstellungsantraege SET status = 'unbekannt'",
+            "DELETE FROM einstellungsantraege",
+            "TRUNCATE einstellungsantraege",
+            f"INSERT INTO einstellungsantraege ({spalten}) VALUES ({werte}) "
+            "ON CONFLICT (id) DO UPDATE SET antragsteller = 'mallory'",
+            "MERGE INTO einstellungsantraege e USING (SELECT 1 AS id) q "
+            "ON e.id = q.id WHEN MATCHED THEN DELETE",
+        ]
+        for sql in verboten:
+            with (
+                pytest.raises(DBAPIError, match="Einstellungsantrag"),
+                engine.begin() as v,
+            ):
+                v.execute(text(sql), zeile)
+        with engine.begin() as v:
+            v.execute(text(f"UPDATE einstellungsantraege SET {ANTRAG_ENTSCHEIDUNG}"))
+        for sql in (
+            "UPDATE einstellungsantraege SET status = 'bestaetigt'",
+            "UPDATE einstellungsantraege SET entscheidungsgrund = 'doch'",
+            "DELETE FROM einstellungsantraege",
+        ):
+            with (
+                pytest.raises(DBAPIError, match="Einstellungsantrag"),
+                engine.begin() as v,
+            ):
+                v.execute(text(sql))
+        with engine.connect() as v:
+            assert v.execute(
+                text("SELECT antragsteller, status FROM einstellungsantraege")
+            ).all() == [("jan", "abgelehnt")]
+    finally:
+        engine.dispose()
+
+
 @mit_postgresql
 def test_trigger_postgresql(pg_datenbank):
     """Weg über die Migration (``alembic upgrade head``)."""
     url = pg_datenbank()
     _alembic(url, "upgrade", "head")
     _pruefe_trigger_pg(url)
+    _pruefe_antrag_trigger_pg(url)
 
 
 @mit_postgresql
@@ -544,3 +715,4 @@ def test_trigger_nach_init_db_postgresql(pg_datenbank):
     init_db(engine)
     engine.dispose()
     _pruefe_trigger_pg(url)
+    _pruefe_antrag_trigger_pg(url)

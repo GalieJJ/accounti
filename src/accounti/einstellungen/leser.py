@@ -40,6 +40,7 @@ import enum
 import hashlib
 import json
 import math
+import os
 import re
 import threading
 from collections import OrderedDict
@@ -129,28 +130,50 @@ def abschnitt_hash(daten: Mapping[str, Any] | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+TIEFE = 32  # Ebenen in einer Eingabe; die Einstellungen selbst brauchen keine zehn
+
+_AUF = (
+    yaml.BlockMappingStartToken,
+    yaml.BlockSequenceStartToken,
+    yaml.FlowMappingStartToken,
+    yaml.FlowSequenceStartToken,
+)
+_ZU = (yaml.BlockEndToken, yaml.FlowMappingEndToken, yaml.FlowSequenceEndToken)
+
+
 def parse_text(text: str, *, grenze: int = 64 * 1024) -> Any:
-    """YAML aus einer Eingabe (``--datei``, später die Experten-Ansicht): höchstens
-    ``grenze`` Bytes, ohne Anker und Aliase (keine Vervielfachung beim Speichern als
-    JSON); ein Fehler nennt Zeile und Spalte."""
+    """YAML aus einer Eingabe (``--datei``, ``WERT``, später die Experten-Ansicht):
+    höchstens ``grenze`` Bytes und ``TIEFE`` Ebenen (64 KB erlaubten sonst Tausende,
+    und PyYAML baut rekursiv: RecursionError statt Meldung), ohne Anker und Aliase
+    (keine Vervielfachung beim Speichern als JSON); ein Fehler nennt Zeile und
+    Spalte. Der Scanner arbeitet ohne Rekursion — er prüft vor dem Aufbau."""
     groesse = len(text.encode("utf-8"))
     if groesse > grenze:
         msg = f"zu groß ({groesse} Bytes, höchstens {grenze})"
         raise KonfigurationError(msg)
+    tiefe = 0
     try:
         for token in yaml.scan(text, Loader=yaml.SafeLoader):
+            stelle = token.start_mark
+            ort = f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}"
             if isinstance(token, yaml.AnchorToken | yaml.AliasToken):
-                stelle = token.start_mark
-                msg = (
-                    f"Zeile {stelle.line + 1}, Spalte {stelle.column + 1}: Anker und "
-                    "Aliase (&, *) sind nicht erlaubt"
-                )
+                msg = f"{ort}: Anker und Aliase (&, *) sind nicht erlaubt"
                 raise KonfigurationError(msg)
+            if isinstance(token, _AUF):
+                tiefe += 1
+                if tiefe > TIEFE:
+                    msg = f"{ort}: zu tief verschachtelt (höchstens {TIEFE} Ebenen)"
+                    raise KonfigurationError(msg)
+            elif isinstance(token, _ZU):
+                tiefe -= 1
         return yaml.safe_load(text)
     except yaml.YAMLError as fehler:
         wo, grund = _yaml_fehler(fehler)
         msg = f"{f'{wo}: ' if wo else ''}kein gültiges YAML ({grund})"
         raise KonfigurationError(msg) from fehler
+    except RecursionError:  # Rückfall: die Ebenen oben zählen nicht jede Form
+        msg = "zu tief verschachtelt"
+        raise KonfigurationError(msg) from None
 
 
 def _yaml_fehler(fehler: yaml.YAMLError) -> tuple[str | None, str]:
@@ -369,6 +392,12 @@ def _url_schluessel(url: str) -> str:
         return "ungueltig:" + hashlib.sha256(url.encode()).hexdigest()
 
 
+def datenbank_schluessel(url: str) -> str:
+    """Schlüssel einer Datenbank wie ``Quelle.schluessel`` (gleiche Datei, gleicher
+    Server) — ohne Passwort."""
+    return _url_schluessel(url)
+
+
 def _fehlertext(fehler: BaseException) -> str:
     ursache = getattr(fehler, "orig", None) or fehler
     zeile = (str(ursache).strip().splitlines() or [""])[0]
@@ -561,6 +590,12 @@ class Stand:
     def gebunden(self) -> bool:
         return self._wurzel().quelle is not None
 
+    @property
+    def quellschluessel(self) -> str | None:
+        """Schlüssel der gebundenen Datenbank (``None`` ungebunden)."""
+        quelle = self._wurzel().quelle
+        return quelle.schluessel if quelle is not None else None
+
     def _wurzel(self) -> Stand:
         return self._basis._wurzel() if self._basis is not None else self
 
@@ -708,6 +743,49 @@ def ueberlagert(abschnitte: Mapping[str, Mapping[str, Any]]) -> Iterator[None]:
     token = _STAND.set(neu)
     try:
         yield
+    finally:
+        _STAND.reset(token)
+
+
+class _FesteQuelle:
+    """Eine Quelle mit einem schon gelesenen Schnappschuss (``mit_schnappschuss``)."""
+
+    def __init__(self, schluessel: str, schnappschuss: Schnappschuss) -> None:
+        self._schluessel = schluessel
+        self._schnappschuss = schnappschuss
+
+    @property
+    def schluessel(self) -> str:
+        return self._schluessel
+
+    def schnappschuss(self, stichtag: datetime | None = None) -> Schnappschuss:
+        return self._schnappschuss
+
+
+@contextmanager
+def mit_schnappschuss(
+    schnappschuss: Schnappschuss, schluessel: str = "fest"
+) -> Iterator[Stand]:
+    """Im Block gilt ``schnappschuss`` statt des Schnappschusses des Stands — für das
+    Schreiben (P4b): Der Dienst liest die Versionen in seiner Transaktion unter der
+    Schreibsperre und prüft gegen genau diesen Stand, ohne zweite Verbindung (D3 b).
+    Dateien, Bindung an die Konfiguration und Ausnahmen (D5) bleiben die des Stands."""
+    basis = _STAND.get()
+    stand = Stand(
+        web=basis.web if basis else False,
+        fremde_pfade=basis._wurzel().fremde_pfade if basis else frozenset(),
+        dateien=basis._wurzel().dateien if basis else {},
+    )
+    wurzel = basis._wurzel() if basis else None
+    stand.quelle = _FesteQuelle(schluessel, schnappschuss)
+    stand._schnappschuss = schnappschuss
+    if wurzel is not None:
+        stand.konfiguration = wurzel.konfiguration
+        stand.streng = wurzel.streng
+        stand.kuerzel = wurzel.kuerzel
+    token = _STAND.set(stand)
+    try:
+        yield stand
     finally:
         _STAND.reset(token)
 
@@ -998,3 +1076,161 @@ def herkunft_roh(pfad: str | Path, name: str) -> HerkunftRoh:
         datei_hash=datei_hash,
         version_datei_hash=zeile.datei_hash,
     )
+
+
+# ---------------------------------------------------------------------------
+# Für das Schreiben (P4b): Datei-Abschnitt, Festlegung, Betriebs- und
+# Platzhalterblätter
+# ---------------------------------------------------------------------------
+
+FEHLT = object()  # kein Wert an diesem Pfad
+
+
+def datei_abschnitt(pfad: str | Path, name: str) -> dict[str, Any] | None:
+    """Der Abschnitt der Datei, wie der Stand sie sieht (eine Kopie; ``None`` ohne)."""
+    pfad = Path(pfad)
+    eigen = _abschnitt_der_datei(_datei(_STAND.get(), pfad), pfad, name)
+    return copy.deepcopy(eigen)
+
+
+def festgelegt(pfad: str | Path, name: str) -> bool:
+    """Ist der Abschnitt in der Datei festgelegt (``quelle: datei`` bzw.
+    ``festgelegt``)?"""
+    pfad = Path(pfad)
+    nur_datei, liste = _festlegung(_datei(_STAND.get(), pfad), pfad)
+    return nur_datei or name in liste
+
+
+def gespeichert(pfad: str | Path, name: str) -> tuple[dict[str, Any], int]:
+    """(Abschnitt, Version) wie der Stand ihn gespeichert sieht — auch bei Festlegung:
+    die Version mit den Werten der Datei darüber (D7), ohne Version der Abschnitt der
+    Datei (D6) und Version 0. Basis für ``setze_feld`` & Co.: Die Version ist die,
+    gegen die der Dienst prüft (Gleichzeitigkeit, A45)."""
+    pfad = Path(pfad)
+    stand = _STAND.get()
+    eigen = _abschnitt_der_datei(_datei(stand, pfad), pfad, name)
+    zeile = None
+    if stand is not None and info(name).ziel != "datei":
+        stand.pruefe_pfad(pfad, name)
+        zeile = _ueberlagerte_zeile(stand, name) or stand.schnappschuss().versionen.get(
+            name
+        )
+    if zeile is not None:
+        return _mit_datei(zeile.daten, eigen or {}, name), zeile.version
+    if info(name).ziel == "nur_db":
+        return {}, 0
+    return copy.deepcopy(eigen or {}), 0
+
+
+def pfadtext(abschnitt: str, pfad: Pfad) -> str:
+    """``belegkanaele.email[rechnungen].host`` — Listenelemente mit ihrem Namen."""
+    teile = [abschnitt]
+    for segment in pfad:
+        if isinstance(segment, tuple):
+            teile[-1] += f"[{segment[1]}]"
+        else:
+            teile.append(segment)
+    return ".".join(teile)
+
+
+def wert_an(knoten: Any, pfad: Pfad) -> Any:
+    """Der Wert an ``pfad`` (``FEHLT`` ohne)."""
+    aktuell = knoten
+    for segment in pfad:
+        if isinstance(segment, tuple):
+            if not isinstance(aktuell, list):
+                return FEHLT
+            treffer = [
+                e
+                for e in aktuell
+                if isinstance(e, dict) and e.get("name") == segment[1]
+            ]
+            if not treffer:
+                return FEHLT
+            aktuell = treffer[0]
+        elif isinstance(aktuell, dict) and segment in aktuell:
+            aktuell = aktuell[segment]
+        else:
+            return FEHLT
+    return aktuell
+
+
+def platzhalterblaetter(daten: Mapping[str, Any]) -> list[tuple[Pfad, Any]]:
+    """Jedes Blatt mit ``${`` (auch ein Schlüssel samt Wert, ein Listenelement)."""
+    return list(_platzhalterblaetter(dict(daten)))
+
+
+def betriebsblaetter(
+    abschnitt: str, daten: Mapping[str, Any]
+) -> list[tuple[Pfad, Any]]:
+    """Betriebsfelder in ``daten`` — unter Alias und Feldname
+    (``BETRIEBSFELD_NAMEN``, Prüfung sicher-2)."""
+    return [
+        (pfad, wert)
+        for m in _muster(abschnitt)
+        for pfad, wert in _betriebsblaetter(dict(daten), m)
+    ]
+
+
+def zum_speichern(abschnitt: str, daten: Mapping[str, Any]) -> dict[str, Any]:
+    """``daten`` ohne Platzhalterblätter und Betriebsfelder — beides legt der Leser
+    ohnehin aus der Datei darüber (D7, G-N3); eine Kopie."""
+    neu: dict[str, Any] = _ohne_platzhalter(copy.deepcopy(dict(daten)))
+    for m in _muster(abschnitt):
+        _ohne_betrieb(neu, m)
+    return neu
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse (D8, D22)
+# ---------------------------------------------------------------------------
+
+# Kürzel ohne Registry (D22; wie ``models.auth.STANDARD_GESELLSCHAFT``)
+OHNE_REGISTRY = "standard"
+
+
+class GeheimnisError(KonfigurationError):
+    """Ein gesetztes Geheimnis bleibt verschlossen — Schlüssel fehlt, anderer Schlüssel
+    oder Chiffrat einer anderen Gesellschaft (D22). Die Meldung nennt nur den Namen."""
+
+
+def aktuelles_kuerzel() -> str:
+    """Kürzel der Gesellschaft des Stands — Bezug der Geheimnisse (D22); ohne Registry
+    bzw. ohne Stand ``standard``."""
+    stand = _STAND.get()
+    return (stand._wurzel().kuerzel if stand is not None else None) or OHNE_REGISTRY
+
+
+def geheimnis(name: str, umgebung: Mapping[str, str] | None = None) -> str | None:
+    """Klartext des Geheimnisses ``name`` aus dem Schnappschuss des Stands — nur für
+    die vier Verbrauchsstellen (``inventar.GEHEIMFELDER``, Strukturtest) und nur, wenn
+    das Modell keinen Wert hat (D8). ``None``: nicht gesetzt (oder kein Stand).
+
+    Entschlüsselt mit ``ACCOUNTI_SCHLUESSEL`` (aus ``umgebung``, sonst der Umgebung
+    des Prozesses), gebunden an ``<kürzel>:<name>`` (ohne Registry ``standard``)."""
+    from accounti.bank.tresor import UMGEBUNG, TresorError, entschluessele
+
+    stand = _STAND.get()
+    if stand is None:
+        return None
+    chiffrat = stand.schnappschuss().chiffrate.get(name)
+    if chiffrat is None:
+        return None
+    schluessel = (os.environ if umgebung is None else umgebung).get(UMGEBUNG)
+    if not schluessel:
+        msg = (
+            f"Geheimnis {name} ist gesetzt, aber {UMGEBUNG} fehlt — ohne ihn bleibt es "
+            "verschlossen"
+        )
+        raise GeheimnisError(msg)
+    try:
+        return entschluessele(chiffrat, schluessel, f"{aktuelles_kuerzel()}:{name}")[
+            "wert"
+        ]
+    except (TresorError, KeyError, ValueError):
+        msg = (
+            f"Geheimnis {name} lässt sich nicht entschlüsseln (anderer Schlüssel oder "
+            "Chiffrat einer anderen Gesellschaft) — neu setzen: accounti einstellungen "
+            f"geheimnis setzen {name}"
+        )
+        raise GeheimnisError(msg) from None

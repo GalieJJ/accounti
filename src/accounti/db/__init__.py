@@ -138,7 +138,7 @@ def registriere_ereignisse() -> None:
 # Alembic-Revision, deren Schema ``init_db`` anlegt — der Kopf der Migrationen
 # (tests/test_db_upgrade.py hält beides gleich; beim Zusammenführen neuer Migrationen
 # hier nachziehen)
-SCHEMA_STAND = "83dfa5750c7f"
+SCHEMA_STAND = "7741b6c9930b"
 ALEMBIC_VERSION = "alembic_version"
 
 

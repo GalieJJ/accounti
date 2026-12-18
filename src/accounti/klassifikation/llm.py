@@ -7,6 +7,7 @@ import re
 
 from litellm import completion
 
+from accounti.einstellungen.leser import geheimnis
 from accounti.models import Klassifikationsergebnis, Transaktion
 
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
@@ -41,7 +42,8 @@ class LLMEngine:
         ohne Schlüssel liest litellm ihn aus der Umgebung."""
         self.model = model
         self.confidence_schwelle = confidence_schwelle
-        self._api_key = api_key
+        # Vorrang (D8): Wert im Modell, sonst das Geheimnis ``llm.api_key``
+        self._api_key = api_key or geheimnis("llm.api_key")
 
     def klassifiziere(self, transaktion: Transaktion) -> Klassifikationsergebnis | None:
         prompt = _PROMPT.format(

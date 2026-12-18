@@ -105,7 +105,7 @@ def aufbewahrung(
             f"{z.frist.jahre} Jahre",
             escape(z.frist.grundlage),
             datum_de(z.aeltester),
-            str(z.aussonderbar),
+            escape(z.hinweis) if z.hinweis else str(z.aussonderbar),
             str(z.gesamt),
         )
     console.print(tabelle)

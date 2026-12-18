@@ -305,3 +305,174 @@ def test_name_ohne_registry_beim_start_aus_der_datenbank(tmp_path, monkeypatch):
         assert dienste.gesellschaften["b"].name == "Beta Rahmen KG"
     finally:
         dienste.schliesse()
+
+
+def test_serve_meldet_abweichung_ohne_werte(tmp_path, monkeypatch, caplog):
+    """A43, D23 (aus Schritt 3 hierher, G-M3): ``serve`` nennt beim Start je
+    Gesellschaft Anzahl und Namen der abweichenden Abschnitte — nie Werte (A116); dazu
+    geänderte Standards (D6)."""
+    from typer.testing import CliRunner
+
+    from accounti.api import server
+    from accounti.cli import app
+    from accounti.einstellungen import pruefung
+    from accounti.einstellungen.dienst import Bestaetigung, setze_feld
+    from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+    from tests.gesellschaft_hilfe import zwei_gesellschaften
+
+    u = zwei_gesellschaften(tmp_path)
+    engine, fabrik = session_factory(u.db["a"])
+    for ziel, wert in (
+        ("mandant.bank.iban", "DE89370400440532013000"),
+        ("mandant.rechnung.zahlungsziel_tage", 21),
+    ):
+        quelle = DatenbankQuelle(u.db["a"])
+        with mit_quelle(quelle, u.config["a"]), fabrik() as s:
+            setze_feld(
+                s,
+                u.config["a"],
+                ziel,
+                wert,
+                person="erika",
+                grund="Probe",
+                quelle="cli",
+                bestaetigung=Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+                berechtigte=lambda recht: None,
+            )
+            s.commit()
+    engine.dispose()
+    gestartet: list[object] = []
+    monkeypatch.setattr(server, "starte", lambda *a: gestartet.append(a))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(u.registry))
+    caplog.set_level(logging.DEBUG)
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert gestartet
+    assert (
+        "Einstellungen a: 1 Abschnitt weicht von der Datei ab (mandant) — es gilt die "
+        "Datenbank; Einzelheiten: accounti einstellungen pruefen"
+    ) in " ".join(r.output.split())
+    assert "Einstellungen b:" not in r.output
+    assert "Standards" not in r.output
+    for wert in ("DE89370400440532013000", "21", "erika"):
+        assert wert not in r.output and wert not in caplog.text
+    jetzt = pruefung.standards()
+    jetzt["kasse"]["konto"] = "9999"
+    monkeypatch.setattr(pruefung, "standards", lambda: jetzt)
+    r = CliRunner().invoke(app, ["serve"])
+    assert r.exit_code == 0, r.output
+    assert (
+        "Einstellungen a: Standards seit dem letzten Festhalten geändert (kasse) — "
+        "accounti db upgrade ausführen"
+    ) in " ".join(r.output.split())
+    assert "9999" not in r.output
+
+
+def _serve_mit_registry(u, monkeypatch):  # noqa: ANN001, ANN202
+    from typer.testing import CliRunner
+
+    from accounti.api import server
+    from accounti.cli import app
+
+    gestartet: list[object] = []
+    monkeypatch.setattr(server, "starte", lambda *a: gestartet.append(a))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(u.registry))
+    return CliRunner().invoke(app, ["serve"]), gestartet
+
+
+@pytest.mark.parametrize("fall", ["verzeichnis_fehlt", "keine_datenbank"])
+def test_serve_startet_mit_unlesbarer_gesellschaft(tmp_path, monkeypatch, caplog, fall):
+    """Prüfung P4b verhalten-2 (Plan Schritt 13): Ist die Datenbank einer Gesellschaft
+    nicht lesbar (Volume nicht eingehängt, halb kopierte Datei), meldet die
+    Startmeldung „nicht prüfbar“ — der Server startet trotzdem für alle
+    Gesellschaften; die Meldung nennt weder Pfad noch Ursache."""
+    from tests.gesellschaft_hilfe import zwei_gesellschaften
+
+    u = zwei_gesellschaften(tmp_path)
+    if fall == "verzeichnis_fehlt":
+        weg = tmp_path / "volume-4711" / "b.db"
+        text = u.registry.read_text(encoding="utf-8")
+        u.registry.write_text(
+            text.replace(f"'{u.db['b']}'", f"'sqlite:///{weg.as_posix()}'"),
+            encoding="utf-8",
+        )
+    else:
+        (tmp_path / "b.db").write_bytes(b"kein sqlite 4711 " * 512)
+    caplog.set_level(logging.DEBUG)
+    r, gestartet = _serve_mit_registry(u, monkeypatch)
+    assert r.exit_code == 0, r.output
+    assert gestartet
+    ausgabe = " ".join(r.output.split())
+    assert "Einstellungen b: nicht prüfbar — accounti einstellungen pruefen" in ausgabe
+    assert "Einstellungen a:" not in ausgabe
+    assert "accounti auf http://" in ausgabe
+    for verraten in ("4711", "not a database", "nicht lesen", str(tmp_path)):
+        assert verraten not in r.output and verraten not in caplog.text
+    assert not (tmp_path / "volume-4711").exists()
+
+
+@pytest.mark.parametrize(
+    "fehler",
+    [
+        "EinstellungenNichtLesbar",
+        "EinstellungsquelleFehlt",
+        "OperationalError",
+        "OSError",
+        "KonfigurationError",
+    ],
+)
+def test_einstellungsstand_nicht_pruefbar_ohne_ursache(tmp_path, monkeypatch, fehler):
+    """Prüfung P4b verhalten-2: Jeder Lesefehler je Gesellschaft — aus dem
+    Schnappschuss, ohne Bindung, aus SQLAlchemy (PostgreSQL kurz weg) oder dem
+    Dateisystem — wird zu „nicht prüfbar“; die nächste Gesellschaft wird weiter
+    geprüft, die Ursache (z. B. eine URL mit Kennwort) steht nicht in der Zeile."""
+    from sqlalchemy.exc import OperationalError
+
+    from accounti.api import server
+    from accounti.api.dienste import dienste_aus_kontext
+    from accounti.betrieb.kontext import bestimme_kontext
+    from accounti.einstellungen import pruefung
+    from accounti.einstellungen.dienst import halte_standards_fest
+    from accounti.einstellungen.leser import EinstellungenNichtLesbar
+    from accounti.konfiguration import KonfigurationError
+    from tests.gesellschaft_hilfe import zwei_gesellschaften
+
+    geheim = "postgresql://ich:kennwort-4711@db/b"
+    ausnahme = {
+        "EinstellungenNichtLesbar": EinstellungenNichtLesbar(geheim),
+        "EinstellungsquelleFehlt": EinstellungsquelleFehlt(geheim),
+        "OperationalError": OperationalError(geheim, {}, Exception(geheim)),
+        "OSError": OSError(5, geheim),
+        "KonfigurationError": KonfigurationError(geheim),
+    }[fehler]
+    u = zwei_gesellschaften(tmp_path)
+    version(u.db["b"], "mandant", {"name": "Anderer Name KG"})
+    engine, fabrik = session_factory(u.db["b"])
+    with fabrik() as s:
+        halte_standards_fest(s)
+        s.commit()
+    engine.dispose()
+    echt = pruefung.standards_geaendert
+
+    def standards_geaendert(s):  # noqa: ANN001, ANN202
+        if str(s.get_bind().url).endswith("a.db"):
+            raise ausnahme
+        return echt(s)
+
+    monkeypatch.setattr(pruefung, "standards_geaendert", standards_geaendert)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(u.registry))
+    dienste = dienste_aus_kontext(bestimme_kontext(None), "", "", "")
+    try:
+        zeilen = server.einstellungsstand(dienste)
+    finally:
+        dienste.schliesse()
+    assert zeilen == [
+        "Einstellungen a: nicht prüfbar — accounti einstellungen pruefen",
+        "Einstellungen b: 1 Abschnitt weicht von der Datei ab (mandant) — es gilt die "
+        "Datenbank; Einzelheiten: accounti einstellungen pruefen",
+    ]
+    assert "4711" not in " ".join(zeilen)

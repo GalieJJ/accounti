@@ -8,13 +8,69 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Einstellungen in der Datenbank: Schreiben, Anträge, Geheimnisse** (Baustein 10c, Paket
+  P4b): `accounti einstellungen zeigen|setzen|verlauf|pruefen|uebernehmen|geheimnis|antraege`.
+  Jede Änderung ist eine neue, nur anfügende Version des Abschnitts mit Person, Grund, Quelle und
+  Hash-Kette, dazu ein Journaleintrag `einstellung_geaendert` mit den geänderten Feldern (alt →
+  neu, Geheimfelder nie). Die erste Version ist der Abschnitt der Datei plus Änderung; Standards
+  werden nicht eingefroren, sondern beim Schreiben und mit `accounti db upgrade` als
+  `einstellung_standards` im Journal festgehalten. Validierung mit denselben Modellen und Ladern
+  wie beim Lesen (auch mittelbar lesende Lader; ein schon vorhandener Fehler eines anderen
+  Abschnitts blockiert nicht), unbekannte Felder mit Vorschlag, Querprüfungen der Kontofelder
+  und der Auftraggeber-IBAN; Betriebswerte, eigene `${…}` und andere Werte an Feldern, die in
+  der Datei ein `${VAR}` haben, werden abgewiesen (sie kommen immer aus Datei bzw. Umgebung);
+  Gleichzeitigkeit über die Versionsnummer; Sperren für Kontenrahmen
+  und Wirtschaftsjahresbeginn nach der ersten Buchung und für Periodenwerte freigegebener,
+  übermittelter oder abgeschlossener Zeiträume. Bestätigungsstufen nach Spec 10c Anhang A: mit
+  eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle `verwalter` und den
+  Einmalcode (ein Fachfehler kommt vor der Code-Abfrage); wer bei aktivem
+  `zahlung.vier_augen` eine Kontrolle abschwächt, stellt einen **Antrag**
+  (`einstellungsantraege`, 7 Tage gültig), den eine zweite Person mit dem Recht der Kontrolle und
+  eigenem Code bestätigt — `antraege` und `antraege bestaetigen` zeigen vorher jedes Feld alt →
+  neu und den Anfang des Inhalts-Hashs; ein veralteter oder abgelaufener Antrag wird nie wirksam.
+  **Geheimnisse** (`versand.smtp.passwort`, `llm.api_key`,
+  `aufgaben.benachrichtigung.webhook.url`, `elster.pin`) verschlüsselt in `geheimnisse` (AES-GCM
+  mit `ACCOUNTI_SCHLUESSEL`, gebunden an Gesellschaft und Name); der Wert kommt nur über stdin
+  bzw. eine verdeckte Eingabe, ein `${VAR}` der Datei geht vor. `einstellungen zeigen --herkunft`
+  nennt je Abschnitt Datenbank (Version, Datum, Person), Datei, Festlegung oder Standard;
+  `einstellungen pruefen` meldet Fehler (Hash-Kette, Version ohne Journal, Platzhalter in einer
+  Version, ungültige Version; Exit 1), Warnungen (ungültige Datei, unbekannte Felder und
+  Abschnitte, unpassende Standards, Datei nach der letzten Version geändert, Kontenrahmen nur
+  unter `mandant`, zwei verschiedene Steuernummern, geänderte Standards, Geheimnis nicht
+  entschlüsselbar) und Hinweise — ohne Werte. `accounti serve` nennt beim Start je
+  Gesellschaft Anzahl und Namen der Abschnitte, deren Datei von der Datenbank abweicht.
+  Versionen und Anträge laufen in Sicherung und Wiederherstellung mit und stehen als
+  Organisationsunterlagen (10 Jahre, nie ausgesondert) im Aufbewahrungsbericht; Geheimnisse nur
+  als Chiffrat. Migration `7741b6c9930b_add_trigger_einstellungsantraege`: Trigger unter SQLite
+  und PostgreSQL — ein Antrag ändert sich nur einmal aus „offen“ und wird nie gelöscht oder
+  ersetzt (nur Trigger; das Downgrade geht auch mit Anträgen). **Nach der gegnerischen Prüfung
+  von P4b** (Abschnitt im Plan): Feldnamen der Modelle (`oss_roh` u. a.) lassen sich nicht
+  setzen und hebeln keine Sperre mehr aus; Sperren sind fail-closed (ein ungültiger Stand oder
+  ein unlesbarer Wert hebt sie nicht auf, „nicht prüfbar“), und auch eine bloß freigegebene
+  USt-VA sperrt das Quartal für `mandant.oss`; Steuerzeichen im Grund werden abgewiesen, die CLI
+  maskiert Freitext aus der Datenbank, und die Anzeige eines Antrags nennt den Grund vor der
+  Änderung; das Recht zum Bestätigen folgt aus der Kontrolle, nicht aus dem gespeicherten
+  Antrag; `elster.finanzamt` und die Steuersatzfelder in `integrationen` sind K2 (Spec Anhang
+  A ergänzt); „Meldepflichtige Änderung“ nur bei echter Änderung (nicht mehr für unveränderte
+  Bankdaten der ersten Version); `setzen` nennt eine fehlende Datei und eine unvollständige
+  Version und weist bei einem Einzelwert für ein Periodenfeld darauf hin, dass er für alle
+  Zeiträume gilt; ein Webhook-Kanal ohne Adresse und Geheimnis gibt Hinweis bzw. Warnung;
+  `uebernehmen --aus-datei` ohne Datei ist ein Fehler (Exit 1); `pruefen` kennt eingerichtete
+  Bankkonten; nach dem Kontenrahmen-Umzug kippt `uebernehmen --aus-datei buchhaltung` den
+  Kontenrahmen nicht mehr still zurück; ist die Datenbank einer Gesellschaft nicht lesbar, nennt
+  `serve` sie „nicht prüfbar“ und startet trotzdem. Nach der Gegenprüfung der Behebung:
+  `pruefen` meldet auch einen Antrag ohne Journaleintrag (an accounti vorbei angelegt) als
+  Fehler; eine nicht lesbare Datei (YAML, Tippfehler unter `einstellungen`) beendet die
+  Befehle von `einstellungen`, die sie lesen, mit Meldung statt Traceback, `pruefen` meldet sie
+  als Fehler `datei`.
 - **Benutzerhandbuch** unter `docs/handbuch/` (Startseite `docs/handbuch/README.md`, im
   README verlinkt): zwölf Kapitel von Einstieg und Einrichtung über Belege, Bank und
   Kontierung, Prüfen und Freigeben, Rechnungen und offene Posten, Zahlungen und Mahnwesen,
   Steuern, Abschluss und GoBD, Integrationen und Web-Oberfläche bis zu Betrieb und
   Sicherheit, dazu ein Glossar. Jede Funktion mit Bedienweg (CLI oder Browser), Abläufen als
   Schritte, Optionen und Einstellungen, Rechtsgrundlagen, „Grenzen“ und „Häufige Fehler“;
-  Geplantes (Baustein 10c, P2–P7) ist als geplant gekennzeichnet. Stand: `main` nach P4a.
+  Geplantes (Baustein 10c, P2, P3, P4c, P5–P7) ist als geplant gekennzeichnet. Stand: `main`
+  nach P4b.
 - **Einstellungen: Lesen aus der Datenbank** (Baustein 10c, Paket P4a): Tabellen
   `einstellungen` (nur anfügende Versionen je Abschnitt mit Person, Grund, Quelle und
   Hash-Kette je Abschnitt; SQLite- und PostgreSQL-Trigger gegen Ändern und Löschen, unter
@@ -406,6 +462,22 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Geändert
 
+- `accounti journal pruefen` vergleicht Einstellungsänderungen, Anträge und festgehaltene
+  Standards feldweise — ihre Einträge tragen nur die geänderten Felder (Baustein 10c, P4b).
+- **`liste.pfad` und `datei.pfad` eines Beleg-Connectors müssen relativ zu `basis_url` sein**
+  (Baustein 10c, P4b, gegnerische Prüfung sicher-5): Ein absoluter oder mit `//` beginnender
+  Pfad lenkte den Zugang (`{zugang}` in den Kopfzeilen) an einen anderen Host. Er wird jetzt
+  beim Speichern abgewiesen, `einstellungen pruefen` meldet ihn, und der Abruf bricht ab
+  (`KanalError`, ohne Zugang in der Meldung). Vor dem Update die Pfade in
+  `belegkanaele.connectoren` prüfen. Auch die übrigen Regeln des Connectors (`https`, keine
+  Zugangsdaten im Klartext) prüfen jetzt schon das Speichern und `pruefen`, nicht erst der Abruf.
+- `elster.eric.pin_datei` ist keine Pflicht mehr: ohne PIN-Datei gilt das Geheimnis
+  `elster.pin` (die Datei geht vor; fehlt beides, nennt der Grund beide Wege).
+  `aufgaben.benachrichtigung.webhook.url` darf in der Datei fehlen, wenn das Geheimnis gesetzt
+  ist — „…webhook.url fehlt“ meldet dann der Kanal beim Senden statt das Modell beim Laden.
+- `models.auth.FREIGABEWEGE` (Verfahrensdokumentation) nennt `einstellungen setzen|uebernehmen`,
+  `einstellungen geheimnis setzen|entfernen` (verwalter) und `einstellungen antraege
+  bestaetigen|ablehnen` (Recht der Kontrolle).
 - **`llm.auto_buchen_schwelle`, `llm.provider` und `llm.model` wirken jetzt** (Baustein 10c,
   P4a; bisher galt immer 0,95 und das Standardmodell) — in `classify`, `bank lauf`, `POST
   /api/v1/laeufe/bank`, `opos verbuchen`, der Verfahrensdokumentation und der Prüfen-Seite. Wer

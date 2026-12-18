@@ -28,7 +28,7 @@ from accounti.db.tabellen_einstellungen import (
     EinstellungsantragRow,
     GeheimnisRow,
 )
-from accounti.einstellungen.leser import normalform
+from accounti.einstellungen.leser import Zeile, normalform
 from accounti.models.einstellungen import Antrag, Einstellungsversion, GeheimnisInfo
 from accounti.pruefung.journal import (
     GENESIS,
@@ -134,6 +134,35 @@ def neueste_versionen(session: Session) -> dict[str, int]:
     return {abschnitt: int(nummer) for abschnitt, nummer in zeilen}
 
 
+def aktuelle_zeilen(session: Session) -> dict[str, Zeile]:
+    """Je Abschnitt die neueste Version (in der Transaktion der Sitzung) — der Stand,
+    gegen den ``einstellungen.dienst`` unter der Schreibsperre prüft."""
+    neueste = (
+        select(EinstellungRow.abschnitt, func.max(EinstellungRow.version).label("v"))
+        .group_by(EinstellungRow.abschnitt)
+        .subquery()
+    )
+    zeilen = session.scalars(
+        select(EinstellungRow).join(
+            neueste,
+            (EinstellungRow.abschnitt == neueste.c.abschnitt)
+            & (EinstellungRow.version == neueste.c.v),
+        )
+    )
+    return {
+        z.abschnitt: Zeile(
+            abschnitt=z.abschnitt,
+            version=z.version,
+            hash=z.hash,
+            daten=json.loads(z.daten),
+            erstellt_am=z.erstellt_am,
+            person=z.person,
+            datei_hash=z.datei_hash,
+        )
+        for z in zeilen
+    }
+
+
 def lade_version(
     session: Session, abschnitt: str, version: int
 ) -> Einstellungsversion | None:
@@ -208,6 +237,90 @@ def lade_antraege(session: Session, status: str | None = None) -> list[Antrag]:
     return [_antrag(z) for z in session.scalars(abfrage)]
 
 
+def inhalt_hash(aenderungen: list[dict[str, Any]]) -> str:
+    """sha256 über die kanonischen Änderungen eines Antrags (D9, Prüfbefund N14)."""
+    return hashlib.sha256(_json(aenderungen).encode()).hexdigest()
+
+
+def lege_antrag_an(
+    session: Session,
+    aenderungen: list[dict[str, Any]],
+    *,
+    grund: str,
+    antragsteller: str,
+    kontrolle: str,
+    recht: str,
+    felder: Iterable[str],
+    erstellt_am: datetime,
+    gueltig_bis: datetime,
+) -> Antrag:
+    """Einen offenen Antrag anlegen; ``aenderungen`` je Abschnitt mit Basisversion und
+    Daten (Normalform)."""
+    zeile = EinstellungsantragRow(
+        aenderungen=_json(aenderungen),
+        inhalt_hash=inhalt_hash(aenderungen),
+        grund=grund[:GRUND_LAENGE],
+        antragsteller=antragsteller[:PERSON_LAENGE],
+        erstellt_am=erstellt_am,
+        gueltig_bis=gueltig_bis,
+        kontrolle=kontrolle,
+        recht=recht,
+        felder=_json(list(felder)),
+        status="offen",
+    )
+    session.add(zeile)
+    session.flush()
+    return _antrag(zeile)
+
+
+def lade_antrag(session: Session, antrag_id: int) -> Antrag | None:
+    """Der Antrag, frisch aus der Datenbank (nicht aus der Identitätstabelle)."""
+    zeile = session.get(EinstellungsantragRow, antrag_id, populate_existing=True)
+    return _antrag(zeile) if zeile is not None else None
+
+
+def inhalt_unveraendert(session: Session, antrag_id: int) -> bool:
+    """Passt der gespeicherte Inhalt noch zu ``inhalt_hash``? (an der ORM-Sperre vorbei
+    geändert, N14) — gerechnet über den gespeicherten Text, nicht über ein Modell."""
+    zeile = session.execute(
+        select(
+            EinstellungsantragRow.aenderungen, EinstellungsantragRow.inhalt_hash
+        ).where(EinstellungsantragRow.id == antrag_id)
+    ).first()
+    if zeile is None:
+        return False
+    try:
+        aenderungen = json.loads(zeile[0])
+    except ValueError:
+        return False
+    return isinstance(aenderungen, list) and inhalt_hash(aenderungen) == zeile[1]
+
+
+def entscheide_antrag(
+    session: Session,
+    antrag_id: int,
+    status: str,
+    *,
+    am: datetime,
+    von: str | None = None,
+    grund: str | None = None,
+    versionen: Mapping[str, int] | None = None,
+) -> Antrag:
+    """Den offenen Antrag in ``status`` überführen (die ORM-Sperre lässt nur diesen
+    Weg zu, D11)."""
+    zeile = session.get(EinstellungsantragRow, antrag_id, populate_existing=True)
+    if zeile is None:
+        msg = f"Antrag {antrag_id} gibt es nicht"
+        raise LookupError(msg)
+    zeile.status = status
+    zeile.entschieden_am = am
+    zeile.entschieden_von = von[:PERSON_LAENGE] if von else None
+    zeile.entscheidungsgrund = grund[:GRUND_LAENGE] if grund else None
+    zeile.versionen = _json(dict(versionen)) if versionen is not None else None
+    session.flush()
+    return _antrag(zeile)
+
+
 def lade_geheimnisse(session: Session) -> list[GeheimnisInfo]:
     """Name und Herkunft je Geheimnis — nie das Chiffrat."""
     zeilen = session.execute(
@@ -218,6 +331,37 @@ def lade_geheimnisse(session: Session) -> list[GeheimnisInfo]:
     return [
         GeheimnisInfo(name=n, gesetzt_am=am, gesetzt_von=von) for n, am, von in zeilen
     ]
+
+
+def speichere_geheimnis(
+    session: Session, name: str, chiffrat: str, *, am: datetime, von: str
+) -> tuple[GeheimnisInfo, bool]:
+    """Chiffrat setzen bzw. ersetzen — (Info, ``True`` wenn ersetzt)."""
+    zeile = session.scalars(
+        select(GeheimnisRow).where(GeheimnisRow.name == name)
+    ).one_or_none()
+    ersetzt = zeile is not None
+    if zeile is None:
+        zeile = GeheimnisRow(name=name)
+        session.add(zeile)
+    zeile.chiffrat = chiffrat
+    zeile.gesetzt_am = am
+    zeile.gesetzt_von = von[:PERSON_LAENGE]
+    session.flush()
+    info = GeheimnisInfo(name=name, gesetzt_am=am, gesetzt_von=zeile.gesetzt_von)
+    return info, ersetzt
+
+
+def loesche_geheimnis(session: Session, name: str) -> bool:
+    """Das Geheimnis löschen — ``False``, wenn es keines gab."""
+    zeile = session.scalars(
+        select(GeheimnisRow).where(GeheimnisRow.name == name)
+    ).one_or_none()
+    if zeile is None:
+        return False
+    session.delete(zeile)
+    session.flush()
+    return True
 
 
 def lade_chiffrate(session: Session) -> dict[str, str]:

@@ -152,6 +152,35 @@ def test_kein_lies_yaml_mehr():
     assert funde == []
 
 
+# Funktionen, die ``lies_abschnitt`` rufen, ohne Lader zu sein — je mit Grund
+KEIN_LADER = {
+    "accounti.einstellungen.pruefung._lauf": "Prüfung (P4b): Rohabschnitte für die "
+    "Feldpfade der Fehler, unter der Überlagerung",
+    "accounti.einstellungen.pruefung.querpruefungen": "Prüfung (P4b): gesetzte Werte "
+    "der geänderten Abschnitte",
+    "accounti.einstellungen.pruefung._auftraggeber": "Prüfung (P4b): eigene IBAN aus "
+    "mandant.bank",
+    "accounti.einstellungen.dienst._umzug": "Schreiben (P4b): wirksamer "
+    "mandant.kontenrahmen für den Umzug nach buchhaltung",
+    "accounti.einstellungen.perioden.pruefe_sperren": "Sperren (P4b, Prüfung "
+    "fach-1): Rohwerte der gesperrten Felder, wenn ein Lader scheitert (unter der "
+    "Überlagerung)",
+    "accounti.einstellungen.dienst._Vergleich._lies": "Schreiben (P4b, Schritt 9): "
+    "Rohabschnitt vor und nach der Änderung für die Stufen, wenn der Hauptlader "
+    "scheitert (unter der Überlagerung)",
+    "accounti.einstellungen.dienst.wirksam": "Anzeige (P4b, Schritt 12): einstellungen "
+    "zeigen, Geheimfelder nur als Markierung",
+    "accounti.einstellungen.dienst.geheimnisstand": "Anzeige (P4b, Schritt 12): woher "
+    "ein Geheimnis kommt (Platzhalter der Datei), nie der Wert",
+    "accounti.einstellungen.pruefung._befunde_gueltigkeit": "Prüfung (P4b, Schritt "
+    "13): wirksame Abschnitte für die Querprüfungen",
+    "accounti.einstellungen.pruefung._befunde_datei": "Prüfung (P4b, Schritt 13): "
+    "kontenrahmen nur unter mandant (N1)",
+    "accounti.einstellungen.pruefung._befunde_fachlich": "Prüfung (P4b, Schritt 13): "
+    "zwei Steuernummern (A122), Name der Registry (D21)",
+}
+
+
 def test_jeder_lader_ist_registriert():
     """Jede Funktion, die ``lies_abschnitt`` aufruft, steht in ``inventar.LADER``."""
     rufer = {
@@ -161,7 +190,8 @@ def test_jeder_lader_ist_registriert():
         for name, knoten in _funktionen(baum)
         if _ruft(knoten, "lies_abschnitt")
     }
-    assert rufer == set(LADER)
+    assert rufer == set(LADER) | set(KEIN_LADER)
+    assert all(grund.strip() for grund in KEIN_LADER.values())
     for lader, abschnitte in LADER.items():
         assert callable(objekt(lader)), lader
         assert abschnitte <= set(ABSCHNITTE), lader

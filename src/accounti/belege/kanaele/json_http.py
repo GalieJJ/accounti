@@ -7,8 +7,10 @@ Base64-Feld einer JSON-Antwort).
 
 Sicherheit: ``https`` ist Pflicht (``http`` nur für localhost) — auch für
 Download-URLs fremder Hosts. Kopfzeilen mit Zugangsdaten gehen nur an den Host von
-``basis_url``; Download-URLs auf fremde Hosts werden nur für ``erlaubte_hosts`` und
-dann ohne Kopfzeilen abgerufen; Weiterleitungen auf fremde Hosts werden abgelehnt.
+``basis_url`` — ``liste.pfad`` und ``datei.pfad`` sind deshalb relativ zu ihr (ohne
+Schema und Host, D26); Download-URLs auf fremde Hosts werden nur für
+``erlaubte_hosts`` und dann ohne Kopfzeilen abgerufen; Weiterleitungen auf fremde Hosts
+werden abgelehnt.
 Geheimnisse stehen nie im Klartext in der Konfiguration: Ein geheimer Wert besteht
 nur aus ``${VARIABLE}`` oder ``{zugang}`` (Tresor), höchstens mit festem Präfix wie
 ``Bearer ``.
@@ -139,11 +141,53 @@ class JsonEinstellungen(BaseModel):
                         "'Bearer '"
                     )
                     raise ValueError(msg)
+        for ort, pfad in (
+            ("liste.pfad", self.liste.pfad),
+            ("datei.pfad", self.datei.pfad),
+        ):
+            if pfad is not None and unter_basis(self.basis_url, pfad) is None:
+                raise ValueError(f"{ort}: {_NUR_BASIS}")
         if not self.datei.pfad and not self.felder.url:
             raise ValueError(
                 "datei.pfad oder felder.url angeben (woher kommt die Datei?)"
             )
         return self
+
+
+_NUR_BASIS = (
+    "nur ein Pfad relativ zu basis_url (ohne Schema und Host, nicht mit // "
+    "beginnend) — Kopfzeilen mit Zugangsdaten gehen nur an basis_url"
+)
+_LEER_AM_ANFANG = "".join(map(chr, range(0x21)))  # Steuerzeichen und Leerzeichen
+
+
+def unter_basis(basis_url: str, pfad: str) -> str | None:
+    """Die Adresse von ``pfad`` unter ``basis_url`` — ``None``, wenn ``pfad`` nicht
+    relativ ist (Schema, Host, ``//`` am Anfang) oder die fertige Adresse Schema, Host
+    oder Port von ``basis_url`` verlässt (D26, Prüfung sicher-5): sonst lenkte ein
+    Listen- oder Dateipfad die Kopfzeilen samt Zugang an einen fremden Host.
+
+    Die Prüfung der fertigen Adresse ist die eigentliche Grenze, keine Reserve
+    (Prüfung P4b code-n1): Erst der Rest nach dem führenden ``/`` wird zur Adresse, und
+    ``urljoin`` entfernt dort Leer- und Steuerzeichen am Anfang — ``/ //host/…`` oder
+    ``/https://host/…`` haben für sich weder Schema noch Host, ergeben aber eine
+    Adresse auf ``host``. Die erste Prüfung ist die Formregel mit verständlicher
+    Meldung."""
+    try:
+        teile = urlsplit(pfad)  # entfernt wie urljoin Tabs und Zeilenumbrüche
+        if (
+            teile.scheme
+            or teile.netloc
+            or pfad.lstrip(_LEER_AM_ANFANG).startswith("//")
+        ):
+            return None
+        url = urljoin(basis_url.rstrip("/") + "/", pfad.lstrip("/"))
+        a, b = urlsplit(url), urlsplit(basis_url)
+        if (a.scheme, a.hostname, a.port) != (b.scheme, b.hostname, b.port):
+            return None
+    except ValueError:
+        return None
+    return url
 
 
 def _abfrage(pfad: str) -> dict[str, str]:
@@ -230,7 +274,9 @@ class JsonConnector(BelegConnector):
         return kopf
 
     def _url(self, pfad: str, parameter: Mapping[str, str]) -> str:
-        url = urljoin(self._e.basis_url.rstrip("/") + "/", pfad.lstrip("/"))
+        url = unter_basis(self._e.basis_url, pfad)
+        if url is None:  # auch für eine Version an der Prüfung vorbei (D26)
+            raise KanalError(f"Connector {self.name}: Pfad abgelehnt — {_NUR_BASIS}")
         werte = {k: self._aufloesen(v) for k, v in parameter.items()}
         if werte:
             url += ("&" if "?" in url else "?") + urlencode(werte)

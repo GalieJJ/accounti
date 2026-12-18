@@ -536,6 +536,23 @@ def test_fremder_download_host_nur_mit_https():
             {"liste": {"pfad": "/d", "seite_parameter": "s", "naechste": "n"}},
             "seite_parameter oder naechste",
         ),
+        # D26, Prüfung sicher-5: Pfade nur relativ zu basis_url
+        ({"liste": {"pfad": "https://fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "///fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": " http://127.0.0.1:9/fang"}}, r"liste\.pfad.*relativ"),
+        ({"datei": {"pfad": "http://fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
+        ({"datei": {"pfad": "//fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
+        # Prüfung P4b code-n1: Nach dem führenden „/“ wird der Rest erst Adresse —
+        # diese Pfade sind für sich ohne Schema und Host und fallen erst bei der
+        # Prüfung der fertigen Adresse auf (Host von basis_url)
+        ({"liste": {"pfad": "/ //fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\t//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\n//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/\x00//fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"liste": {"pfad": "/https://fremd.example/fang"}}, r"liste\.pfad.*relativ"),
+        ({"datei": {"pfad": "/ //fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
+        ({"datei": {"pfad": "/https://fremd.example/{id}"}}, r"datei\.pfad.*relativ"),
     ],
 )
 def test_einstellungen_werden_geprueft(aenderung, meldung):
@@ -546,6 +563,67 @@ def test_einstellungen_werden_geprueft(aenderung, meldung):
     with pytest.raises(KonfigurationError, match=meldung) as fehler:
         baue_connector(ConnectorEintrag(**eintrag), lambda: None)
     assert "klartext-123" not in str(fehler.value)
+
+
+@pytest.mark.parametrize(
+    "pfad",
+    [
+        "{fremd}/fang",  # absolute URL
+        "//127.0.0.1:{port}/fang",  # schema-relativ
+        "/\t/127.0.0.1:{port}/fang",  # Tab: urllib entfernt ihn — dann schema-relativ
+        # Prüfung P4b code-n1: erst die fertige Adresse verlässt basis_url
+        "/ //127.0.0.1:{port}/fang",  # urljoin entfernt das Leerzeichen am Anfang
+        "/\t//127.0.0.1:{port}/fang",
+        "/\n//127.0.0.1:{port}/fang",
+        "/\x00//127.0.0.1:{port}/fang",
+        "/{fremd}/fang",  # nach dem „/“ eine absolute URL
+    ],
+)
+def test_pfad_auf_fremden_host_geht_nicht_hinaus(make_session, monkeypatch, pfad):
+    """D26, Prüfung sicher-5: Ein Listen- oder Dateipfad, der Schema oder Host
+    mitbringt, lenkte die Kopfzeilen samt Zugang an einen fremden Host. Auch wenn er
+    an der Prüfung vorbei in den Einstellungen steht (ältere Version), geht keine
+    Anfrage hinaus — weder an den fremden Host noch an das Portal."""
+    monkeypatch.setenv("ACCOUNTI_TEST_PORTAL", "geheim-k")
+    with HttpAttrappe() as fremd, HttpAttrappe() as portal:
+        ziel = pfad.format(fremd=fremd.url, port=fremd.port)
+        connector = baue_connector(
+            ConnectorEintrag(**_json_eintrag(portal, liste={"pfad": "/dokumente"})),
+            lambda: None,
+        )
+        assert isinstance(connector, JsonConnector)
+        connector._e.liste.pfad = ziel  # an der Prüfung vorbei
+        with pytest.raises(KanalError, match="basis_url") as fehler:
+            list(connector.dokumente())
+        assert "geheim-k" not in str(fehler.value)
+        connector._e.liste.pfad = "/dokumente"
+        connector._e.datei.pfad = ziel + "/{id}"
+        with pytest.raises(KanalError, match="basis_url"):
+            connector.lade(PortalDokument(id="1"))
+        assert fremd.anfragen == [] and portal.anfragen == []
+
+
+def test_relativer_pfad_bleibt_beim_portal(make_session, monkeypatch):
+    """Relative Pfade (mit und ohne ``/`` am Anfang, mit Parametern, auch ``..``
+    innerhalb des Hosts) bleiben erlaubt und gehen an den Host von basis_url."""
+    monkeypatch.setenv("ACCOUNTI_TEST_PORTAL", "geheim-k")
+    with HttpAttrappe() as portal:
+        portal.routen["/api/v1/dokumente"] = lambda a: json_antwort(
+            {"daten": {"eintraege": [{"uid": 7}]}}
+        )
+        portal.routen["/api/datei/7"] = lambda a: datei_antwort(PDF_A)
+        eintrag = _json_eintrag(
+            portal,
+            liste={"pfad": "dokumente?alle=1", "eintraege": "daten.eintraege"},
+            datei={"pfad": "../datei/{id}"},
+        )
+        assert [r.inhalt for r in _alles(_kanal(eintrag, make_session))] == [PDF_A]
+        assert [a.pfad for a in portal.anfragen] == [
+            "/api/v1/dokumente",
+            "/api/datei/7",
+        ]
+        assert portal.anfragen[0].parameter == {"alle": "1"}
+        assert all(a.kopfzeilen["x-api-key"] == "geheim-k" for a in portal.anfragen)
 
 
 @pytest.mark.parametrize(

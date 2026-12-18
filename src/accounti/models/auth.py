@@ -112,14 +112,26 @@ FREIGABEWEGE: dict[Recht, tuple[str, ...]] = {
         "datev belege",
         "datev kontoauszuege",
     ),
-    Recht.ZAHLUNG_FREIGEBEN: ("zahlung freigeben|stornieren|sepa",),
+    # Anträge (K3): bestätigen bzw. ablehnen mit dem Recht ihrer Kontrolle
+    Recht.ZAHLUNG_FREIGEBEN: (
+        "zahlung freigeben|stornieren|sepa",
+        "einstellungen antraege bestaetigen|ablehnen",
+    ),
     Recht.STEUER_FREIGEBEN: (
         "ustva freigeben",
         "ustva dauerfrist --freigeben",
         "periode oeffnen",
         "abschluss oeffnen",
+        "einstellungen antraege bestaetigen|ablehnen",
     ),
-    Recht.VERWALTEN: ("benutzer …", "token …", "journal uebernehmen"),
+    Recht.VERWALTEN: (
+        "benutzer …",
+        "token …",
+        "journal uebernehmen",
+        "einstellungen setzen|uebernehmen",
+        "einstellungen geheimnis setzen|entfernen",
+        "einstellungen antraege ablehnen (eigener Antrag)",
+    ),
     # Regeln anlegen zusätzlich mit BUCHEN (ein Einmalcode), deaktivieren ohne
     Recht.REGELN_LERNEN: (
         "lerne (dazu buchen)",

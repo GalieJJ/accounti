@@ -23,7 +23,7 @@ from __future__ import annotations
 import enum
 import hashlib
 import secrets
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, fields
 from datetime import datetime, timedelta
 from typing import Literal
@@ -687,3 +687,23 @@ def beende_sitzung(s: Session, token: str, jetzt: datetime | None = None) -> Non
         repo.beende_sitzung(s, sitzung.id, jetzt)
         b = repo.lade_benutzer_id(s, sitzung.benutzer_id)
         ereignis(s, "abmeldung", jetzt, b.name if b else None, quelle="web")
+
+
+def berechtigte(s: Session, gesellschaft: str) -> Callable[[Recht], int | None]:
+    """Zählt die aktiven Benutzer mit einem Recht in der Gesellschaft — ``None``,
+    solange gar keine Benutzer eingerichtet sind (dann gilt der Anmeldename, D13).
+
+    Für die Einstellungen (P4b): Kein Aussperren (A125, R13) und die Unterscheidung
+    „mit oder ohne Benutzer“ beim Bestätigen von Anträgen. Gezählt wird bei jedem
+    Aufruf frisch, nicht beim Erzeugen."""
+
+    def zaehle(recht: Recht) -> int | None:
+        if repo.anzahl_benutzer(s) == 0:
+            return None
+        return sum(
+            1
+            for b in repo.lade_alle_benutzer(s)
+            if b.aktiv and recht in rechte_in(s, b.id, gesellschaft)
+        )
+
+    return zaehle

@@ -12,7 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from accounti.aufgaben.zustaendigkeit import Zustaendigkeitsregel
 from accounti.einstellungen.leser import lies_abschnitt
@@ -94,12 +94,18 @@ class PruefEinstellungen(BaseModel):
 
 
 class WebhookEinstellungen(BaseModel):
-    url: str
+    """``url`` darf fehlen (P4b, D8): dann gilt das Geheimnis
+    ``aufgaben.benachrichtigung.webhook.url``; fehlt beides, meldet es der Kanal
+    („…webhook.url fehlt“), nicht das Modell — es sieht die Geheimnisse nie."""
+
+    url: str | None = None
     timeout_sekunden: float = Field(default=10, gt=0)
 
     @field_validator("url")
     @classmethod
-    def _url(cls, wert: str) -> str:
+    def _url(cls, wert: str | None) -> str | None:
+        if wert is None:
+            return None
         # die Meldung nennt die URL nicht: Pfad und Abfrage tragen oft ein Geheimnis
         teile = urlsplit(wert.strip())
         if teile.scheme not in ("http", "https"):
@@ -131,13 +137,6 @@ class BenachrichtigungsEinstellungen(BaseModel):
             msg = "mindestens ein Kanal (z.B. email oder webhook)"
             raise ValueError(msg)
         return wert
-
-    @model_validator(mode="after")
-    def _webhook(self) -> BenachrichtigungsEinstellungen:
-        if "webhook" in self.kanaele and self.webhook is None:
-            msg = "Kanal webhook braucht webhook.url"
-            raise ValueError(msg)
-        return self
 
 
 class AufgabenEinstellungen(BaseModel):

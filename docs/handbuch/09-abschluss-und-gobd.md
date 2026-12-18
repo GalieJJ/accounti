@@ -363,7 +363,9 @@ Jede erzeugte Fassung steht mit ihrem Prüfwert im Journal.
 3. Fassungen aufbewahren (10 Jahre, § 147 AO).
 
 Eine Verfahrensdokumentation **zum Stichtag** (Stand der Einstellungen an einem früheren
-Tag) ist mit Baustein 10c Paket P4 **geplant**.
+Tag) ist mit Baustein 10c Paket P4c **geplant**; den Verlauf der Einstellungen zeigt bis dahin
+`accounti einstellungen verlauf ABSCHNITT`
+([Kapitel 2](02-einrichtung.md#verlauf-und-sperren)).
 
 ## Jahresabschluss
 
@@ -631,7 +633,7 @@ Nur lesen bzw. nicht an eine Rolle gebunden: `anlagen tabelle|liste|plan|spiegel
 - Das Kassenbuch ist kein Kassensystem mit TSE.
 - Anlagen, Periodenabschluss, SuSa, Kontenblätter und EÜR im Browser sind geplant, auf
   `main` nur in der CLI.
-- Verfahrensdokumentation zum Stichtag: geplant (P4).
+- Verfahrensdokumentation zum Stichtag: geplant (P4c).
 
 ## Häufige Fehler
 

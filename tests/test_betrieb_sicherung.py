@@ -2,7 +2,7 @@
 
 import secrets
 import tempfile
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -896,3 +896,165 @@ def test_rundlauf_mit_vorlieben(tmp_path):
         ("leo", "de", "auto", 0, 0, 1),
         (SCHEMA_STAND,),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Baustein 10c P4b: Einstellungsversionen, Anträge, Geheimnisse (A52, AK35)
+# ---------------------------------------------------------------------------
+
+
+def _einstellungen_rundlauf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quelle: str, ziel_db: str
+) -> None:
+    from accounti.bank.tresor import neuer_schluessel
+    from accounti.db.repo_einstellungen import (
+        lade_antraege,
+        lade_versionen,
+        pruefe_kette,
+    )
+    from accounti.einstellungen.dienst import (
+        bestaetige_antrag,
+        lehne_antrag_ab,
+        setze_feld,
+        setze_geheimnis,
+        verfalle_antraege,
+    )
+    from accounti.einstellungen.leser import (
+        DatenbankQuelle,
+        GeheimnisError,
+        geheimnis,
+        mit_quelle,
+    )
+    from accounti.pruefung.journal import pruefe_journal
+    from tests.auth_hilfe import setze_schluessel
+    from tests.test_einstellungen_antraege import (
+        ANNA,
+        BERT,
+        MANDANT,
+        ZAHLUNG,
+        mit_benutzern,
+    )
+
+    tresor = setze_schluessel(monkeypatch)
+    pfad = tmp_path / "accounti.yaml"
+    pfad.write_text(MANDANT + ZAHLUNG, encoding="utf-8")
+    engine, fabrik = session_factory(quelle)
+    init_db(engine)
+    jetzt = datetime.now()
+
+    def setze(ziel: str, wert: object, am: datetime = jetzt) -> int | None:
+        with mit_quelle(DatenbankQuelle(quelle)), fabrik() as s:
+            ergebnis = setze_feld(
+                s,
+                pfad,
+                ziel,
+                wert,
+                person="anna",
+                grund="Probe",
+                quelle="cli",
+                bestaetigung=ANNA,
+                berechtigte=mit_benutzern,
+                jetzt=am,
+            )
+            s.commit()
+        return ergebnis.antrag
+
+    # Prüfung P4b tests-11: auch entschiedene Anträge (bestätigt, abgelehnt,
+    # abgelaufen) gehen durch den Rundlauf, nicht nur ein offener
+    setze("mandant.rechnung.zahlungsziel_tage", 21)
+    bestaetigt = setze("zahlung.vier_augen", False)  # Lockerung: Antrag
+    assert bestaetigt is not None
+    with mit_quelle(DatenbankQuelle(quelle)), fabrik() as s:
+        bestaetige_antrag(
+            s,
+            pfad,
+            bestaetigt,
+            person="bert",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt,
+        )
+        s.commit()
+    assert setze("zahlung.vier_augen", True) is None  # anschalten: K1
+    abgelehnt = setze("zahlung.hoechstbetrag", 9000)
+    assert abgelehnt is not None
+    with fabrik() as s:
+        lehne_antrag_ab(
+            s,
+            abgelehnt,
+            person="bert",
+            grund="nicht nötig",
+            bestaetigung=BERT,
+            berechtigte=mit_benutzern,
+            jetzt=jetzt,
+        )
+        s.commit()
+    abgelaufen = setze("zahlung.hoechstbetrag", 5000, jetzt - timedelta(days=8))
+    with fabrik() as s:
+        assert verfalle_antraege(s, jetzt=jetzt) == [abgelaufen]
+        s.commit()
+    assert setze("zahlung.vier_augen", False) is not None  # bleibt offen
+    with fabrik() as s:
+        setze_geheimnis(
+            s,
+            "standard",
+            "llm.api_key",
+            "sk-probe-4711",
+            person="anna",
+            schluessel=tresor,
+        )
+        s.commit()
+    engine.dispose()
+    ziel = tmp_path / "p4b.accounti"
+    e = erstelle(quelle, None, ziel, SCHLUESSEL)
+    assert e.tabellen["einstellungen"] == 3  # mandant v1, zahlung v1 und v2
+    assert e.tabellen["einstellungsantraege"] == 4
+    assert e.tabellen["geheimnisse"] == 1
+    roh = ziel.read_bytes()
+    assert b"sk-probe-4711" not in roh and b"Muster GmbH" not in roh
+    w = stelle_wieder_her(ziel, ziel_db, None, SCHLUESSEL)
+    assert w.tabellen == e.tabellen
+    vorher, nachher = tabelleninhalt(quelle), tabelleninhalt(ziel_db)
+    for name in ("einstellungen", "einstellungsantraege", "geheimnisse", "journal"):
+        assert nachher[name] == vorher[name], name
+    engine, fabrik = session_factory(ziel_db)
+    with fabrik() as s:
+        assert pruefe_kette(s) == []
+        p = pruefe_journal(s)
+        assert p.in_ordnung, [x.text for x in p.befunde]
+        assert [v.version for v in lade_versionen(s, "mandant")] == [1]
+        antraege = lade_antraege(s)
+        assert [(a.status, a.entschieden_von) for a in antraege] == [
+            ("bestaetigt", "bert"),
+            ("abgelehnt", "bert"),
+            ("abgelaufen", None),
+            ("offen", None),
+        ]
+        assert antraege[0].versionen == {"zahlung": 1}
+        assert antraege[1].entscheidungsgrund == "nicht nötig"
+        (version,) = [v for v in lade_versionen(s, "zahlung") if v.version == 1]
+        assert version.antrag_id == bestaetigt
+    engine.dispose()
+    with mit_quelle(DatenbankQuelle(ziel_db)):
+        assert geheimnis("llm.api_key") == "sk-probe-4711"
+        anderer = {"ACCOUNTI_SCHLUESSEL": neuer_schluessel()}
+        with pytest.raises(GeheimnisError, match="nicht entschlüsseln") as fehler:
+            geheimnis("llm.api_key", anderer)
+        assert "sk-probe" not in str(fehler.value)
+
+
+def test_einstellungen_antraege_geheimnisse_im_rundlauf(tmp_path, monkeypatch):
+    """AK35: Versionen, Anträge und Geheimnisse kommen vollständig zurück; die Kette
+    ist gültig, das Geheimnis mit demselben Schlüssel lesbar, mit anderem nicht."""
+    _einstellungen_rundlauf(
+        tmp_path, monkeypatch, url(tmp_path / "quelle.db"), url(tmp_path / "ziel.db")
+    )
+
+
+@mit_postgresql
+def test_einstellungen_antraege_geheimnisse_im_rundlauf_postgresql(
+    tmp_path, monkeypatch, pg_datenbank
+):
+    """Die Trigger (nur anfügen, Status nur aus „offen“) blockieren das Einspielen
+    nicht."""
+    _einstellungen_rundlauf(tmp_path, monkeypatch, pg_datenbank(), pg_datenbank())

@@ -22,6 +22,11 @@ Stand 20.10.2026 (Quellen in ``docs/betrieb.md``):
   läuft nicht ab (die letzte Eintragung steht aus). Den Zeitpunkt einzelner
   Buchungen kennt seit Baustein 7 das Journal — der Bericht wertet ihn nicht aus und
   bleibt bei dieser vorsichtigen Annahme.
+- Einstellungsversionen und Änderungsanträge (P4b) sind Organisationsunterlagen
+  (Nr. 1, 10 Jahre) — der Verlauf der Verfahrensdokumentation (GoBD Rz. 154). Der
+  Bericht zählt sie, sondert aber keine aus: Die Hash-Kette je Abschnitt beginnt mit
+  der ersten Version, und der Stand zu einem Stichtag braucht alle davor. Geheimnisse
+  sind keine Unterlage (nur der jeweils gültige Wert, kein Verlauf).
 - Journal, Buchungskorrekturen und Monatsabschlüsse sind Aufzeichnungen (10 Jahre).
   Das Journal ist eine Hash-Kette: Wer alte Einträge aussondert, kürzt sie — ``journal
   pruefen`` braucht danach einen Anker (``--kopf``) ab dem verbliebenen Anfang.
@@ -52,6 +57,7 @@ class Unterlage(str, enum.Enum):
     RECHNUNG = "rechnung"
     HANDELSBRIEF = "handelsbrief"
     SONSTIGE = "sonstige"
+    ORGANISATION = "organisation"  # Organisationsunterlagen (Einstellungen, P4b)
 
 
 @dataclass(frozen=True)
@@ -73,6 +79,14 @@ FRISTEN: dict[Unterlage, Frist] = {
         Unterlage.HANDELSBRIEF, 6, "§ 147 Abs. 1 Nr. 2, 3, Abs. 3 AO"
     ),
     Unterlage.SONSTIGE: Frist(Unterlage.SONSTIGE, 6, "§ 147 Abs. 1 Nr. 5, Abs. 3 AO"),
+    Unterlage.ORGANISATION: Frist(Unterlage.ORGANISATION, 10, _NR1),
+}
+
+# Unterlagen, die der Bericht zählt, aber nie als aussonderbar meldet
+NICHT_AUSSONDERN: dict[Unterlage, str] = {
+    Unterlage.ORGANISATION: (
+        "wird nicht ausgesondert (Verlauf der Verfahrensdokumentation)"
+    ),
 }
 
 # Art. 97 § 19a Abs. 3 EGAO (i. d. F. vom 22.12.2025): für Institute bleibt es
@@ -120,6 +134,7 @@ class Zeile:
     aeltester: date | None
     aussonderbar: int
     gesamt: int
+    hinweis: str | None = None  # statt der Zahl anzuzeigen (``NICHT_AUSSONDERN``)
 
 
 # Tabelle, Spalte mit dem Entstehungsdatum, Bezeichnung, Unterlage
@@ -140,6 +155,14 @@ BESTAND: list[tuple[str, str, str, Unterlage]] = [
     # (Verfahren: bestimmen, wie automatisch gebucht wird)
     ("kontierungsgruende", "erstellt_am", "Kontierungsgründe", Unterlage.BUCH),
     ("kontierungsregeln", "angelegt_am", "Gelernte Kontierungsregeln", Unterlage.BUCH),
+    # P4b: Verlauf der Einstellungen (Verfahrensdokumentation); ``geheimnisse`` nicht
+    ("einstellungen", "erstellt_am", "Einstellungsversionen", Unterlage.ORGANISATION),
+    (
+        "einstellungsantraege",
+        "erstellt_am",
+        "Änderungsanträge",
+        Unterlage.ORGANISATION,
+    ),
 ]
 
 
@@ -293,7 +316,10 @@ def bericht(
         if tabelle is None or name not in vorhanden:
             continue
         f = frist(unterlage, institut, stichtag)
-        if unterlage is Unterlage.BUCH:
+        if (hinweis := NICHT_AUSSONDERN.get(unterlage)) is not None:
+            z = _zeile(s, tabelle, spalte, bezeichnung, f, stichtag)
+            zeilen.append(Zeile(bezeichnung, f, z.aeltester, 0, z.gesamt, hinweis))
+        elif unterlage is Unterlage.BUCH:
             zeilen.append(
                 _buch_zeile(
                     s,

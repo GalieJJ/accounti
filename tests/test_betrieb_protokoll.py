@@ -804,3 +804,103 @@ def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
         "dunkel",
     ):
         assert geheim not in text, geheim
+
+
+def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
+    """Baustein 10c P4b (A116): setzen, übernehmen, Geheimnis setzen, Antrag, Start
+    von ``serve`` mit Abweichung und Fehlerwege schreiben weder IBAN, Steuernummer,
+    USt-IdNr., E-Mail-Adresse, Namen noch ein Geheimnis ins Protokoll."""
+    from typer.testing import CliRunner
+
+    from accounti.api import server
+    from accounti.bank.tresor import neuer_schluessel
+    from accounti.cli import app
+
+    werte = {
+        "iban": "DE02120300000000202051",
+        "steuernummer": "143/815/08154",
+        "ust_id": "DE811569869",
+        "email": "erika.musterfrau@galerie.example",
+        "name": "Hanna Beispielfrau",
+        "geheimnis": "sk-ant-x7-streng-geheim",
+    }
+    konfig = tmp_path / "accounti.yaml"
+    konfig.write_text(
+        "mandant:\n"
+        "  name: Galerie Beispielfrau GmbH\n"
+        "  anschrift: {strasse: Weg 1, plz: '12345', ort: Musterstadt}\n"
+        f"  email: {werte['email']}\n"
+        f"  kontakt: {{name: {werte['name']}, email: {werte['email']}}}\n"
+        f"  bank: {{iban: {werte['iban']}}}\n"
+        "zahlung: {vier_augen: true, freigeber: [anna, bert]}\n",
+        encoding="utf-8",
+    )
+    db = f"sqlite:///{tmp_path / 'a.db'}"
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", neuer_schluessel())
+    monkeypatch.chdir(tmp_path)
+    runner = CliRunner()
+
+    def lauf(*args: str, eingabe: str | None = None) -> str:
+        r = runner.invoke(
+            app, [*args, "--db", db, "--config", str(konfig)], input=eingabe
+        )
+        return r.output
+
+    befehl = ("einstellungen", "setzen")
+    lauf(*befehl, "mandant.steuernummer", werte["steuernummer"], "--grund", "neu")
+    lauf(*befehl, "mandant.ust_id", werte["ust_id"], "--grund", "neu")
+    lauf(*befehl, "mandant.kontakt.name", "Jana Zweitname", "--grund", "neu")
+    lauf(*befehl, "mandant.bank.iban", "DE00 kaputt " + werte["iban"], "--grund", "x")
+    lauf(*befehl, "mandant.email", "kein-at-" + werte["email"], "--grund", "x")
+    lauf("einstellungen", "uebernehmen", "--aus-datei", "--grund", "Datei gilt")
+    lauf(*befehl, "mandant.bank.iban", "DE89370400440532013000", "--grund", "neu")
+    lauf(*befehl, "zahlung.vier_augen", "false", "--grund", "Urlaub")  # Antrag
+    lauf("einstellungen", "antraege")
+    lauf("einstellungen", "antraege", "bestaetigen", "1")  # selbst gestellt
+    lauf(
+        "einstellungen",
+        "geheimnis",
+        "setzen",
+        "llm.api_key",
+        eingabe=werte["geheimnis"],
+    )
+    lauf(
+        "einstellungen",
+        "geheimnis",
+        "setzen",
+        "mandant.name",
+        eingabe=werte["geheimnis"],
+    )
+    lauf("einstellungen", "verlauf", "mandant")
+    lauf("einstellungen", "zeigen")
+    lauf("einstellungen", "pruefen")
+    konfig.write_text(
+        konfig.read_text(encoding="utf-8").replace("Weg 1", "Weg 2"), encoding="utf-8"
+    )
+    monkeypatch.setattr(server, "starte", lambda *a: None)
+    r = runner.invoke(app, ["serve", "--db", db, "--config", str(konfig)])
+    assert "weicht von der Datei ab (mandant)" in " ".join(r.output.split())
+    # die Wege liefen wirklich: Versionen, Antrag und Geheimnis sind da
+    from accounti.db import session_factory
+    from accounti.db.repo_einstellungen import (
+        lade_antraege,
+        lade_geheimnisse,
+        lade_versionen,
+    )
+
+    engine, fabrik = session_factory(db)
+    with fabrik() as s:
+        assert len(lade_versionen(s, "mandant")) >= 4
+        assert [a.status for a in lade_antraege(s, None)] == ["offen"]
+        assert [g.name for g in lade_geheimnisse(s)] == ["llm.api_key"]
+    engine.dispose()
+    logging.getLogger("accounti.probe").warning("Probe-Zeile")  # die Ausgabe lebt
+    text = ausgabe.getvalue()
+    assert "Probe-Zeile" in text
+    for art, wert in werte.items():
+        assert wert not in text, art
+    for teil in ("0000000202051", "815/08154", "811569869", "musterfrau@", "Jana"):
+        assert teil not in text, teil

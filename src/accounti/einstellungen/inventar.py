@@ -146,9 +146,8 @@ GEHEIMFELDER: dict[str, Geheimfeld] = {
     "aufgaben.benachrichtigung.webhook.url": Geheimfeld(
         "accounti.aufgaben.benachrichtigung:_webhook_aus_konfiguration", _url
     ),
-    "elster.pin": Geheimfeld(
-        "accounti.elster.uebermittlung:waehle_uebermittler", _nicht_leer
-    ),
+    # die PIN für ``waehle_uebermittler`` (PIN-Datei vor dem Geheimnis)
+    "elster.pin": Geheimfeld("accounti.elster.uebermittlung:_pin", _nicht_leer),
 }
 
 # Periodenwerte „ab Zeitraum → Wert“ (E3, D14)

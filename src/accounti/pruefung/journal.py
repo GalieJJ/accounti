@@ -499,6 +499,22 @@ def _unterschiede(alt: Mapping[str, Any], neu: Mapping[str, Any]) -> list[str]:
     ]
 
 
+# Objekte, deren Einträge nur die geänderten Felder tragen (Einstellungen als
+# Punkt-Pfade, Baustein 10c P4b, D27): Der Stand wird je Schlüssel fortgeschrieben
+TEILSTAENDE = frozenset({"einstellung", "einstellungsantrag", "einstellungsstandard"})
+
+
+def _teilunterschiede(
+    bisher: Mapping[str, Any], vorher: Mapping[str, Any]
+) -> list[str]:
+    """Nur die Schlüssel des Vorher-Stands, die der bisherige Stand kennt."""
+    return [
+        f"{k}: {bisher[k]!r} → {vorher[k]!r}"
+        for k in sorted(vorher)
+        if k in bisher and bisher[k] != vorher[k]
+    ]
+
+
 def _pruefe_verlauf(eintraege: list[Journaleintrag], p: Journalpruefung) -> None:
     """Verlauf je Objekt: Der Vorher-Stand eines Eintrags ist der letzte Nachher-Stand.
 
@@ -506,13 +522,18 @@ def _pruefe_verlauf(eintraege: list[Journaleintrag], p: Journalpruefung) -> None
     regulärer Vorgang an derselben Zeile „gewaschen“ hat — der Bestand passt dann
     wieder zum letzten Eintrag, der Übergang nicht. Mehrere Einträge eines Flushs zu
     einer Zeile (z.B. korrigiert und freigegeben) tragen dasselbe Paar aus Vorher und
-    Nachher und zählen als ein Übergang."""
+    Nachher und zählen als ein Übergang.
+
+    Objekte in ``TEILSTAENDE`` tragen je Eintrag nur die geänderten Felder: Ihr Stand
+    wird je Schlüssel fortgeschrieben (Nachher in den bisherigen Stand gemischt), und
+    verglichen werden nur die Schlüssel des Vorher-Stands, die er schon kennt (D27)."""
     letzter: dict[tuple[str, str], Any] = {}
     paar: dict[tuple[str, str], tuple[str | None, str | None]] = {}
     for e in eintraege:
         if e.vorher is None and e.nachher is None:
             continue
         schluessel = (e.objekt_typ, e.objekt_id)
+        teil = e.objekt_typ in TEILSTAENDE
         if (
             e.vorher is not None
             and letzter.get(schluessel) is not None
@@ -521,7 +542,11 @@ def _pruefe_verlauf(eintraege: list[Journaleintrag], p: Journalpruefung) -> None
             zuletzt, stand = letzter[schluessel], _als_objekt(e.vorher) or {}
             # über die Felder: eine später hinzugekommene Spalte fehlt in alten
             # Einträgen und gilt dort als None (keine dauerhaften Befunde)
-            if unterschiede := _unterschiede(zuletzt, stand):
+            if unterschiede := (
+                _teilunterschiede(zuletzt, stand)
+                if teil
+                else _unterschiede(zuletzt, stand)
+            ):
                 felder = "; ".join(unterschiede)
                 p.befunde.append(
                     Journalbefund(
@@ -533,9 +558,15 @@ def _pruefe_verlauf(eintraege: list[Journaleintrag], p: Journalpruefung) -> None
                         objekt=e.objekt_id,
                     )
                 )
-        letzter[schluessel] = (
-            (_als_objekt(e.nachher) or {}) if e.nachher is not None else None
-        )
+        if teil:
+            letzter[schluessel] = {
+                **(letzter.get(schluessel) or {}),
+                **(_als_objekt(e.nachher or "{}") or {}),
+            }
+        else:
+            letzter[schluessel] = (
+                (_als_objekt(e.nachher) or {}) if e.nachher is not None else None
+            )
         paar[schluessel] = (e.vorher, e.nachher)
 
 

@@ -668,8 +668,9 @@ Fachbegriffe bleiben deutsch. CSV, CLI und E-Mails bleiben deutsch.
 
 ### `einstellungen/` *(teilweise — [Baustein 10c](specs/2026-10-26-oberflaeche-einrichtung.md), Paket P4)*
 
-Wo Einstellungen leben und wie sie gelesen werden. Paket P4a bringt das Lesen; das
-Schreiben (`einstellungen setzen`, Anträge, Geheimnisse) folgt mit P4b.
+Wo Einstellungen leben, wie sie gelesen und geschrieben werden. Paket P4a bringt das Lesen,
+P4b das Schreiben mit Anträgen und Geheimnissen samt CLI (`befehle/einstellungen.py`); Export,
+Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldungen folgen mit P4c.
 
 - **`leser.py`** — `lies_abschnitt(pfad, name)` ist der einzige Weg an einen Abschnitt der
   Konfiguration; jeder Lader (`lade_firma`, `lade_elster`, …) ruft ihn und validiert wie bisher
@@ -695,6 +696,27 @@ Schreiben (`einstellungen setzen`, Anträge, Geheimnisse) folgt mit P4b.
   Zeitraum, der früheste auch davor. Die Rohfelder heißen im Modell `<name>_roh` (Alias =
   Dateiname); gelesen wird nur über `…_fuer(zeitraum)` bzw. `…_am(datum)`.
 - `einrichtung.py` — Modell des Datenbank-Abschnitts `einrichtung` (für den Assistenten, P7).
+- **`dienst.py`** — Schreiben in der Sitzung des Aufrufers: `speichere` (Versionsprüfung unter
+  der Schreibsperre, Validierung über die echten Lader, unbekannte Felder, Querprüfungen,
+  Sperren, Stufe K1/K2/K3, Version + Journal `einstellung_geaendert` mit den geänderten
+  Feldern), `setze_feld`, `setze_periodenwert`, `setze_abschnitt`, `uebernehme_aus_datei`;
+  Anträge (`bestaetige_antrag`, `lehne_antrag_ab`, `verfalle_antraege`); Geheimnisse
+  (`setze_geheimnis`, `entferne_geheimnis`); `halte_standards_fest` (Journal
+  `einstellung_standards`: Standards sind in Versionen nicht eingefroren, ihr Stand je
+  Installation steht im Journal — beim ersten Schreiben und bei `db upgrade`). Die CLI ruft
+  dieselben Funktionen wie später die Einstellungsseiten (P5); `Bestaetigung` sagt, womit die
+  Person bestätigt hat (Einmalcode, Verwaltungsmodus, ohne Benutzer) und welche Rechte sie hat,
+  `berechtigte` zählt die Personen je Recht (Anträge brauchen eine zweite).
+- **`stufen.py`** — Bestätigungsstufen nach Spec 10c Anhang A als Daten: K1 (ohne), K2 (Code
+  bzw. Verwaltungsmodus: steuer- und sicherheitsrelevante Felder, Ziel eines Zugangs, D26), K3
+  (Lockerung einer aktiven Kontrolle → Antrag mit zweiter Person; `Lockerung(feld, art,
+  kontrolle)`).
+- **`pruefung.py`** — Validierung über die Lader (D16), unbekannte Felder, Querprüfungen,
+  Standards, Herkunft je Abschnitt (`herkunft`, `abweichend` — normalisiert über die Modelle,
+  ohne Betriebs-, Platzhalter- und Geheimfelder) und `pruefe_alles` für `einstellungen pruefen`
+  (Befunde je Stufe, ohne Werte); `abweichungen` für die Startmeldung von `serve`.
+- **`verlauf.py`** — je Version die Felder alt → neu gegenüber der vorigen Version desselben
+  Abschnitts, ohne Geheimfelder (`einstellungen verlauf`).
 
 ## Datenmodell
 
@@ -726,6 +748,17 @@ Der Kern steht in `models/` und ist umgesetzt: `Transaktion`, `Konto`, `Buchungs
 `Buchungssatz` hat zwei Ergänzungen: `beleg_position_id` für den Belegbezug (Prinzip 7) und
 `storniert_durch` / `storno_von` (je eindeutig) für Korrekturen nach Freigabe (Prinzip 6).
 
+Einstellungen (Baustein 10c, P4) liegen in drei Tabellen der Gesellschaftsdatenbank:
+
+- `einstellungen` — Versionen je Abschnitt (Daten als JSON, Person, Grund, Quelle, Antrag,
+  Hash des Datei-Abschnitts, Hash-Kette je Abschnitt); nur anfügen (ORM, `GESCHUETZT`, Trigger
+  unter SQLite und PostgreSQL).
+- `einstellungsantraege` — Lockerungen mit zweiter Person (Änderungen mit Basisversion,
+  Inhalts-Hash, Kontrolle, Recht, Frist); der Status ändert sich nur einmal aus „offen“, nie
+  gelöscht (Trigger, Migration `7741b6c9930b`).
+- `geheimnisse` — je Name ein Chiffrat (AES-GCM mit `ACCOUNTI_SCHLUESSEL`, Bezug
+  `<gesellschaft>:<name>`), gesetzt am und von; ersetzt bzw. entfernt nur mit Journaleintrag.
+
 ## Datenfluss
 
 ```
@@ -749,7 +782,7 @@ Der Kern steht in `models/` und ist umgesetzt: `Transaktion`, `Konto`, `Buchungs
 
 ## Sicherheit
 
-- API-Keys werden nie in der Datenbank gespeichert
+- API-Keys liegen nie im Klartext in der Datenbank — als Geheimnis (`einstellungen geheimnis setzen`) nur verschlüsselt
 - Bankzugänge und Übermittlungszertifikate liegen verschlüsselt, mit Schlüssel aus der Umgebung — nie im Klartext, nie in Logs
 - LLM-Prompts enthalten keine echten Kontodaten — nur anonymisierte Muster
 - DATEV-Exports werden lokal erzeugt, nie über externe APIs
@@ -771,6 +804,11 @@ Der Kern steht in `models/` und ist umgesetzt: `Transaktion`, `Konto`, `Buchungs
   werden nur bis zur Höchstzahl gelesen
 - TIFF-Belege dekodiert nur der TIFF-Decoder von Pillow, mit Pixelgrenze je Seite; Belegdateien
   werden vor der Auslieferung gegen ihren Hash geprüft
+- Einstellungen: Pfade und Betriebswerte nur aus Datei oder Umgebung, `${…}` nur aus der Datei;
+  Geheimnisse nur als Chiffrat und nie in Modellen, Diffs, Journal, Meldungen oder Log, gelesen
+  nur an ihren Verbrauchsstellen (Strukturtest), der Wert nur über stdin; mit Benutzern jede
+  Änderung mit Rolle `verwalter` und Einmalcode, Lockerungen von Kontrollen nur mit zweiter
+  Person; `einstellungen pruefen` und die Startmeldung nennen Abschnitte und Felder, nie Werte
 
 ## Erweiterungspunkte
 
@@ -781,7 +819,10 @@ Der Kern steht in `models/` und ist umgesetzt: `Transaktion`, `Konto`, `Buchungs
    außerhalb der Positivliste lässt `tests/test_lader_umbau.py` scheitern.
 2. In `einstellungen/inventar.py` eintragen: `ABSCHNITTE["x"]`, `MODELL["x"]`, der Lader in
    `LADER` (mit allen Abschnitten, die er auch über andere Lader liest), Pfadfelder in
-   `BETRIEBSFELDER`, Geheimnisse in `GEHEIMFELDER`, Konten in `KONTOFELDER`.
+   `BETRIEBSFELDER`, Geheimnisse in `GEHEIMFELDER` (mit Verbrauchsstelle über
+   `einstellungen.geheimnis`), Konten in `KONTOFELDER`; steuer- oder sicherheitsrelevante
+   Felder (K2) und Lockerungen von Kontrollen (K3) in `einstellungen/stufen.py`. Der Hauptlader
+   des Abschnitts gehört in `pruefung.HAUPTLADER` (Standards, Herkunft).
 3. Ein Feld, das vom Zeitraum abhängt, als Periodenwert (`einstellungen/perioden.py`) mit
    `…_fuer(zeitraum)` und Eintrag in `PERIODENFELDER`; das Rohfeld heißt `<name>_roh` mit
    Alias.
@@ -794,7 +835,9 @@ Der Kern steht in `models/` und ist umgesetzt: `Transaktion`, `Konto`, `Buchungs
    (`tests/test_bindung_struktur.py`, Ausnahmen nur für Werkzeuge und Tests ohne Stand).
 6. Golden-Daten ergänzen (`tests/werkzeuge/golden_lader.py`). **Einen Standard ändern** heißt:
    Golden-Daten bewusst neu erzeugen und die Änderung mit altem und neuem Wert im CHANGELOG
-   unter „Geändert“ nennen — Standards sind in Datenbank-Versionen nicht eingefroren.
+   unter „Geändert“ nennen — Standards sind in Datenbank-Versionen nicht eingefroren;
+   `accounti db upgrade` hält die Änderung je Installation als Journaleintrag
+   `einstellung_standards` fest, `einstellungen pruefen` warnt, solange das fehlt.
 
 ### Neuen Baustein anschließen
 

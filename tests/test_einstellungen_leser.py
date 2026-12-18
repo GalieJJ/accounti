@@ -626,6 +626,40 @@ def test_parse_text_grenze_anker_zeile_spalte():
         parse_text("a: 1\nb: ]\n")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a: " + "[" * 5000 + "]" * 5000,
+        "a: " + "{b: " * 2000 + "1" + "}" * 2000,
+        "".join(f"{'  ' * i}e{i}:\n" for i in range(200)) + "  " * 200 + "x: 1\n",
+        "".join(f"{'  ' * i}- \n" for i in range(200)),
+    ],
+    ids=["flow-liste", "flow-zuordnung", "block-zuordnung", "block-liste"],
+)
+def test_parse_text_begrenzt_die_tiefe(text):
+    """Tiefe Verschachtelung in ``--datei`` bzw. ``WERT`` (64 KB erlauben Tausende
+    Ebenen) ist ein Konfigurationsfehler mit Zeile und Spalte, kein RecursionError
+    aus PyYAML (Nebenbefund aus P4a, „sicher“, Geprüft)."""
+    with pytest.raises(KonfigurationError, match=r"Zeile \d+, Spalte \d+: zu tief"):
+        parse_text(text)
+
+
+def test_parse_text_normale_tiefe_geht():
+    from accounti.einstellungen.leser import TIEFE
+
+    ebenen = TIEFE - 1  # dazu die innerste Zuordnung {x: 1}
+    tief = (
+        "".join(f"{'  ' * i}e{i}:\n" for i in range(ebenen)) + "  " * ebenen + "x: 1\n"
+    )
+    wert = parse_text(tief)
+    for i in range(ebenen):
+        wert = wert[f"e{i}"]
+    assert wert == {"x": 1}
+    assert parse_text("a: " + "[" * (TIEFE - 1) + "]" * (TIEFE - 1)) is not None
+    with pytest.raises(KonfigurationError, match="zu tief"):
+        parse_text("a: " + "[" * TIEFE + "]" * TIEFE)
+
+
 def test_datei_cache_ohne_wiederholtes_parsen(tmp_path, monkeypatch):
     """Dieselbe Datei in vielen Ständen wird einmal geparst (Inhalts-Hash)."""
     import yaml
