@@ -377,11 +377,13 @@ def lerne_aus_korrektur(qw, client, b, mit_regel=True, **felder):  # noqa: ANN00
     )
 
 
-TOKEN: dict[tuple[int, str], str] = {}
+# Schlüssel: tmp-Pfad der Welt (je Test eindeutig). id(qw) wurde nach der
+# Speicherbereinigung neu vergeben und lieferte so das Token einer alten Welt (401).
+TOKEN: dict[tuple[str, str], str] = {}
 
 
 def rest_lauf(qw, kuerzel="a"):  # noqa: ANN001, ANN201
-    schluessel = (id(qw), kuerzel)
+    schluessel = (str(qw.tmp), kuerzel)
     if schluessel not in TOKEN:
         TOKEN[schluessel] = qw.web.token(
             kuerzel,

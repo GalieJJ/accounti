@@ -773,6 +773,16 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Behoben
 
+- **Voranmeldung 2027 ohne Kz 09:** ELSTER bietet die Kz 09 ab dem Anmeldungszeitraum 2027
+  nicht mehr an (Newsletter vom 07.05.2026, bestätigt im Herstellerforum). Der Datensatz der
+  Voranmeldung und der Dauerfristverlängerung enthält sie nur noch bis 2026; die interne Prüfung
+  verlangt sie bis 2026 und meldet sie ab 2027 als Fehler. Die Hersteller-ID bleibt im
+  TransferHeader.
+- **Daten eines Jahres erst ab dem 1. Januar senden:** `--testfall` und echte Abgaben für ein
+  Jahr, das noch nicht begonnen hat (etwa die Dauerfristverlängerung 2027 im Dezember 2026), lehnt
+  accounti vor dem Senden ab; ELSTER verarbeitet sie erst ab dem 01.01. und wertet frühere als
+  nicht abgegeben (Newsletter zu ERiC 45.2 vom 30.11.2026). `--test` bleibt möglich.
+
 - **Mehrere Gesellschaften:** `bank lauf`, `bank abrufen`, `fints freigeben`, `aufgaben
   pruefen|lauf` und `POST /api/v1/laeufe/aufgaben` lesen die Abschnitte `bank` (Kreditkarten,
   FinTS) und `pruefung` (Prüflauf `beleg_fehlt`) aus der Konfiguration der gewählten

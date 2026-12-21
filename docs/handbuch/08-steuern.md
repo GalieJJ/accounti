@@ -77,7 +77,7 @@ aktivem Schalter ein **Antrag**, den eine zweite Person bestätigt
 | `steuernummer` | `mandant.steuernummer` | Steuernummer im 13-stelligen ELSTER-Format |
 | `finanzamt.name` | — | Kreditor für die Zahllast |
 | `finanzamt.iban` | — | hilft der Zuordnung von Zahlung oder Lastschrift |
-| `hersteller_id` | — | eigene Hersteller-ID (Kz 09); ohne sie nur Testmodus |
+| `hersteller_id` | — | eigene Hersteller-ID (TransferHeader, bis 2026 auch Kz 09); ohne sie nur Testmodus |
 | `produkt_name` | `accounti` | Produktname im Datensatz |
 | `uebermittler` | `eric` | `eric` oder `attrappe` (gibt nie ab, nur für `--test`/`--testfall`) |
 | `vier_augen` | `false` | `true`: USt-VA und Dauerfristantrag brauchen zwei Freigaben von zwei Personen ([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)) |
@@ -200,6 +200,12 @@ Die Übermittlungsarten:
 | `uebermitteln --test` | Prüfung | Datensatz erzeugen und prüfen (mit ERiC durch ERiC selbst), nichts senden; geht auch ohne Freigabe und vor Ablauf des Zeitraums |
 | `uebermitteln --testfall` | Testfall | mit Testmerker an ELSTER senden — ELSTER verarbeitet und löscht ihn; braucht ERiC und eigene Hersteller-ID |
 | `uebermitteln` | echt | abgeben — nur mit Freigabe, nach Ablauf des Zeitraums und ohne Fehler-Befund |
+
+**Jahreswechsel:** Daten eines Jahres (Voranmeldung oder Dauerfristverlängerung) sendet
+accounti erst ab dem 1. Januar dieses Jahres; ELSTER verarbeitet früher übermittelte Daten
+nicht, sie gelten als nicht abgegeben. Vorher geht nur `--test`. Ab dem Anmeldungszeitraum 2027
+enthält der Datensatz keine Kz 09 mehr (ELSTER bietet sie nicht mehr an); dafür ist ERiC 45.2
+oder neuer nötig.
 
 **Erster Lauf ist immer Testmodus:** Gab es über den eingerichteten Weg noch keinen
 erfolgreichen Prüf- oder Testfall-Lauf, prüft ein echter Aufruf nur („Erster Lauf über …:
@@ -406,6 +412,12 @@ den Antrag ohne Sondervorauszahlung; er gilt fort.
    ```
 
    Nach der Abgabe bucht accounti die Sondervorauszahlung als offenen Posten beim Finanzamt.
+   `--testfall` und `--uebermitteln` gehen für 2027 erst ab dem 01.01.2027 (siehe
+   Jahreswechsel oben); im Dezember 2026 nur freigeben und `--test`.
+
+   Ab 2027 enthält der Antrag keine Kz 09 mehr. Ein Antrag ohne Sondervorauszahlung
+   (Quartalszahler) besteht dann nur aus Jahr und Steuernummer; diese Form ist noch nicht gegen
+   das amtliche Schema 2027 geprüft — vor der ersten Abgabe mit `--test` über ERiC prüfen.
 
 | Option (`ustva dauerfrist`) | Bedeutung |
 |-----------------------------|-----------|
@@ -619,7 +631,8 @@ und endet mit Fehler.
   accounti ab.
 - ERiC, Zertifikat und Hersteller-ID besorgt der Betreiber selbst; sie sind nicht Teil von
   accounti oder des Docker-Abbilds.
-- Kennziffern nach dem Vordruck USt 1 A 2026; eigene Konten brauchen ggf.
+- Kennziffern nach dem Vordruck USt 1 A 2026, für 2027 unverändert bis auf den Wegfall der
+  Kz 09; eigene Konten brauchen ggf.
   `elster.kennziffern_konten`.
 - **ZM und OSS** erzeugt accounti nur als Meldung bzw. Datei; abgegeben werden sie im
   ELSTER-Portal bzw. BZSt-Online-Portal.
@@ -665,5 +678,7 @@ und endet mit Fehler.
 | `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
 | `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |
+| `Daten für 2027 nimmt ELSTER erst ab dem 01.01.2027 an …` | ELSTER verarbeitet ein neues Jahr erst ab dem 1. Januar; bis dahin nur `--test`, danach erneut aufrufen. |
+| `Kz09 gibt es ab 2027 nicht mehr …` | Datensatz von außen verändert oder alt; accounti neu erzeugen lassen. |
 | `ZM-Meldezeitraum ist der Monat oder das Quartal` | `zm --period 2026-Q3` oder `2026-07`, nicht `2026`. |
 | Zahllast nicht gebucht nach Abgabe | `accounti elster zahllast`. |
