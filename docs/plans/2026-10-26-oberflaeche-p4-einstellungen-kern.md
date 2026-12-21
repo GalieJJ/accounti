@@ -3300,7 +3300,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     (nahm `elster.vier_augen` als Feld ohne Modell; prüft jetzt ein erfundenes Feld). Keine
     alte Testfunktion ist gelöscht. `ruff check`, `ruff format --check`, `mypy src/` (1.x und
     2.5, auch `--python-version 3.11`; 348 Dateien) sauber. Der CI-Lauf folgt mit dem PR.
-  - [ ] *P4c nach der Runde 3* (Nachprüfung der Nachbesserung, Commits af0e6c4 bis zur
+  - [x] *P4c nach der Runde 3* (Nachprüfung der Nachbesserung, Commits af0e6c4 bis zur
     Doku der Runde; siehe „Nachprüfung der Nachbesserung (Runde 3)“): In den Gruppen liefen
     nur die betroffenen Testdateien und ihre Nachbarn, dazu `ruff` und `mypy` (1.x und 2.5,
     auch `--python-version 3.11`); `test_pruefung_verfahrensdoku.py::test_datenbanksystem_postgresql`
@@ -3311,7 +3311,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Vier-Augen und Schalter) 1052 passed, 4 skipped; CLI und Export mit
     `GITHUB_ACTIONS=true` 234 passed; Doku-Tests 62 passed; `ruff`, `mypy` (1.x und 2.5,
     auch `--python-version 3.11`) sauber.
-    Prüfläufe nach der Runde 3: (trägt der Orchestrator ein)
+    Prüfläufe nach der Runde 3 (Stand beeff2f, 21.12.2026): ganze Suite wie in CI ohne `-m`,
+    in 5 Gruppen nacheinander über `schwer`: **6.862 passed, 44 skipped, 0 failed** (im
+    ersten Lauf; davor auf 53881ed 6.797 passed, 43 skipped); PostgreSQL im eigenen Container
+    (`postgres:16-alpine`, jetzt 16 Dateien mit `@mit_postgresql` bzw. `ACCOUNTI_TEST_PG`,
+    neu `test_pruefung_verfahrensdoku.py`): **579 passed, 0 skipped** — darunter
+    `test_datenbanksystem_postgresql` gegen ein echtes PostgreSQL; die Testdateien mit
+    CLI-Tests (Vier-Augen und Schalter, Export, Verfahrensdoku, `einstellungen`, `ustva`,
+    Dauerfrist, `pruefen`, Gesellschaft, Einstellungsquelle) mit `GITHUB_ACTIONS=true`:
+    **439 passed, 1 skipped**; `ruff check`, `ruff format --check`, `mypy src/` (1.x und 2.5,
+    auch `--python-version 3.11`; 348 Dateien) sauber. **Docker-Handprobe** (nachgeholt,
+    siehe Gegnerische Prüfung unten): bestanden, Protokoll im PR.
 - [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
@@ -3365,8 +3375,30 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - [x] *P4c:* erledigt am 21.12.2026, 18 Befunde (sicher, verhalten, fach, tests) mit
     Gegenprüfung — „Prüfbefunde und Umgang“, Abschnitt „Gegnerische Prüfung P4c“; Behebungen
     unter „Umsetzung P4c — Stand und Abweichungen“. Eine Docker-Handprobe verlangt dieser
-    Schritt nur für P4b; für P4c ist keine geplant und keine gemacht (Probe ohne Docker,
-    CLI-Proben der Prüfer, Testsuite).
+    Schritt nur für P4b; für P4c war keine geplant. **Nachgeholt am 21.12.2026 auf beeff2f,
+    bestanden** — eigenes Compose-Projekt `accounti-test-p4c` (Image des Branches, PostgreSQL,
+    `read_only`, `config/:ro`, je Container 512 MB, Port nur auf 127.0.0.1), ohne
+    `ustva uebermitteln` (auch `--test` spräche ELSTER an): (1) `setzen elster.vier_augen
+    true` → „elster: Version 1 gespeichert“, „Meldepflichtige Änderung: elster.vier_augen“;
+    `zeigen elster` → `true`, mit eigener Datei (`einstellungen.quelle: datei`,
+    `vier_augen: false`) → `false`; (2) `ustva freigeben` mit der eigenen Datei → Hinweis
+    „Vier-Augen-Prinzip aus der Datenbank-Version …“ und „Erste Freigabe von accounti — das
+    Vier-Augen-Prinzip verlangt eine zweite Person“, dieselbe Person noch einmal → „accounti
+    hat bereits freigegeben — eine zweite Person muss freigeben“ (Exit 1); (3) `einstellungen
+    export` mit dem Kopf „Schaltet eine Version der Datenbank elster.vier_augen ein …“ und
+    `vier_augen: true`, ohne Datenbank-Passwort und `ACCOUNTI_SCHLUESSEL` (Adresse
+    `postgresql://accounti:***@…`), `--ziel` mit Rechten 600, ein zweites Mal „gibt es schon“
+    (Exit 1), die Datei als `--config` gelesen → `true`; (4) `verfahrensdoku --stichtag heute
+    --pdf` → „Datenbank postgresql“, kein „SQLite-Trigger“, kein Passwort, „Steuermeldungen …:
+    Vier-Augen-Prinzip ja“, Anhang „Änderungen der Einstellungen“, PDF beginnt mit `%PDF`;
+    `--stichtag gestern` → „Vier-Augen-Prinzip nein“; `pruefen` und `/gesund` danach ok.
+    Aufgeräumt mit `down -v`, das Image bleibt. Zwei Fehlläufe davor lagen am Skript bzw. an
+    der Testgrenze, nicht am Branch: Der erste Lauf brach die Verfahrensdoku im
+    `app`-Container mit Exit 137 ab (OOM: sie teilte sich die 512 MB der Probe mit dem
+    Server; die Compose-Grenze ist 1 GB). Gemessen braucht sie mit PDF auf einer leeren
+    SQLite-Datenbank 291 MB Spitze, `main` 289 MB, also kein Rückschritt. Die Probe startet
+    sie seitdem mit `docker compose run --rm lauf`. Im zweiten Lauf fand das Suchmuster
+    „im Journal vermerkt“ die auf 80 Spalten umbrochene Zeile nicht.
 
   *Stand P4a (Abschnitt B):* Doku-Bausteine des P4a-Teils eingearbeitet — CHANGELOG
   („Hinzugefügt“: Lesen aus der Datenbank, Periodenwerte, neue Felder; „Geändert“: `llm`,
@@ -4609,9 +4641,11 @@ postgresql“ ohne SQLite-Trigger). (4) `ustva dauerfrist --freigeben` ohne Fach
 Code — **behoben mit Test** (7e7bc60, verhalten-5).
 
 **Handprobe:** Schritt 17 verlangt die Docker-Handprobe nur für P4b (CLI-Teil von AK24,
-bestanden am 17.12.2026). Für P4c ist keine geplant und keine gemacht; P4c decken die Probe
-ohne Docker auf einer Scratch-Datenbank (Schritt 17), die CLI-Proben der Prüfer und
-Gegenprüfer und die Testsuite ab.
+bestanden am 17.12.2026). Für P4c war keine geplant; P4c decken die Probe ohne Docker auf
+einer Scratch-Datenbank (Schritt 17), die CLI-Proben der Prüfer und Gegenprüfer und die
+Testsuite ab. *Nachtrag:* Nach der Runde 3 ist eine Docker-Handprobe unter PostgreSQL
+nachgeholt und bestanden (beeff2f; Schritt 17, Gegnerische Prüfung) — auch die
+Verfahrensdokumentation unter PostgreSQL (Bau-Punkt 3 oben) ist damit von Hand angesehen.
 
 **Offen nach der Prüfung (benannt, nicht Auftrag):** Sperren gegen Datei-Werte und
 überlappende Zeiträume (Folgepaket, fach-2); die Empfehlung in `pruefen` liest den geladenen
