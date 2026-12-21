@@ -1317,6 +1317,26 @@ def test_datenbanksystem_aus_der_sitzung(tmp_path, angabe):
         assert geheim not in text, geheim
 
 
+@pytest.mark.parametrize("dialekt", ["postgresql", "mysql"])
+def test_sqlite_trigger_nur_unter_sqlite(tmp_path, monkeypatch, dialekt):
+    """Nachprüfung der Nachbesserung (Runde 3), pg-test: Lokal läuft kein
+    PostgreSQL — damit der Zweig auch hier geprüft ist, täuscht dieser Test das
+    Datenbanksystem der Sitzung vor (``_Doku.dialekt``): „Datenbank …“ mit dessen
+    Namen, im Journal nur die ORM-Sperre. Der echte Lauf ist
+    ``test_datenbanksystem_postgresql`` (PostgreSQL-Strecke der CI)."""
+    from accounti.pruefung import verfahrensdoku
+
+    monkeypatch.setattr(verfahrensdoku._Doku, "dialekt", property(lambda self: dialekt))
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    with fabrik() as s:
+        text = erzeuge(s, config)
+    engine.dispose()
+    assert _zeile(text, "- **Software:**").endswith(f"Datenbank {dialekt}")
+    journal = _zeile(text, "- **Journal:**")
+    assert "(ORM-Sperre)" in journal and "SQLite" not in journal, journal
+
+
 @mit_postgresql
 def test_datenbanksystem_postgresql(tmp_path, pg_datenbank):
     """Nachprüfung P4c: dasselbe unter PostgreSQL — „Datenbank postgresql“, im Journal
