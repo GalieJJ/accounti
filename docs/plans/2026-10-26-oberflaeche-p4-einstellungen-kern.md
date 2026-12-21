@@ -321,8 +321,8 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
     (P2/P5, Daten über `stand_der_freigaben`).
 - **Schritt 13 — Vier-Augen-Empfehlung** in `einstellungen pruefen` (a54776e): wie geplant,
   `pruefe_alles` bekommt die Zählung der Berechtigten.
-- **Schritt 14 — Export und Rundlauf** (abe84aa, 6b1fbf1, f3a52c5, bcf83ee; Einzelheiten
-  unter Schritt 14 „Umgesetzt (P4c)“):
+- **Schritt 14 — Export und Rundlauf** (abe84aa, 6b1fbf1, f3a52c5, bcf83ee, a91a61e;
+  Einzelheiten unter Schritt 14 „Umgesetzt (P4c)“):
   - `gesellschaften` ist auf `main` `systemdatenbank` + `eintraege` (Zuordnung), keine Liste;
     beide Adressen gehen durch `ohne_passwort`.
   - **Ergänzungen (fail-closed):** `ohne_passwort` schwärzt bis zum letzten „@“ und
@@ -2707,8 +2707,8 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_herkunft_als_kommentar`
   - `::test_ziel_wird_nicht_ueberschrieben`
 
-  **Umgesetzt (P4c, abe84aa · 6b1fbf1 · f3a52c5 · bcf83ee)** — Abweichungen und Ergänzungen
-  (der Code gilt):
+  **Umgesetzt (P4c, abe84aa · 6b1fbf1 · f3a52c5 · bcf83ee · a91a61e)** — Abweichungen und
+  Ergänzungen (der Code gilt):
   - **Schnittstelle** wie geplant: `exportiere(s, pfad) -> str`, dazu `REIHENFOLGE` (die
     Abschnitte der Beispielkonfiguration samt der dort auskommentierten `einstellungen` und
     `gesellschaften`; Strukturtest gegen `config/accounti.example.yaml`). Danach weitere
@@ -2758,18 +2758,20 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     jeder Fehler Exit 1 ohne Traceback.
   - **G-N5:** Die Downgrade-Meldung der Migration nennt jetzt auch „accounti einstellungen
     export --ziel DATEI“ (`test_migration_einstellungen.py`, beide Downgrade-Tests).
-  - **Tests** (`tests/test_einstellungen_export.py`, 24): die sechs des Plans; der Rundlauf
+  - **Tests** (`tests/test_einstellungen_export.py`, 25): die sechs des Plans; der Rundlauf
     setzt Versionen in `mandant`, `elster` (Periodenwert und `vier_augen` aus Schritt 11) und
     `zahlung` sowie Geheimnisse (SMTP, LLM, PIN), lädt alle `inventar.LADER` vor und nach dem
     Export (gegen dieselbe und eine leere Datenbank) und vergleicht die Modelle ohne
     Geheimfelder, die wirksamen Geheimnisse (`Modell or geheimnis()`) mit gesetzter
     Umgebungsvariable. Dazu Klartext, Steuerzeichen, Reihenfolge, Festlegung, Anker auf sich
     selbst, Zwischendatei, CLI (stdout, `--ziel`, Fehlerwege, Hilfe, Registry mit `-g`),
-    `ohne_passwort` (7 Fälle). TDD: rot gegen einen Stummel (`exportiere` → `""`, CLI „No
-    such command“), die nach dem Code ergänzten Fälle mit Mutationsprobe (25 Mutanten, alle
-    rot; zwei überlebten zuerst und führten zu schärferen Tests: Bidi ohne weiteres
-    Steuerzeichen, Klartext in `webhook.url`).
-  - **Offen (Schritt 17):** die Doku-Bausteine zu `export` (README, CHANGELOG, `docs/betrieb.md`).
+    `ohne_passwort` (7 Fälle) und ein Strukturtest: Jedes Modellfeld, dessen Name nach
+    Geheimnis klingt, ist eines oder steht in `_KEIN_GEHEIMNIS`. TDD: rot gegen einen Stummel
+    (`exportiere` → `""`, CLI „No such command“), die nach dem Code ergänzten Fälle mit
+    Mutationsprobe (27 Mutanten, alle rot; zwei überlebten zuerst und führten zu schärferen
+    Tests: Bidi ohne weiteres Steuerzeichen, Klartext in `webhook.url`).
+  - **Offen (Schritt 17):** die Doku-Bausteine zu `export` (README, CHANGELOG,
+    `docs/betrieb.md`).
 
 ### Schritt 15 — Verfahrensdokumentation zum Stichtag (A51) · P4c
 
