@@ -2,8 +2,18 @@
 
 Eine Steuererklärung wird abgegeben, nicht ausgelöst. Die Freigabe hält fest, wer welche
 Werte wann freigegeben hat, und hängt am Hash genau dieser Werte: Ändert sich danach
-eine Buchung im Zeitraum, passt sie nicht mehr. Eine Freigabe trägt genau eine
-erfolgreiche Abgabe; Fehler in der Plausibilisierung sperren sie.
+eine Buchung im Zeitraum, passt sie nicht mehr. Eine erfolgreiche Abgabe verbraucht die
+genutzte Freigabe und alle früheren derselben Werte (D19, N15 — auch ohne
+Vier-Augen-Prinzip: eine doppelte Freigabe gibt nicht zwei Abgaben frei); Fehler in der
+Plausibilisierung sperren sie.
+
+Mit ``elster.vier_augen`` (A125) braucht die Abgabe zwei Freigaben derselben Werte von
+zwei Personen. Als Person zählt der per Einmalcode bestätigte Benutzer, ohne
+eingerichtete Benutzer der Anmeldename am Rechner (``person_fuer_freigabe``) — nie
+``--von``. Solche Freigaben tragen einen Vermerk (``VIER_AUGEN``); Freigaben ohne ihn
+(vor dem Einschalten, ``--von`` frei gewählt) zählen dann nicht. Dieselbe Person gibt
+dieselben Werte nicht zweimal frei. Keine Migration: Der Vermerk steht in den
+Hinweisen der Freigabe.
 """
 
 from __future__ import annotations
@@ -14,6 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -24,6 +35,7 @@ from accounti.db.repo_elster import (
 )
 from accounti.models.elster import Freigabe, Meldeart, Modus
 from accounti.steuer.plausibilitaet import Befund, Schweregrad
+from accounti.zahlung.freigabe import betriebssystem_benutzer
 
 if TYPE_CHECKING:
     from accounti.elster.ustva import Vorbereitung
@@ -31,6 +43,39 @@ if TYPE_CHECKING:
 
 class FreigabeError(RuntimeError):
     """Die Freigabe ist so nicht möglich."""
+
+
+# Vermerk in den Hinweisen einer Freigabe mit Vier-Augen-Prinzip (A125). Gesehene
+# Befunde stehen dort als „<schweregrad>: <text>“ — kein Befund beginnt so.
+VIER_AUGEN = "vier_augen: "
+ERSTE_FREIGABE = f"{VIER_AUGEN}erste Freigabe – eine zweite Person muss freigeben"
+ZWEITE_PERSON = f"{VIER_AUGEN}zweite Person – Vier-Augen-Prinzip erfüllt"
+ZWEITE_FEHLT = "eine zweite Person muss freigeben"
+_SPALTE = 100  # freigegeben_von: String(100)
+
+
+def person_fuer_freigabe(
+    von: str | None, *, vier_augen: bool, benutzer: str | None
+) -> str:
+    """Wer freigibt (A125, D13): mit eingerichteten Benutzern, wen der Einmalcode
+    bestätigt hat; sonst mit Vier-Augen-Prinzip der Anmeldename am Rechner (über die
+    Benutzerkennung — ``--von`` zählt nicht, ein anderer Name ist ein Fehler wie bei
+    ``zahlung.vier_augen``); ohne Schalter wie bisher ``--von``."""
+    if benutzer is not None:
+        return benutzer
+    if not vier_augen:
+        if von is None or not von.strip():
+            raise FreigabeError("Wer gibt frei? Name angeben (--von)")
+        return von
+    angemeldet = betriebssystem_benutzer()
+    if von is not None and von != angemeldet:
+        msg = (
+            "--von ist mit elster.vier_augen nicht erlaubt — es gibt frei, wer am "
+            f"Rechner angemeldet ist ({angemeldet}). Die zweite Person meldet sich "
+            "selbst an."
+        )
+        raise FreigabeError(msg)
+    return angemeldet
 
 
 def inhalt(art: Meldeart, zeitraum: str, werte: dict[int, Any]) -> dict[str, Any]:
@@ -80,7 +125,8 @@ def speichere(
     *,
     vier_augen: bool,
 ) -> Freigabe:
-    """Speichert die Freigabe genau dieser Werte."""
+    """Speichert die Freigabe genau dieser Werte — mit Vier-Augen-Prinzip nicht
+    zweimal von derselben Person, solange ihre Freigabe offen ist."""
     if not von.strip():
         raise FreigabeError("Wer gibt frei? Name angeben (--von)")
     fehler = [b.text for b in befunde if b.schweregrad is Schweregrad.FEHLER]
@@ -91,6 +137,15 @@ def speichere(
         for b in befunde
         if b.schweregrad is not Schweregrad.FEHLER
     ]
+    if vier_augen:
+        bisher = stand_der_freigaben(
+            session, art, daten["zeitraum"], daten, vier_augen=True
+        ).personen
+        if von.strip() in bisher:
+            raise FreigabeError(
+                f"{von.strip()} hat bereits freigegeben — {ZWEITE_FEHLT}"
+            )
+        gesehen.append(ZWEITE_PERSON if bisher else ERSTE_FREIGABE)
     freigabe = Freigabe(
         zeitpunkt=jetzt or datetime.now(),
         art=art,
@@ -107,7 +162,8 @@ def speichere(
 @dataclass(frozen=True)
 class FreigabeStand:
     """Unverbrauchte Freigaben genau dieser Werte, älteste zuerst (für die Abgabe und
-    die Anzeige „1 von 2 Freigaben“, P2)."""
+    die Anzeige „1 von 2 Freigaben“, P2). Mit Vier-Augen-Prinzip nur die mit Vermerk
+    (``VIER_AUGEN``)."""
 
     vier_augen: bool
     freigaben: tuple[Freigabe, ...]
@@ -127,6 +183,51 @@ class FreigabeStand:
         """Vier-Augen-Prinzip: eine Person hat freigegeben, die zweite fehlt."""
         return self.vier_augen and len(self.personen) == 1
 
+    @property
+    def von(self) -> str:
+        """Für das Protokoll (``freigegeben_von``, höchstens 100 Zeichen): „A und B“,
+        lange Namen gekürzt."""
+        personen = self.personen
+        if len(personen) < 2:
+            return personen[0] if personen else ""
+        trenner = len(" und ") + len(", ") * (len(personen) - 2)
+        laenge = max(1, (_SPALTE - trenner) // len(personen))
+        kurz = [p if len(p) <= laenge else f"{p[: laenge - 1]}…" for p in personen]
+        return f"{', '.join(kurz[:-1])} und {kurz[-1]}"
+
+
+def _mit_vermerk(f: Freigabe) -> bool:
+    """Freigabe mit Vier-Augen-Prinzip — die Person ist bestätigt (A125)."""
+    try:
+        hinweise = json.loads(f.hinweise)
+    except ValueError:
+        return False
+    return isinstance(hinweise, list) and any(
+        isinstance(h, str) and h.startswith(VIER_AUGEN) for h in hinweise
+    )
+
+
+def unverbrauchte(session: Session, art: Meldeart, zeitraum: str) -> list[Freigabe]:
+    """Freigaben, die noch keine Abgabe getragen haben (D19, N15): Eine erfolgreiche
+    Abgabe im Echtmodus verbraucht die genutzte Freigabe und jede derselben Werte bis
+    zu ihrem Zeitpunkt — mit und ohne Vier-Augen-Prinzip."""
+    alle = lade_freigaben(session, art, zeitraum)
+    nach_id = {f.id: f for f in alle}
+    verbraucht: set[UUID] = set()
+    for u in lade_uebermittlungen(session, art, zeitraum, Modus.ECHT):
+        if not u.erfolgreich or u.freigabe_id is None:
+            continue
+        verbraucht.add(u.freigabe_id)
+        genutzt = nach_id.get(u.freigabe_id)
+        if genutzt is None:
+            continue
+        verbraucht |= {
+            f.id
+            for f in alle
+            if f.inhalt_hash == genutzt.inhalt_hash and f.zeitpunkt <= genutzt.zeitpunkt
+        }
+    return [f for f in alle if f.id not in verbraucht]
+
 
 def stand_der_freigaben(
     session: Session,
@@ -136,17 +237,17 @@ def stand_der_freigaben(
     *,
     vier_augen: bool,
 ) -> FreigabeStand:
-    alle = lade_freigaben(session, art, zeitraum)
-    verbraucht = {
-        u.freigabe_id
-        for u in lade_uebermittlungen(session, art, zeitraum, Modus.ECHT)
-        if u.erfolgreich
-    }
+    """Wer genau diese Werte freigegeben hat, ohne dass eine Abgabe die Freigabe
+    verbraucht hat."""
     soll = inhalt_hash(daten)
-    offen = [f for f in alle if f.id not in verbraucht]
+    offen = unverbrauchte(session, art, zeitraum)
     return FreigabeStand(
         vier_augen=vier_augen,
-        freigaben=tuple(f for f in offen if f.inhalt_hash == soll),
+        freigaben=tuple(
+            f
+            for f in offen
+            if f.inhalt_hash == soll and (not vier_augen or _mit_vermerk(f))
+        ),
         andere_offen=any(f.inhalt_hash != soll for f in offen),
     )
 
@@ -159,11 +260,22 @@ def offene_freigabe(
     *,
     vier_augen: bool,
 ) -> Freigabe:
-    """Unverbrauchte Freigabe genau dieser Werte — sonst ein klarer Fehler."""
+    """Unverbrauchte Freigabe genau dieser Werte — sonst ein klarer Fehler. Mit
+    Vier-Augen-Prinzip die letzte von mindestens zwei Personen; ``freigegeben_von``
+    nennt dann beide („A und B“)."""
     stand = stand_der_freigaben(session, art, zeitraum, daten, vier_augen=vier_augen)
-    if stand.freigaben:
-        return stand.freigaben[-1]
-    if stand.andere_offen:
+    if stand.freigegeben:
+        letzte = stand.freigaben[-1]
+        if not vier_augen:
+            return letzte
+        return letzte.model_copy(update={"freigegeben_von": stand.von})
+    if stand.fehlt_zweite:
+        # ohne Namen: die Meldung kann im Protokoll landen
+        msg = (
+            f"{art.value} {zeitraum}: erst eine Freigabe — {ZWEITE_FEHLT} "
+            "(Vier-Augen-Prinzip, elster.vier_augen)"
+        )
+    elif stand.andere_offen:
         msg = (
             f"Die Werte für {zeitraum} haben sich seit der Freigabe geändert — "
             "erneut prüfen und freigeben"

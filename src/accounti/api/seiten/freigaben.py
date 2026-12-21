@@ -242,6 +242,7 @@ def _ustva_freigeben(
         FreigabeError,
         gib_frei,
         offene_freigabe,
+        stand_der_freigaben,
         ustva_inhalt,
     )
     from accounti.elster.konfiguration import lade_elster, lade_oss
@@ -290,6 +291,13 @@ def _ustva_freigeben(
                     ),
                 )
         f = gib_frei(s, v, a.benutzer.name, vier_augen=einstellungen.vier_augen)
+        stand = stand_der_freigaben(
+            s,
+            Meldeart.USTVA,
+            str(zeitraum),
+            ustva_inhalt(v),
+            vier_augen=einstellungen.vier_augen,
+        )
     except (ZeitraumError, KonfigurationError) as fehler:
         s.rollback()
         raise HTTPException(422, str(fehler)) from fehler
@@ -300,17 +308,22 @@ def _ustva_freigeben(
         s.rollback()  # Fachprobe vor dem Einmalcode: nichts bleibt
     else:
         s.commit()
-    return {
-        "titel": ERGEBNIS,
-        "ergebnis": Text(
+    if stand.fehlt_zweite:  # Vier-Augen-Prinzip (A125): die zweite Person fehlt
+        ergebnis = Text(
+            "Umsatzsteuer-Voranmeldung %(zeitraum)s: Erste Freigabe von %(person)s — "
+            "das Vier-Augen-Prinzip verlangt eine zweite Person.",
+            zeitraum=str(zeitraum),
+            person=f.freigegeben_von,
+        )
+    else:
+        ergebnis = Text(
             "Umsatzsteuer-Voranmeldung %(zeitraum)s freigegeben von %(person)s — "
             "Kz 83 %(kz83)s €.",
             zeitraum=str(zeitraum),
-            person=f.freigegeben_von,
+            person=stand.von if stand.vier_augen else f.freigegeben_von,
             kz83=betrag_de(v.voranmeldung.kz83),
-        ),
-        "zurueck": "/freigaben",
-    }
+        )
+    return {"titel": ERGEBNIS, "ergebnis": ergebnis, "zurueck": "/freigaben"}
 
 
 @router.post("/freigaben/ustva", response_class=HTMLResponse)

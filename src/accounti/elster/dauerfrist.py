@@ -25,9 +25,11 @@ from accounti.belege.archiv import BelegArchiv
 from accounti.elster.datensatz import dauerfrist_xml
 from accounti.elster.freigabe import (
     FreigabeError,
+    FreigabeStand,
     inhalt,
     offene_freigabe,
     speichere,
+    stand_der_freigaben,
 )
 from accounti.elster.konfiguration import ElsterEinstellungen
 from accounti.elster.uebermittlung import Uebermittler, UebermittlungError
@@ -112,6 +114,20 @@ def gib_dauerfrist_frei(
     daten = _inhalt(svz, berichtigt)
     return speichere(
         session, Meldeart.DAUERFRIST, daten, von, (), jetzt, vier_augen=vier_augen
+    )
+
+
+def dauerfrist_stand(
+    session: Session, svz: Sondervorauszahlung, *, vier_augen: bool
+) -> FreigabeStand:
+    """Offene Freigaben genau dieser Werte (mit Vier-Augen-Prinzip: von wem)."""
+    berichtigt = abgegeben(session, Meldeart.DAUERFRIST, svz.zeitraum)
+    return stand_der_freigaben(
+        session,
+        Meldeart.DAUERFRIST,
+        svz.zeitraum,
+        _inhalt(svz, berichtigt),
+        vier_augen=vier_augen,
     )
 
 
