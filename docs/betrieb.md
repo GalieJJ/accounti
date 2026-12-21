@@ -274,7 +274,9 @@ nur die Datenbank.
 **Verlauf.** Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts
 wird überschrieben oder gelöscht (Organisationsunterlagen, § 147 Abs. 1 Nr. 1 AO, 10 Jahre).
 `accounti einstellungen verlauf ABSCHNITT` zeigt je Version die Felder alt → neu (ohne
-Geheimnisse). `accounti verfahrensdoku --stichtag JJJJ-MM-TT` dokumentiert den Stand, der am
+Geheimnisse; Werte unter Schlüsseln, die nach Geheimnis klingen, und Passwörter in Adressen
+als `***` wie im Anhang der Verfahrensdokumentation, auch mit `--json` und in `einstellungen
+antraege`). `accounti verfahrensdoku --stichtag JJJJ-MM-TT` dokumentiert den Stand, der am
 Ende des Stichtags galt, samt Anhang „Änderungen der Einstellungen“ bis dahin (auch geänderte
 Standards als „Standard (Programmstand)“, Zugangsdaten geschwärzt); die Datei hat keinen
 eigenen Verlauf — Abschnitte aus der Datei zeigen den heutigen Stand. Einen nachvollziehbaren

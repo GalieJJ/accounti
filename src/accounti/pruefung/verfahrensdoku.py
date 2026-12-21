@@ -941,14 +941,13 @@ def _wert(wert: object, feld: str) -> str:
     """Ein Wert des Anhangs: JSON in Normalform, ohne Zugangsdaten — Werte unter
     Schlüsseln, die nach Geheimnis klingen, als ``***``, Adressen ohne Passwort (wie
     ``einstellungen export``); Steuerzeichen sichtbar (``maskiere``)."""
-    from accounti.einstellungen.export import geschwaerzt, klingt_geheim
+    from accounti.einstellungen.export import geschwaerzt_im_feld
     from accounti.einstellungen.leser import normalform
 
     if wert is None:
         return "—"
-    geheim = any(klingt_geheim(teil) for teil in feld.split("."))
     text = json.dumps(
-        normalform(geschwaerzt(wert, geheim=geheim)), ensure_ascii=False, default=str
+        normalform(geschwaerzt_im_feld(feld, wert)), ensure_ascii=False, default=str
     )
     return maskiere(text)
 

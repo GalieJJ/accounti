@@ -748,6 +748,9 @@ Organisationsunterlagen (10 Jahre, § 147 Abs. 1 Nr. 1 AO).
 accounti einstellungen verlauf mandant
 ```
 
+Werte unter Schlüsseln, die nach Geheimnis klingen (etwa `token`, `X-Zugang`), und
+Passwörter in Adressen stehen dort als `***` — wie im Anhang der Verfahrensdokumentation.
+
 ```
 mandant Version 2 vom 17.12.2026 23:24, root (cli) — AGB 2027
   rechnung.zahlungsziel_tage: 21 → 30

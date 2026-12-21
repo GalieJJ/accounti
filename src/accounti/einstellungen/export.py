@@ -173,6 +173,15 @@ def geschwaerzt(wert: Any, *, geheim: bool = False) -> Any:
     return wert
 
 
+def geschwaerzt_im_feld(feld: str, wert: Any) -> Any:
+    """``wert`` des Felds ``feld`` (Punktpfad im Abschnitt) zum Zeigen: wie
+    ``geschwaerzt`` — klingt ein Teil des Pfads nach Geheimnis, wird jeder Wert darin
+    ``***``. Für den Anhang der Verfahrensdokumentation und ``einstellungen verlauf``
+    (eine Heuristik für beide)."""
+    geheim = any(klingt_geheim(teil) for teil in feld.split("."))
+    return geschwaerzt(wert, geheim=geheim)
+
+
 def _einzeilig(text: str) -> str:
     """``text`` für eine Kommentarzeile: jedes Steuerzeichen, jeder Zeilenumbruch
     (auch U+2028/U+2029, die YAML als Umbruch liest) als sichtbares Escape."""

@@ -411,12 +411,15 @@ def zeigen(
         typer.echo(_yaml({name: teil["daten"]}), nl=False)
 
 
-def _wert(wert: Any) -> str:
+def _wert(wert: Any, feld: str) -> str:
+    """Ein Wert in ``verlauf`` — wie im Anhang der Verfahrensdokumentation ohne
+    Zugangsdaten (``export.geschwaerzt_im_feld``)."""
+    from accounti.einstellungen.export import geschwaerzt_im_feld
     from accounti.einstellungen.leser import normalform
 
     if wert is None:
         return "—"
-    return json.dumps(normalform(wert), ensure_ascii=False)
+    return json.dumps(normalform(geschwaerzt_im_feld(feld, wert)), ensure_ascii=False)
 
 
 @befehl.command("verlauf")
@@ -426,20 +429,22 @@ def verlauf(
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
-    """Versionen eines Abschnitts: Feld alt → neu, Person, Grund (ohne Geheimnisse)."""
+    """Versionen eines Abschnitts: Feld alt → neu, Person, Grund (ohne Geheimnisse:
+    Werte unter Schlüsseln, die nach Geheimnis klingen, und Passwörter in Adressen als
+    ***, wie im Anhang der Verfahrensdokumentation)."""
+    from accounti.einstellungen.export import geschwaerzt_im_feld
     from accounti.einstellungen.verlauf import verlauf as lade_verlauf
 
     _pruefe_abschnitt(abschnitt, config)
     with _sitzung(db) as s:
         versionen = lade_verlauf(s, abschnitt)
     if json_ausgabe:
-        _json_aus(
-            json.dumps(
-                [v.model_dump(mode="json") for v in versionen],
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        ausgabe = [v.model_dump(mode="json") for v in versionen]
+        for version in ausgabe:
+            for a in version["aenderungen"]:
+                for seite in ("alt", "neu"):
+                    a[seite] = geschwaerzt_im_feld(a["feld"], a[seite])
+        _json_aus(json.dumps(ausgabe, ensure_ascii=False, indent=2))
         return
     if not versionen:
         _zeile(
@@ -454,7 +459,7 @@ def verlauf(
             f"{v.person} ({v.quelle}{antrag}) — {v.grund}"
         )
         for a in v.aenderungen:
-            _echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
+            _echo(f"  {a.feld}: {_wert(a.alt, a.feld)} → {_wert(a.neu, a.feld)}")
 
 
 _STUFE = {
@@ -739,7 +744,8 @@ def uebernehmen(
 
 def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
     """Die Änderung des Antrags als „abschnitt.feld: alt → neu“ — alt ist die
-    Basisversion (ohne: der Stand der Datei), ohne Geheimfelder."""
+    Basisversion (ohne: der Stand der Datei), ohne Geheimfelder; Werte geschwärzt
+    wie in ``verlauf``."""
     from accounti.db.repo_einstellungen import lade_version
     from accounti.einstellungen.leser import datei_abschnitt, zum_speichern
     from accounti.einstellungen.pruefung import flach
@@ -758,10 +764,22 @@ def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
             if vorher.get(feld) == nachher.get(feld) or _geheim(abschnitt, feld):
                 continue
             zeilen.append(
-                f"{abschnitt}.{feld}: {_wert(vorher.get(feld))} → "
-                f"{_wert(nachher.get(feld))}"
+                f"{abschnitt}.{feld}: {_wert(vorher.get(feld), feld)} → "
+                f"{_wert(nachher.get(feld), feld)}"
             )
     return zeilen
+
+
+def _antrag_geschwaerzt(antrag: Antrag) -> dict[str, Any]:
+    """Der Antrag für ``antraege --json`` — die Daten seiner Änderungen geschwärzt wie
+    in ``verlauf`` (geheim klingende Schlüssel, Passwörter in Adressen)."""
+    from accounti.einstellungen.export import geschwaerzt
+
+    daten = antrag.model_dump(mode="json")
+    daten["aenderungen"] = [
+        {**a, "daten": geschwaerzt(a.get("daten"))} for a in daten["aenderungen"]
+    ]
+    return daten
 
 
 def _recht_text(antrag: Antrag) -> str:
@@ -824,7 +842,7 @@ def antraege(
                 json.dumps(
                     [
                         {
-                            **a.model_dump(mode="json"),
+                            **_antrag_geschwaerzt(a),
                             "aenderung": _aenderungen(s, config, a),
                         }
                         for a in liste

@@ -1307,6 +1307,33 @@ def test_antraege_ohne_steuerzeichen_grund_vor_der_aenderung(welt, monkeypatch):
     assert eintrag["antragsteller"] == "eve\x1b[2J"
 
 
+def test_antraege_schwaerzen_wie_verlauf(welt):
+    """Bau-Punkt P4c: Die Zeilen „abschnitt.feld: alt → neu“ eines Antrags
+    schwärzen wie ``verlauf`` (Passwort in der Adresse, geheim klingende Schlüssel)."""
+    connector = {
+        "name": "portal",
+        "typ": "json",
+        "basis_url": "https://jan:Url-Geheim@portal.example/api",
+        "kopfzeilen": {"X-Zugang": "Kopf-Geheim"},
+    }
+    welt.schreibe(MANDANT + ZAHLUNG)
+    _roher_antrag(
+        welt,
+        aenderungen=[
+            {
+                "abschnitt": "belegkanaele",
+                "basis": 0,
+                "daten": {"connectoren": [connector]},
+            }
+        ],
+    )
+    for json_ausgabe in ((), ("--json",)):
+        r = welt.run("einstellungen", "antraege", *json_ausgabe)
+        assert r.exit_code == 0, r.output
+        assert "Url-Geheim" not in r.output and "Kopf-Geheim" not in r.output
+        assert "https://jan:***@portal.example/api" in r.output
+
+
 def test_antrag_bestaetigen_zeigt_maskiert(welt, monkeypatch):
     """Vor der Code-Abfrage steht der Antrag maskiert; bestätigt wird er nicht (der
     Grund hat Steuerzeichen)."""
@@ -1347,6 +1374,76 @@ def test_entschiedener_antrag_ohne_steuerzeichen(welt):
     assert "⁦" not in r.output
     (eintrag,) = json.loads(r.output)
     assert eintrag["entscheidungsgrund"] == "nein\x1b[2J⁦"
+
+
+def test_verlauf_schwaerzt_wie_der_anhang(welt):
+    """Bau-Punkt P4c: ``verlauf`` zeigt alt → neu wie der Anhang der
+    Verfahrensdokumentation — Werte unter Schlüsseln, die nach Geheimnis klingen,
+    und Passwörter in Adressen als ``***`` (Text und ``--json``); ein Mahntext mit
+    Adresse und E-Mail bleibt; Steuer- und Bidi-Zeichen sichtbar maskiert."""
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    mahntext = "Fragen (siehe https://firma.example): buchhaltung@firma.example"
+    with welt.fabrik() as s:
+        fuege_version_an(
+            s,
+            "belegkanaele",
+            {
+                "connectoren": [
+                    {
+                        "name": "portal",
+                        "typ": "json",
+                        "basis_url": "https://jan:Url-Geheim@portal.example/api"
+                        "?token=Tok-Geheim&seite=1",
+                        "kopfzeilen": {
+                            "X-Zugang": "Kopf-Geheim",
+                            "Authorization": "Bearer Auth-Geheim",
+                        },
+                    }
+                ]
+            },
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        fuege_version_an(
+            s,
+            "versand",
+            {"smtp": {"host": "smtp.example", "zugang_token": "Pfad-Geheim"}},
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        fuege_version_an(
+            s,
+            "mahnwesen",
+            {"stufen": [{"name": "E‮X", "ab_tagen": 5, "text": mahntext}]},
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        s.commit()
+    geheim = ("Url-Geheim", "Tok-Geheim", "Kopf-Geheim", "Auth-Geheim", "Pfad-Geheim")
+    for abschnitt in ("belegkanaele", "versand", "mahnwesen"):
+        for json_ausgabe in ((), ("--json",)):
+            r = welt.run("einstellungen", "verlauf", abschnitt, *json_ausgabe, roh=True)
+            assert r.exit_code == 0, r.output
+            _ohne_steuerzeichen(r.output)
+            for wert in geheim:
+                assert wert not in r.output, (abschnitt, wert)
+    r = welt.run("einstellungen", "verlauf", "belegkanaele")
+    assert "https://jan:***@portal.example/api?token=***&seite=1" in r.output
+    assert '"X-Zugang": "***"' in r.output and '"Authorization": "***"' in r.output
+    r = welt.run("einstellungen", "verlauf", "versand", "--json")
+    (version,) = json.loads(r.output)
+    felder = {a["feld"]: a["neu"] for a in version["aenderungen"]}
+    assert felder == {"smtp.host": "smtp.example", "smtp.zugang_token": "***"}
+    r = welt.run("einstellungen", "verlauf", "mahnwesen")
+    assert mahntext in r.output and "E\\u202eX" in r.output
+    r = welt.run("einstellungen", "verlauf", "mahnwesen", "--json")
+    (version,) = json.loads(r.output)
+    (stufe,) = version["aenderungen"][0]["neu"]
+    assert stufe["text"] == mahntext and stufe["name"] == "E‮X"
 
 
 def test_verlauf_herkunft_und_geheimnisse_ohne_steuerzeichen(welt):
