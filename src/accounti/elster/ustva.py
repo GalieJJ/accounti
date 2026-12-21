@@ -14,6 +14,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy.orm import Session
 
@@ -480,6 +481,34 @@ def pruefe_weg(modus: Modus, uebermittler: Uebermittler | None) -> None:
         raise UebermittlungError(msg)
 
 
+def _heute_in_deutschland() -> date:
+    try:
+        return datetime.now(ZoneInfo("Europe/Berlin")).date()
+    except ZoneInfoNotFoundError:  # ohne Zeitzonendaten: Ortszeit des Servers
+        return date.today()
+
+
+def pruefe_sendejahr(jahr: int, modus: Modus, jetzt: datetime | None = None) -> None:
+    """Daten eines Jahres gehen erst ab dem 1. Januar dieses Jahres an ELSTER.
+
+    ELSTER gibt die Datenartversion eines neuen Anmeldungsjahres erst zum 01.01. frei;
+    vorher übermittelte Daten (auch eine Dauerfristverlängerung) werden nicht
+    verarbeitet und gelten als nicht abgegeben (ELSTER-Newsletter zu ERiC 45.2 vom
+    30.11.2026). Der Testmodus sendet nichts und bleibt möglich. Ohne ``jetzt`` zählt
+    der Kalendertag in Deutschland, nicht die Zeitzone des Servers (oft UTC).
+    """
+    if modus is Modus.PRUEFUNG:
+        return
+    heute = jetzt.date() if jetzt is not None else _heute_in_deutschland()
+    beginn = date(jahr, 1, 1)
+    if heute < beginn:
+        msg = (
+            f"Daten für {jahr} nimmt ELSTER erst ab dem {beginn:%d.%m.%Y} an — vorher "
+            "übermittelt gelten sie als nicht abgegeben; bis dahin nur --test"
+        )
+        raise UebermittlungError(msg)
+
+
 def pruefe_testlauf(
     session: Session, art: Meldeart, uebermittler: Uebermittler
 ) -> None:
@@ -570,6 +599,7 @@ def fuehre_aus(
     jetzt: datetime | None = None,
 ) -> Uebermittlung:
     """Interne Prüfung, dann prüfen (Testmodus) oder senden — und protokollieren."""
+    pruefe_sendejahr(jahr, modus, jetzt)
     intern = pruefe_datensatz(xml, testfall=modus is not Modus.ECHT)
     fehler_intern = [b for b in intern if b.schweregrad is Schweregrad.FEHLER]
     ergebnis: Ergebnis | None = None

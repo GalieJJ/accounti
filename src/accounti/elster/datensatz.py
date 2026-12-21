@@ -12,7 +12,11 @@ Aufbau nach ERiC-Entwicklerhandbuch 43.3.2.0 (Kap. 5.1, 6.5, 8.1, 8.5)::
         <Nutzdaten><Anmeldungssteuern version="2026"
             xmlns="http://finkonsens.de/elster/elsteranmeldung/ustva/v2026">
           Erstellungsdatum, DatenLieferant, Steuerfall/Umsatzsteuervoranmeldung (Jahr,
-          Zeitraum, Steuernummer, Kz09 = Hersteller-ID, Kennzahlen aufsteigend)
+          Zeitraum, Steuernummer, [Kz09 = Hersteller-ID], Kennzahlen aufsteigend)
+
+Kz 09 gibt es nur bis zum Anmeldungszeitraum 2026 (``mit_kz09``): Ab 2027 bietet ELSTER
+sie nicht mehr an (ELSTER-Newsletter vom 07.05.2026); sonst ändern sich 2027 nur die
+Jahreszahlen, die Kennzahlen bleiben die des Vordrucks 2026.
 
 Bemessungsgrundlagen in vollen Euro, Steuerbeträge mit Punkt und zwei Nachkommastellen.
 Die amtlichen XML-Schemas liegen nur im ERiC-Paket; mit ERiC prüft ERiC selbst, ohne
@@ -41,6 +45,18 @@ _ZEITRAEUME = {f"{m:02d}" for m in range(1, 13)} | {"41", "42", "43", "44"}
 
 def ustva_ns(jahr: int) -> str:
     return f"http://finkonsens.de/elster/elsteranmeldung/ustva/v{jahr}"
+
+
+KZ09_BIS = 2026  # letzter Anmeldungszeitraum mit Kz 09
+
+
+def mit_kz09(jahr: int) -> bool:
+    """Gehört Kz 09 (Hersteller-ID) in den Steuerfall dieses Jahres?"""
+    return jahr <= KZ09_BIS
+
+
+def _kz09(jahr: int, kopf: Kopf) -> list[str]:
+    return [_e("Kz09", kopf.hersteller_id)] if mit_kz09(jahr) else []
 
 
 def datenart_version(jahr: int) -> str:
@@ -152,7 +168,7 @@ def ustva_xml(
         _e("Jahr", str(zeitraum.jahr)),
         _e("Zeitraum", zeitraum.elster_code),
         _e("Steuernummer", steuernummer),
-        _e("Kz09", kopf.hersteller_id),
+        *_kz09(zeitraum.jahr, kopf),
     ] + [_e(f"Kz{kz:02d}", _betrag(kz, werte[kz])) for kz in sorted(werte)]
     steuerfall = "\n".join(
         ["<Umsatzsteuervoranmeldung>", *felder, "</Umsatzsteuervoranmeldung>"]
@@ -175,7 +191,7 @@ def dauerfrist_xml(
     felder = [
         _e("Jahr", str(jahr)),
         _e("Steuernummer", steuernummer),
-        _e("Kz09", kopf.hersteller_id),
+        *_kz09(jahr, kopf),
     ]
     if berichtigt:
         felder.append(_e("Kz10", "1"))
@@ -290,7 +306,13 @@ class _Pruefung:
                 f"Empfänger-Finanzamt {self.finanzamt} passt nicht zur "
                 f"Steuernummer ({finanzamtsnummer(stnr)})"
             )
-        if "Kz09" not in felder:
+        if jahr.isdigit() and not mit_kz09(int(jahr)):
+            if "Kz09" in felder:
+                self.fehler(
+                    f"Kz09 gibt es ab {KZ09_BIS + 1} nicht mehr — im Datensatz {jahr} "
+                    "weglassen"
+                )
+        elif "Kz09" not in felder:
             self.fehler("Kz09 (Hersteller-ID) fehlt — Pflichtfeld")
         elif hersteller is not None and felder["Kz09"] != hersteller:
             self.fehler("Kz09 und HerstellerID weichen voneinander ab")
