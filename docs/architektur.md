@@ -341,7 +341,11 @@ Die Mechanik hinter den Prinzipien 6 und 7.
   gemeinsames Abschlussprotokoll, `sperre_am`. *(vorhanden)*
 - `verfahrensdoku.py` — Verfahrensdokumentation aus Konfiguration, Datenbank, Systemdatenbank
   (Benutzer, Rollen, Freigabewege) und Code-Standards (GoBD Rz. 151 ff.), Markdown/PDF,
-  Fassung im Journal. *(vorhanden)*
+  Fassung mit Stichtag im Journal. Zu einem Stichtag (`--stichtag`, Standard heute) liest sie die
+  Einstellungen der Datenbank der Sitzung bis zum Ende des Tages (`einstellungen.zum_stichtag`)
+  und hängt die Änderungen der Einstellungen bis dahin an (`einstellungen.verlauf`, Journal
+  `einstellung_standards`); Benutzer, Mengen und Datei-Abschnitte nach heutigem Stand.
+  *(vorhanden)*
 
 Befehle: `accounti pruefen`, `nachfordern`, `journal`, `buchung`, `periode`,
 `verfahrensdoku`; `korrigiere`, `bestaetige`, `review` aus `cli.py` nutzen `storno.py`.
@@ -436,7 +440,7 @@ Die Rechenlogik liegt in `steuer/`; hier kommen Datensatz, Abgabe und Nachweis d
 - `uebermittlung.py` — Schnittstelle `Uebermittler` (`pruefe`, `sende`), `AttrappenUebermittler`, Auswahl: ERiC nur mit Bibliothek, Zertifikat und PIN-Datei. *(vorhanden)*
 - `eric.py` — ERiC über ctypes (Mt-API: Instanz, Zertifikat, `EricMtBearbeiteVorgang` mit EBV-8 zum Prüfen und EBV-6 zum Senden, Transferticket und PDF; Plugins aus `plugins2`). *(vorhanden, nicht gegen ELSTER erprobt)*
 - `pin.py` — Zertifikats-PIN mit dem Tresor aus `bank/` verschlüsselt in einer Datei außerhalb der Datenbank. *(vorhanden)*
-- `freigabe.py` — Freigabe durch einen Menschen, gebunden an den Hash der Formularwerte, einmal verwendbar. *(vorhanden)*
+- `freigabe.py` — Freigabe durch einen Menschen, gebunden an den Hash der Formularwerte; eine erfolgreiche Abgabe verbraucht jede Freigabe derselben Werte bis zur genutzten (`unverbrauchte`). Mit `elster.vier_augen` zwei Personen (`person_fuer_freigabe`: Benutzer aus dem Einmalcode, sonst Anmeldename; Vermerk in `hinweise`), `stand_der_freigaben` für Anzeigen. *(vorhanden)*
 - `protokoll.py` — Tabelle `steuermeldung_protokolle`: Datensatz, Ticket, Zeitpunkt, Ergebnis, Prüfbericht, Serverantwort; nur anfügen, Hash-Kette, SQLite-Trigger, Datensatz und PDF im Belegarchiv; `pruefe_protokoll()` findet Lücken, Änderungen und veränderte Archivdateien. Eine berichtigte Anmeldung tritt daneben. *(vorhanden)*
 - `zahllast.py` — Zahllast als Eigenbeleg, Buchung 1780 (SKR04 3820) an Kreditor „Finanzamt“ und offener Posten zur Abgabefrist, Erstattung als Forderung; Berichtigung bucht die Differenz und verrechnet sie mit dem offenen Posten; Sondervorauszahlung auf 1781/3830; `buche_fehlende` holt gescheiterte Buchungen nach. *(vorhanden)*
 - `ustva.py` — Ablauf vorbereiten → freigeben → übermitteln (Testmodus, Testfall, echt; Testmodus beim ersten Lauf, Attrappe nie echt). *(vorhanden)*
@@ -666,11 +670,11 @@ Fachbegriffe bleiben deutsch. CSV, CLI und E-Mails bleiben deutsch.
   `opos verbuchen`, `periode schliessen`; Art `aufgaben`: `aufgaben lauf`, `nachfordern`.
 - `protokoll.py` — Schwärzung (IBAN, E-Mail, Token, Passwörter in URLs) an jedem Handler.
 
-### `einstellungen/` *(teilweise — [Baustein 10c](specs/2026-10-26-oberflaeche-einrichtung.md), Paket P4)*
+### `einstellungen/` *(vorhanden — [Baustein 10c](specs/2026-10-26-oberflaeche-einrichtung.md), Paket P4)*
 
 Wo Einstellungen leben, wie sie gelesen und geschrieben werden. Paket P4a bringt das Lesen,
-P4b das Schreiben mit Anträgen und Geheimnissen samt CLI (`befehle/einstellungen.py`); Export,
-Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldungen folgen mit P4c.
+P4b das Schreiben mit Anträgen und Geheimnissen samt CLI (`befehle/einstellungen.py`), P4c den
+Export, die Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldungen.
 
 - **`leser.py`** — `lies_abschnitt(pfad, name)` ist der einzige Weg an einen Abschnitt der
   Konfiguration; jeder Lader (`lade_firma`, `lade_elster`, …) ruft ihn und validiert wie bisher
@@ -686,7 +690,10 @@ Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldungen folgen 
   `init_db` — eine nicht erreichbare Datenbank hält `/gesellschaft`, Wechsel und Abmelden
   nicht auf). Ohne Stand (Unit-Tests, Werkzeuge): nur die Datei. Eine fehlende Datei ist ein leerer Startwert. Ein
   Web-Stand ohne Bindung und ein Pfad einer anderen Gesellschaft lesen keine
-  Datenbank-Abschnitte (fail-closed). `${…}` kommt nur aus der Datei.
+  Datenbank-Abschnitte (fail-closed). `${…}` kommt nur aus der Datei. `zum_stichtag(quelle,
+  stichtag)` öffnet für einen Block einen Stand mit den Versionen bis zum Stichtag — mit den
+  Grenzen des umgebenden Stands (Konfiguration der Gesellschaft, fremde Pfade, Kürzel), für die
+  Verfahrensdokumentation.
 - **`inventar.py`** — Daten: Abschnitte (Datenbank, nur Datei, nur Datenbank), Betriebs-,
   Geheim-, Perioden-, Konto- und meldepflichtige Felder, Modell je Abschnitt, gelesene
   Abschnitte je Lader (`LADER`, auch mittelbar — Strukturtests in
@@ -716,7 +723,15 @@ Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldungen folgen 
   ohne Betriebs-, Platzhalter- und Geheimfelder) und `pruefe_alles` für `einstellungen pruefen`
   (Befunde je Stufe, ohne Werte); `abweichungen` für die Startmeldung von `serve`.
 - **`verlauf.py`** — je Version die Felder alt → neu gegenüber der vorigen Version desselben
-  Abschnitts, ohne Geheimfelder (`einstellungen verlauf`).
+  Abschnitts, ohne Geheimfelder (`einstellungen verlauf`, Anhang der Verfahrensdokumentation
+  mit `bis=`).
+- **`export.py`** — `exportiere(s, pfad)`: die wirksamen Abschnitte als eine YAML
+  (`einstellungen export`, Rückweg zur Datei) in der Reihenfolge der Beispielkonfiguration, je
+  Abschnitt die Herkunft als Kommentar; Geheimnisse als `${ACCOUNTI_GEHEIMNIS_…}`, Klartext in
+  Geheimfeldern und unter Schlüsseln, die nach Geheimnis klingen, ebenso (`klingt_geheim`),
+  Passwörter und Token in Adressen geschwärzt (`ohne_zugang`); `geschwaerzt` macht dasselbe für
+  Werte, die angezeigt werden (Anhang der Verfahrensdokumentation). Kein Anker, kein Alias,
+  Steuer- und Bidi-Zeichen nur als Escape.
 
 ## Datenmodell
 

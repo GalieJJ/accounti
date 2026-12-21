@@ -135,15 +135,17 @@ Dazu aus 10c, Paket 1 ([Spec 10c](specs/2026-10-26-oberflaeche-einrichtung.md),
 [Plan](plans/2026-10-28-oberflaeche-p1-design.md)): ein eigenes Design-System (Token hell und
 dunkel, Komponenten, Musterseite, Symbole) und ein neues Seitengerüst mit Seitenleiste, unterer
 Leiste für das Handy, Gesellschaft mit Kennfarbe, Hilfe je Bereich, Fehlerseiten und „Mein Konto“
-mit den Anzeige-Vorlieben; die bestehenden Seiten sind umgestellt. Dazu aus 10c, Paket P4
-(Einstellungen: Fachkern und CLI, [Plan](plans/2026-10-26-oberflaeche-p4-einstellungen-kern.md);
-P4a und P4b): Einstellungen je Gesellschaft in der Datenbank, nur anfügend versioniert mit
-Journal und Hash-Kette; die YAML bleibt Startwert und kann Abschnitte festlegen; Betriebswerte
-nur aus Datei und Umgebung; ein Abschnittsleser für alle Lader mit einem Stand je Befehl bzw.
-Anfrage; Periodenwerte mit Sperren; Lockerungen von Kontrollen nur auf Antrag mit zweiter
-Person; Geheimnisse im Tresor; `accounti einstellungen` (zeigen, setzen, verlauf, pruefen,
-uebernehmen, geheimnis, antraege). Offen aus P4 (P4c): Export, Verfahrensdokumentation zum
-Stichtag, Vier-Augen-Prinzip für Steuermeldungen. Offen aus 10c: Übersicht „Heute zu tun“ (P2),
+mit den Anzeige-Vorlieben; die bestehenden Seiten sind umgestellt. **Paket P4 aus 10c
+(Einstellungen: Fachkern und CLI) ist fertig**
+([Plan](plans/2026-10-26-oberflaeche-p4-einstellungen-kern.md); P4a, P4b, P4c): Einstellungen je
+Gesellschaft in der Datenbank, nur anfügend versioniert mit Journal und Hash-Kette; die YAML
+bleibt Startwert und kann Abschnitte festlegen; Betriebswerte nur aus Datei und Umgebung; ein
+Abschnittsleser für alle Lader mit einem Stand je Befehl bzw. Anfrage; Periodenwerte mit
+Sperren; Lockerungen von Kontrollen nur auf Antrag mit zweiter Person; Geheimnisse im Tresor;
+`accounti einstellungen` (zeigen, setzen, verlauf, pruefen, uebernehmen, export, geheimnis,
+antraege); Verfahrensdokumentation zum Stichtag mit Anhang der Änderungen; Vier-Augen-Prinzip
+für Steuermeldungen (`elster.vier_augen`). Die Seiten dazu folgen mit P5, Benutzer mit P6, der
+Assistent mit P7. Offen aus 10c: Übersicht „Heute zu tun“ (P2),
 neue Bedienung der Prüfschlange (P3), Einstellungen im Browser (P5), Benutzerverwaltung (P6) und
 der Einrichtungsassistent (P7). Offen (10b, Teil 2): BWA mit
 Vorjahresvergleich im Einklang mit der EÜR, Summen- und Saldenliste, Kontenblätter mit Absprung

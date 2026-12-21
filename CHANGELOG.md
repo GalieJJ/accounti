@@ -8,6 +8,38 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Vier-Augen-Prinzip für Steuermeldungen** (Baustein 10c, Paket P4c; `elster.vier_augen`,
+  Standard aus): USt-Voranmeldung und Dauerfristantrag brauchen dann zwei Freigaben derselben
+  Werte von zwei verschiedenen Personen mit dem Recht „Steuermeldungen freigeben“
+  (`freigeber`). Mit Benutzern zählt die per Einmalcode bestätigte Person, ohne Benutzer der
+  Anmeldename am Rechner — `--von` zählt dann nicht als Person (ein anderer Name als der
+  Anmeldename ist ein Fehler). Dieselbe Person ein zweites Mal wird abgewiesen („… hat bereits
+  freigegeben — eine zweite Person muss freigeben“), nach der ersten Freigabe sagt die CLI, dass
+  die zweite Person fehlt (`ustva freigeben` nennt den Befehl dafür), die Abgabe verlangt beide
+  („erst eine Freigabe — …“) und nennt im Protokoll „A und B“. Einschalten ist K2 und mit eingerichteten Benutzern nur
+  möglich, wenn es zwei aktive Personen mit dem Recht gibt („Vier-Augen braucht eine zweite
+  Person …“); Ausschalten, KI-Schwelle senken und Prüfregeln abschalten sind bei aktivem
+  Schalter Lockerungen (Antrag, zweite Person). `einstellungen pruefen` empfiehlt den Schalter,
+  wenn es zwei solche Personen gibt. Eine Freigabe von vor dem Einschalten zählt nicht (sie
+  trägt keinen Vermerk). Ohne Schalter genügt eine Freigabe wie bisher.
+- **`accounti einstellungen export [--ziel DATEI] [--ueberschreiben]`** (P4c): die wirksamen
+  Einstellungen als eine YAML, Rückweg zur Datei — mit `einstellungen: {quelle: datei}`
+  ergibt sie dieselben Werte. Je Abschnitt ein Kommentar zur Herkunft (Datenbank mit Version,
+  Datum und Person; Datei; festgelegt); Geheimnisse und Klartext in Geheimfeldern als
+  `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis, `elster.pin` nur als Kommentar, Passwörter und
+  Token in Adressen geschwärzt, Werte mit Steuer- oder Bidi-Zeichen als Escape. Ohne `--ziel`
+  auf stdout; `--ziel` legt eine neue Datei mit Rechten `0600` an (eine vorhandene ersetzt nur
+  `--ueberschreiben`, atomar). Keine Rechteprüfung, wie `einstellungen zeigen`. Die
+  Downgrade-Meldung der Migration `83dfa5750c7f` nennt den Befehl.
+- **`accounti verfahrensdoku --stichtag JJJJ-MM-TT`** (P4c, Standard heute): die
+  Einstellungen, wie sie am Ende des Stichtags galten, mit neuem Anhang „Änderungen der
+  Einstellungen“ (je Feld Datum, Abschnitt und Version, alt → neu, Person, Grund, Quelle,
+  Antrag; geänderte Standards als „Standard (Programmstand)“; Geheimnisse nie, Zugangsdaten in
+  Werten geschwärzt, Freitext maskiert). Neue Zeilen „Einstellungen (Quelle je Abschnitt)“ und
+  „Steuermeldungen: Vier-Augen-Prinzip ja/nein“. Bei einem Stichtag vor heute sagt der Kopf,
+  was nach heutigem Stand beschrieben ist (Benutzer, Rollen, Mengen, Datei-Abschnitte); ein
+  Stichtag in der Zukunft endet mit Exit 1. Die Fassung im Journal trägt den Stichtag, die
+  Änderungshistorie zeigt ihn.
 - **Einstellungen in der Datenbank: Schreiben, Anträge, Geheimnisse** (Baustein 10c, Paket
   P4b): `accounti einstellungen zeigen|setzen|verlauf|pruefen|uebernehmen|geheimnis|antraege`.
   Jede Änderung ist eine neue, nur anfügende Version des Abschnitts mit Person, Grund, Quelle und
@@ -462,6 +494,16 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Geändert
 
+- **Eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte bis zur genutzten**
+  (USt-VA und Dauerfristantrag, P4c, D19) — auch ohne `elster.vier_augen`: Eine ältere, doppelte
+  Freigabe erlaubt keine zweite Abgabe mehr; nach einer Abgabe braucht eine berichtigte
+  Anmeldung eine neue Freigabe. `ustva freigeben` verlangt `--von` nicht mehr als Option, sondern
+  meldet ohne Schalter selbst „Wer gibt frei? Name angeben (--von)“ (Exit 2 wie bisher).
+- `ohne_passwort` schwärzt Passwörter mit „@“ bis zum letzten „@“ und dazu
+  `password|passwort|passwd|pwd=` in der Abfrage — in `einstellungen export`, `gesellschaft
+  zeigen`, `sicherung` und `db upgrade` (P4c).
+- Die Verfahrensdokumentation zeigt Namen in den Tabellen der Rollen, Freigeber, Perioden und
+  gelernten Regeln maskiert (Steuer- und Bidi-Zeichen als Escape, P4c).
 - `accounti journal pruefen` vergleicht Einstellungsänderungen, Anträge und festgehaltene
   Standards feldweise — ihre Einträge tragen nur die geänderten Felder (Baustein 10c, P4b).
 - **`liste.pfad` und `datei.pfad` eines Beleg-Connectors müssen relativ zu `basis_url` sein**

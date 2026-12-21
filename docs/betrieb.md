@@ -208,9 +208,8 @@ accounti einstellungen geheimnis liste
 accounti einstellungen antraege [--alle] [--json]
 accounti einstellungen antraege bestaetigen NR
 accounti einstellungen antraege ablehnen NR --grund "…"
+accounti einstellungen export [--ziel DATEI] [--ueberschreiben]
 ```
-
-`export` (vollständige YAML aller wirksamen Abschnitte) kommt mit P4c.
 
 `ZIEL` mit Punkt ist ein Feld; `WERT` ist ein YAML-Wert, Text bleibt Text, wo das Feld Text
 erwartet (`buchhaltung.bank_konto 1200` bleibt `"1200"`). Listen und Zuordnungen gehen nur als
@@ -241,6 +240,21 @@ Gesellschaft dabei nicht lesbar, steht dort „Einstellungen <kürzel>: nicht pr
 einstellungen pruefen“ (ohne Ursache, die eine URL mit Kennwort enthalten kann), und der Server
 startet trotzdem; Anfragen an diese Gesellschaft scheitern, bis sie wieder lesbar ist. Den
 Datei-Stand übernimmt `accounti einstellungen uebernehmen --aus-datei [ABSCHNITT] --grund "…"`.
+
+**Export — der Rückweg zur Datei.** `accounti einstellungen export --ziel DATEI` schreibt die
+wirksamen Einstellungen aller Abschnitte als eine YAML (ohne `--ziel` auf stdout), je Abschnitt
+mit einem Kommentar zur Herkunft („# elster: Datenbank, Version 3 vom 12.10.2026, jan“).
+Zusammen mit `einstellungen: {quelle: datei}` ergibt sie dieselben Werte — so geht eine
+Gesellschaft zurück zur Konfiguration als Code oder auf einen Stand vor dem Update
+(Downgrade der Migration). Geheimnisse stehen nie im Export: Ein `${VAR}` der Datei bleibt,
+ein Geheimnis der Datenbank oder Klartext in einem Geheimfeld wird `${ACCOUNTI_GEHEIMNIS_…}`
+mit Hinweis (die Variable vor dem Start setzen), `elster.pin` steht nur als Kommentar mit dem
+Weg über `elster.eric.pin_datei`; Passwörter und Token in Adressen werden `***`. Werte wie IBAN
+und Steuernummer stehen darin wie in `einstellungen zeigen` — die Datei ist so vertraulich wie
+die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte `0600`, folgt keinem Link);
+eine vorhandene ersetzt `--ueberschreiben` in einem Schritt. Eine Rechteprüfung gibt es nicht,
+wie bei `zeigen`. **Grenze:** Ein Geheimnis unter einem neutralen Feld ohne Adressform (etwa
+ein Kennwort im Host) erkennt der Export nicht.
 Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
 Version, ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst
 nicht lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`),
@@ -251,7 +265,12 @@ nur die Datenbank.
 **Verlauf.** Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts
 wird überschrieben oder gelöscht (Organisationsunterlagen, § 147 Abs. 1 Nr. 1 AO, 10 Jahre).
 `accounti einstellungen verlauf ABSCHNITT` zeigt je Version die Felder alt → neu (ohne
-Geheimnisse). Werte, die vom Zeitraum abhängen, tragen ein „ab“:
+Geheimnisse). `accounti verfahrensdoku --stichtag JJJJ-MM-TT` dokumentiert den Stand, der am
+Ende des Stichtags galt, samt Anhang „Änderungen der Einstellungen“ bis dahin (auch geänderte
+Standards als „Standard (Programmstand)“, Zugangsdaten geschwärzt); die Datei hat keinen
+eigenen Verlauf — Abschnitte aus der Datei zeigen den heutigen Stand. Einen nachvollziehbaren
+Ausgangsstand hält `einstellungen uebernehmen --aus-datei --grund "Ausgangsstand"` fest. Werte,
+die vom Zeitraum abhängen, tragen ein „ab“:
 
 ```yaml
 elster:
@@ -282,11 +301,12 @@ Wechsel deshalb mit `--ab` ab dem ersten Zeitraum setzen, für den er gelten sol
 
 **Bestätigung.** Mit eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle
 `verwalter` und den Einmalcode (`ACCOUNTI_EINMALCODE` für Skripte); ein Fachfehler kommt vor
-der Code-Abfrage, der Code bleibt dann unverbraucht. Wer bei aktivem `zahlung.vier_augen` eine
-Kontrolle abschwächt (Vier-Augen aus, Freigeberliste erweitern, Höchstbetrag anheben, Ersteller
-darf freigeben), stellt einen Antrag; eine zweite Person mit dem Recht der Kontrolle
-(`zahlung_freigeben`, „Zahlungsläufe freigeben“) bestätigt ihn mit ihrem Code (`accounti
-einstellungen antraege bestaetigen NR`) innerhalb von 7 Tagen. Das Recht leitet accounti beim
+der Code-Abfrage, der Code bleibt dann unverbraucht. Wer bei aktivem `zahlung.vier_augen` bzw.
+`elster.vier_augen` eine Kontrolle abschwächt (Vier-Augen aus, Freigeberliste erweitern,
+Höchstbetrag anheben, Ersteller darf freigeben bzw. KI-Schwelle senken, Prüfregeln abschalten),
+stellt einen Antrag; eine zweite Person mit dem Recht der Kontrolle (`zahlung_freigeben`,
+„Zahlungsläufe freigeben“, bzw. `steuer_freigeben`, „Steuermeldungen freigeben“) bestätigt ihn
+mit ihrem Code (`accounti einstellungen antraege bestaetigen NR`) innerhalb von 7 Tagen. Das Recht leitet accounti beim
 Bestätigen aus der Kontrolle ab (nicht aus dem gespeicherten Antrag) und bewertet die Stufe der
 Änderung dabei neu. Vor der Code-Abfrage stehen der Grund, jedes Feld alt → neu und der Anfang
 des Inhalts-Hashs; ändert sich der Abschnitt vorher, ist der Antrag veraltet. Ablehnen kann
@@ -294,6 +314,22 @@ jede Person mit dem Recht der Kontrolle, zurückziehen die antragstellende Perso
 (`verwalter`). Ohne Benutzer gilt der
 Anmeldename als Person — auch dann bestätigt dieselbe Person nicht ihren eigenen Antrag. Gibt es
 keine zweite Person, bleibt nur die Festlegung in der Datei.
+
+**Vier-Augen für Steuermeldungen** (`elster.vier_augen`, Standard aus): USt-VA und
+Dauerfristantrag brauchen dann zwei Freigaben derselben Werte von zwei verschiedenen Personen;
+abgegeben wird erst danach, im Protokoll stehen beide („A und B“). Mit eingerichteten Benutzern
+zählt die Person, die ihr Einmalcode bestätigt (Rolle `freigeber`; `--von` wählt nur, wessen
+Code gefragt wird), ohne Benutzer der Anmeldename am Rechner — `--von` zählt dann nicht, ein
+anderer Name ist ein Fehler, und die zweite Person meldet sich selbst an. Einschalten
+(`einstellungen setzen elster.vier_augen true --grund …`) ist K2 und geht mit Benutzern nur,
+wenn es zwei aktive Personen mit `steuer_freigeben` gibt — sonst bliebe jede Meldung vor der
+Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt. Ausschalten
+ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
+verbraucht eine erfolgreiche Abgabe jede Freigabe derselben Werte bis zur genutzten — eine
+ältere, doppelte Freigabe trägt keine zweite Abgabe. **Grenze:** Wer die CLI ohne Registry
+mit einer eigenen `--config` und `einstellungen.quelle: datei` aufruft, übergeht den Schalter
+der Datenbank wie jeden anderen Wert (der Aufrufer der CLI ist Betreiber; mit Registry und
+Benutzern verhindert accounti das); das Übermittlungsprotokoll zeigt dann, wer allein freigab.
 
 Änderungen an `mandant.bank`, `elster.finanzamt.iban`, `zahlung.auftraggeber` und den
 Kontrollen des Zahlungsverkehrs (`vier_augen`, `ersteller_darf_freigeben`, `freigeber`,
@@ -653,7 +689,7 @@ accounti sicherung wiederherstellen DATEI --db postgresql+psycopg://…/leer --a
   liegen nur als Chiffrat in der Sicherung: Entschlüsseln lassen sie sich nur mit
   **demselben** `ACCOUNTI_SCHLUESSEL` und in einer Gesellschaft mit demselben Kürzel (sonst
   `einstellungen geheimnis setzen` neu). Die Konfigurationsdatei selbst ist nicht in der
-  Sicherung.
+  Sicherung — wer sie mitsichern will, legt `accounti einstellungen export --ziel …` daneben.
 - **Im laufenden Betrieb:** alle Tabellen werden in einer Lese-Transaktion gelesen
   (PostgreSQL `REPEATABLE READ READ ONLY`) — die Sicherung ist ein Stand, auch wenn `app`
   und `lauf` gerade schreiben. Eine SQLite-Datei kopiert accounti zuerst mit der
