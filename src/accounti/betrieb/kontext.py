@@ -193,6 +193,39 @@ _SCHEMA = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
 # bleibt, Prüfung P4c verhalten-2)
 _ZUGANG_IM_TEXT = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/?#@]*:)([^\s/?#@]+)@")
 _NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+# Leerraum neben einem Doppelpunkt („Fragen: …“) — so schreibt man Sätze, keine
+# Zugangsdaten
+_SATZ = re.compile(r"\s:|:\s")
+
+
+def _ganze_adresse(kern: str) -> int | None:
+    """Ende von „schema://“, wenn ``kern`` (ohne Leerraum an den Enden) als Ganzes eine
+    Adresse ist; ``None``: ein Text. Ohne Schema am Anfang ein Text, ohne Leerraum eine
+    Adresse. Mit Leerraum (Gegenprüfung der Behebung P4c, code-n1/code-n3) eine
+    Adresse, wenn ihre Zugangsdaten ein Passwort haben — Leerraum in Benutzer und
+    Passwort nimmt SQLAlchemy an —, außer sie lesen sich wie ein Satz (``_SATZ``) und
+    der erste Doppelpunkt hat selbst Leerraum daneben („https://pay.example — Fragen:
+    a@firma.example“) oder davor stehen Zugangsdaten ohne Leerraum
+    („https://u:pw@rechner — Fragen: a@firma.example“). Im Zweifel die Adresse: dann
+    wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen."""
+    schema = _SCHEMA.match(kern)
+    if schema is None:
+        return None
+    rest = kern[schema.end() :]
+    if not any(z.isspace() for z in rest):
+        return schema.end()
+    ende = ende_der_zugangsdaten(rest)
+    zugang = "" if ende is None else rest[:ende]
+    benutzer, doppelpunkt, passwort = zugang.partition(":")
+    if not (doppelpunkt and passwort):
+        return None  # kein Passwort: ein Text, auch die Abfrage dort bleibt
+    if _SATZ.search(zugang) is not None and (
+        benutzer[-1:].isspace()
+        or passwort[:1].isspace()
+        or _ZUGANG_IM_TEXT.match(kern) is not None
+    ):
+        return None
+    return schema.end()
 
 
 def ohne_passwort(
@@ -203,11 +236,12 @@ def ohne_passwort(
     Abfrage mit Passwort-Bedeutung (``PASSWORT_ABFRAGE`` und ``abfrage``). Alles andere
     bleibt, wie es ist (Prüfung P4c verhalten-2, sicher-3):
 
-    - Ist der ganze Wert eine Adresse (Schema, kein Leerraum), enden die
-      Zugangsdaten wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder
-      Doppelpunkt vor einem „@“ in Pfad, Abfrage oder Fragment ist kein Passwort.
-    - In einem Text mit Leerraum nur „schema://benutzer:passwort@“, beide ohne
-      Leerraum, „/“, „?“, „#“, „@“; die Abfrage dort bleibt.
+    - Ist der ganze Wert eine Adresse (``_ganze_adresse``: Schema am Anfang, Leerraum
+      höchstens an den Enden oder in Benutzer und Passwort), enden die Zugangsdaten
+      wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder Doppelpunkt vor einem
+      „@“ in Pfad, Abfrage oder Fragment ist kein Passwort.
+    - In einem Text nur „schema://benutzer:passwort@“, beide ohne Leerraum, „/“, „?“,
+      „#“, „@“; die Abfrage dort bleibt.
 
     Mit ``platzhalter`` bleibt ein Passwort, das nur ``${VAR}`` ist (Export: die
     Variable der Datei)."""
@@ -215,10 +249,13 @@ def ohne_passwort(
     def schwarz(wert: str) -> str:
         return wert if platzhalter and _NUR_VARIABLE.fullmatch(wert) else "***"
 
-    schema = _SCHEMA.match(adresse)
-    if schema is None or any(z.isspace() for z in adresse):
+    kern = adresse.strip()
+    anfang = _ganze_adresse(kern)
+    if anfang is None:
         return _ZUGANG_IM_TEXT.sub(lambda t: f"{t[1]}{schwarz(t[2])}@", adresse)
-    vorn, rest = adresse[: schema.end()], adresse[schema.end() :]
+    links = adresse[: len(adresse) - len(adresse.lstrip())]
+    rechts = adresse[len(adresse.rstrip()) :]
+    vorn, rest = kern[:anfang], kern[anfang:]
     ende = ende_der_zugangsdaten(rest)
     if ende is not None:
         benutzer, doppelpunkt, passwort = rest[:ende].partition(":")
@@ -227,7 +264,8 @@ def ohne_passwort(
         else:
             vorn += rest[:ende]
         vorn, rest = vorn + "@", rest[ende + 1 :]
-    return vorn + _ohne_geheime_abfrage(rest, PASSWORT_ABFRAGE | abfrage, schwarz)
+    geheim = _ohne_geheime_abfrage(rest, PASSWORT_ABFRAGE | abfrage, schwarz)
+    return links + vorn + geheim + rechts
 
 
 def _ohne_geheime_abfrage(

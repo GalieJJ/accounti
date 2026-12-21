@@ -194,19 +194,21 @@ def test_kontext_endet_mit_dem_befehl(umgebung):
     assert aktueller_kontext().gesellschaft is None
 
 
-def test_gesellschaft_liste_und_zeigen_ohne_passwort(umgebung, monkeypatch):
+# mit Leerzeichen im Passwort: Gegenprüfung der Behebung P4c, code-n1
+@pytest.mark.parametrize("passwort", ["streng-geheim", "streng geheim"])
+def test_gesellschaft_liste_und_zeigen_ohne_passwort(umgebung, monkeypatch, passwort):
     text = umgebung.registry.read_text(encoding="utf-8").replace(
         f"datenbank: '{umgebung.db['b']}'",
         "datenbank: 'postgresql+psycopg://accounti:${PG_TEST_PW}@db/b'",
     )
     umgebung.registry.write_text(text, encoding="utf-8")
-    monkeypatch.setenv("PG_TEST_PW", "streng-geheim")
+    monkeypatch.setenv("PG_TEST_PW", passwort)
     r = run("gesellschaft", "liste")
     assert r.exit_code == 0, r.output
     assert "Alpha Papier GmbH" in r.output and "Beta Rahmen KG" in r.output
-    assert "streng-geheim" not in r.output
+    assert "geheim" not in r.output
     r = run("gesellschaft", "zeigen", "b")
-    assert "streng-geheim" not in r.output
+    assert "geheim" not in r.output
     assert "accounti:***@db/b" in r.output
     # Baustein 10c P4 (M2, D5): Kontenrahmen und Wirtschaftsjahr kommen aus der
     # Datenbank von b — ist sie nicht erreichbar, zeigt zeigen das (Exit 1) statt die

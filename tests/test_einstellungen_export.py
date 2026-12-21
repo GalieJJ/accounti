@@ -765,6 +765,26 @@ GESCHWAERZT = (
         "Server postgresql://u:***@h/db — Fragen: it@firma.example",
     ),
     ("(https://jan:geheim@h.example)", "(https://jan:***@h.example)"),
+    # Gegenprüfung der Behebung, code-n1: Leerraum in Benutzer oder Passwort einer
+    # Adresse (SQLAlchemy nimmt ihn an) und an den Enden des Werts — die ganze
+    # Adresse; ein Satz dahinter („Fragen: …“) bleibt
+    ("postgresql://u:Ge heim1@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u:Ge\theim1@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://mein user:Geheim1@h/db", "postgresql://mein user:***@h/db"),
+    ("postgresql://u:Ge@heim1@h/db\n", "postgresql://u:***@h/db\n"),
+    ("postgresql://u:Ge@heim 1@h/db", "postgresql://u:***@h/db"),
+    (" postgresql://u:Ge heim1@h/db", " postgresql://u:***@h/db"),
+    (
+        "postgresql+psycopg://buchhaltung:Mein Sicheres Kennwort@db.example:5432/a",
+        "postgresql+psycopg://buchhaltung:***@db.example:5432/a",
+    ),
+    (
+        "https://u:pw@h.example — Fragen: buchhaltung@firma.example",
+        "https://u:***@h.example — Fragen: buchhaltung@firma.example",
+    ),
+    # im Zweifel die Adresse (fail-closed): eher zu viel geschwärzt als ein Teil
+    # des Passworts stehen gelassen
+    ("https://u:p w@h.example/x — Fragen: a@b.example", "https://u:***@b.example"),
 )
 
 
@@ -832,7 +852,7 @@ def test_rundlauf_texte_und_adressen_ohne_passwort(u):
         **{f"g{i}": e for i, (_, e) in enumerate(GESCHWAERZT)},
     }
     assert daten["database"]["url"] == "postgresql://host:5432/db?application_name=a@b"
-    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer"):
+    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer", "heim1", "heim 1"):
         assert geheim not in export.replace("***", ""), geheim
     hinweise = [z for z in kommentare(export) if "Passwort als *** geschwärzt" in z]
     assert sorted(z.split(":")[0] for z in hinweise) == sorted(

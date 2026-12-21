@@ -1,6 +1,7 @@
 """Verfahrensdokumentation (Spec 4.6, Akzeptanz 7): beschreibt den eingerichteten
 Stand — eine Änderung an Konfiguration oder System schlägt sich im Dokument nieder."""
 
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -821,11 +822,12 @@ def test_anhang_laesst_texte_ohne_passwort(tmp_path):
         text = erzeuge(s, config)
     engine.dispose()
     zeile = _zeile(_anhang(text), "| 01.03.2026 10:00 | mahnwesen v1 | stufen |")
+    # wie die Zelle sie zeigt (JSON: ein Zeilenumbruch als \n, nicht als Umbruch)
     for t in UNVERAENDERT:
-        assert f'"{t}"' in zeile, t
+        assert json.dumps(t, ensure_ascii=False) in zeile, t
     for _, erwartet in GESCHWAERZT:
-        assert f'"{erwartet}"' in zeile, erwartet
-    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer"):
+        assert json.dumps(erwartet, ensure_ascii=False) in zeile, erwartet
+    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer", "heim1", "heim 1"):
         assert geheim not in text, geheim
 
 
