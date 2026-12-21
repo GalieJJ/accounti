@@ -1082,6 +1082,19 @@ def lies_abschnitt(pfad: str | Path, name: str) -> dict[str, Any]:
     return copy.deepcopy(_wirksam(pfad, name)[0])
 
 
+def datenbank_version(name: str) -> dict[str, Any] | None:
+    """Daten der jüngsten Version von ``name`` im Schnappschuss des Stands (eine
+    Kopie) — auch wenn eine Datei den Abschnitt festlegt (``einstellungen.quelle:
+    datei``, ``festgelegt``); ``None`` ohne Stand bzw. ohne Version. Für Kontrollen, die
+    eine Konfiguration nur verschärfen darf (``elster.vier_augen``, Prüfung P4c
+    sicher-1). Ist die Datenbank nicht lesbar: ``EinstellungenNichtLesbar``."""
+    stand = _STAND.get()
+    if stand is None:
+        return None
+    zeile = stand.schnappschuss().versionen.get(name)
+    return copy.deepcopy(zeile.daten) if zeile is not None else None
+
+
 def quelle_vorhanden(pfad: str | Path, name: str) -> bool:
     """Gibt es den Abschnitt in der Datei oder als Version bzw. Überlagerung? Sonst
     melden Lader wie bisher „Vorlage kopieren“ (D25)."""

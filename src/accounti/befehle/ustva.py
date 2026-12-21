@@ -255,9 +255,23 @@ def lies_vier_augen(config: str) -> bool:
     from accounti.elster.konfiguration import KonfigurationError, lade_elster
 
     try:
-        return lade_elster(config).vier_augen
+        geladen = lade_elster(config).vier_augen
     except KonfigurationError as fehler:
         ende(fehler)
+    return vier_augen_wirksam(geladen)
+
+
+def vier_augen_wirksam(geladen: bool) -> bool:
+    """Der Schalter für Freigabe und Abgabe: ``--config`` kann ihn nur einschalten,
+    nicht abschalten (``wirksamer_schalter``, Prüfung P4c sicher-1). Kommt er nur aus
+    der Datenbank-Version, sagt das ein Hinweis — sonst rätselt, wer eine Datei mit
+    ``vier_augen: false`` übergibt."""
+    from accounti.elster.freigabe import wirksamer_schalter
+
+    schalter = wirksamer_schalter(geladen)
+    if schalter.hinweis:
+        console.print(f"[yellow]{escape(schalter.hinweis)}[/yellow]")
+    return schalter.an
 
 
 def kandidat_fuer_freigabe(von: str | None, vier_augen: bool) -> str:
@@ -488,6 +502,7 @@ def uebermitteln(
         ende("--test und --testfall schließen sich aus")
     modus = Modus.PRUEFUNG if test else Modus.TESTFALL if testfall else Modus.ECHT
     with sitzung(period, db, config) as (s, lauf):
+        vier_augen = vier_augen_wirksam(lauf.einstellungen.vier_augen)
         try:
             kontext = kontext_aus(config, lauf.einstellungen)
         except KonfigurationError as fehler:
@@ -518,7 +533,7 @@ def uebermitteln(
                 kontext=kontext,
                 uebermittler=uebermittler,
                 archiv=BelegArchiv(archiv),
-                vier_augen=lauf.einstellungen.vier_augen,
+                vier_augen=vier_augen,
             )
         except (uebermittlung.UebermittlungError, ZeitraumError) as fehler:
             ende(fehler, 1)
@@ -647,20 +662,24 @@ def dauerfrist(
         buchhaltung = lade_buchhaltung(config)
     except KonfigurationError as fehler:
         ende(fehler)
+    # nur fürs Freigeben und Abgeben (der Hinweis gehört nicht zur Berechnung)
+    vier_augen = (
+        vier_augen_wirksam(einstellungen.vier_augen)
+        if freigeben or uebermitteln
+        else einstellungen.vier_augen
+    )
     geprueft: str | None = None
     person = von or ""
-    if freigeben and (von or einstellungen.vier_augen):
+    if freigeben and (von or vier_augen):
         from accounti.auth.cli import befehlsrecht_oder_ende
         from accounti.elster.freigabe import person_fuer_freigabe
         from accounti.models.auth import Recht
 
-        kandidat = kandidat_fuer_freigabe(von, einstellungen.vier_augen)
+        kandidat = kandidat_fuer_freigabe(von, vier_augen)
         benutzer = befehlsrecht_oder_ende(db, config, Recht.STEUER_FREIGEBEN, kandidat)
         geprueft = benutzer.name if benutzer is not None else None
         try:
-            person = person_fuer_freigabe(
-                von, vier_augen=einstellungen.vier_augen, benutzer=geprueft
-            )
+            person = person_fuer_freigabe(von, vier_augen=vier_augen, benutzer=geprueft)
         except FreigabeError as fehler:
             ende(fehler, 1)
     summe = _betrag(summe_vorjahr, "--summe-vorjahr")
@@ -689,13 +708,11 @@ def dauerfrist(
                 )
             if freigeben:
                 try:
-                    f = gib_dauerfrist_frei(
-                        s, svz, person, vier_augen=einstellungen.vier_augen
-                    )
+                    f = gib_dauerfrist_frei(s, svz, person, vier_augen=vier_augen)
                 except FreigabeError as fehler:
                     ende(fehler, 1)
                 s.commit()
-                stand = dauerfrist_stand(s, svz, vier_augen=einstellungen.vier_augen)
+                stand = dauerfrist_stand(s, svz, vier_augen=vier_augen)
                 zeige_freigabe(stand, f.freigegeben_von)
             if not (uebermitteln or test or testfall):
                 return
@@ -716,7 +733,7 @@ def dauerfrist(
                     kontext=kontext,
                     uebermittler=uebermittler,
                     archiv=BelegArchiv(archiv),
-                    vier_augen=einstellungen.vier_augen,
+                    vier_augen=vier_augen,
                 )
             except uebermittlung.UebermittlungError as fehler:
                 ende(fehler, 1)

@@ -26,12 +26,18 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from accounti.db.repo_elster import (
     lade_freigaben,
     lade_uebermittlungen,
     speichere_freigabe,
+)
+from accounti.einstellungen.leser import (
+    EinstellungenNichtLesbar,
+    EinstellungsquelleFehlt,
+    datenbank_version,
 )
 from accounti.models.elster import Freigabe, Meldeart, Modus
 from accounti.steuer.plausibilitaet import Befund, Schweregrad
@@ -52,6 +58,54 @@ ERSTE_FREIGABE = f"{VIER_AUGEN}erste Freigabe – eine zweite Person muss freige
 ZWEITE_PERSON = f"{VIER_AUGEN}zweite Person – Vier-Augen-Prinzip erfüllt"
 ZWEITE_FEHLT = "eine zweite Person muss freigeben"
 _SPALTE = 100  # freigegeben_von: String(100)
+
+
+SCHALTER_AUS_DATENBANK = (
+    "Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine "
+    "Konfiguration kann es nur einschalten"
+)
+SCHALTER_NICHT_LESBAR = (
+    "Die Datenbank-Version von elster ist nicht lesbar — das Vier-Augen-Prinzip gilt "
+    "als eingeschaltet"
+)
+
+
+@dataclass(frozen=True)
+class Schalter:
+    """``elster.vier_augen``, wie Freigabe und Abgabe ihn nehmen
+    (``wirksamer_schalter``); ``hinweis``: warum er an ist, obwohl der geladene Wert
+    aus ist (sonst leer)."""
+
+    an: bool
+    hinweis: str = ""
+
+
+def _an(wert: Any) -> bool:
+    """Ein Schalter aus einer Version: Was kein klares Aus ist, gilt als an."""
+    try:
+        return TypeAdapter(bool).validate_python(wert)
+    except ValidationError:
+        return True
+
+
+def wirksamer_schalter(geladen: bool) -> Schalter:
+    """``elster.vier_augen`` für Freigabe und Abgabe (A125; Prüfung P4c sicher-1):
+    Eine Konfiguration kann den Schalter nur einschalten, nicht abschalten — wie
+    ``auth.cli.streng``. ``uebermitteln`` prüft keine Rechte, ``--config`` wählt, wer
+    den Befehl aufruft. An ist er, wenn ihn der geladene Stand (``geladen``: Version,
+    Datei bzw. Umgebung) einschaltet ODER die jüngste Datenbank-Version des Abschnitts
+    ``elster`` — auch wenn die Datei den Abschnitt festlegt (``einstellungen.quelle:
+    datei``, ``festgelegt``). Ohne Stand oder ohne Version gilt ``geladen``; ist die
+    Datenbank nicht lesbar, gilt er als an (fail-closed, ohne den Fehlertext)."""
+    if geladen:
+        return Schalter(True)
+    try:
+        version = datenbank_version("elster")
+    except (EinstellungenNichtLesbar, EinstellungsquelleFehlt):
+        return Schalter(True, SCHALTER_NICHT_LESBAR)
+    if version is None or not _an(version.get("vier_augen", False)):
+        return Schalter(False)
+    return Schalter(True, SCHALTER_AUS_DATENBANK)
 
 
 def person_fuer_freigabe(
