@@ -350,6 +350,14 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
 - **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`;
   `export` (6b1fbf1) im `test_einstellungen_ohne_werte_im_protokoll` (stdout, `--ziel`,
   abgewiesenes Ziel).
+- **Nachbau nach der Vollständigkeitsprüfung** (Branch gegen diesen Plan, eine Lücke):
+  - (1) **Meldepflichtig in der Doku** (Schritt 11/17) — `docs/betrieb.md`, Glossar und die
+    Grenzen in Kapitel 2 zählten die meldepflichtigen Felder ohne `elster.vier_augen` auf.
+    Behoben mit Test (701ee62):
+    `test_einstellungen_inventar.py::test_doku_nennt_jedes_meldepflichtige_feld` war gegen
+    den Stand adf0ff4 an genau diesen drei Stellen rot (die Grenzen auch ohne IBAN des
+    Finanzamts und Auftraggeber); Mutationsprobe 5 von 5 rot. Zusätzlich (18808a4) Kapitel 8
+    im Abschnitt `elster` und der CHANGELOG-Eintrag zum Vier-Augen-Prinzip.
 
 ---
 
@@ -2433,7 +2441,14 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     %(person)s — das Vier-Augen-Prinzip verlangt eine zweite Person.“ (mit `en.yaml`); nach der
     zweiten Freigabe „freigegeben von A und B“, der zweite Klick derselben Person ist 409.
   - **Meldepflichtig:** `elster.vier_augen` steht in `inventar.MELDEPFLICHTIG` (A60, „Ändern des
-    Schalters löst eine Benachrichtigung aus“). `stufen.NOCH_OHNE_FELD` ist leer.
+    Schalters löst eine Benachrichtigung aus“). `stufen.NOCH_OHNE_FELD` ist leer. **Nachgeholt
+    nach der Vollständigkeitsprüfung (701ee62, 18808a4):** Betriebsdoku, Glossar und die
+    Grenzen in Kapitel 2 zählten die meldepflichtigen Felder ohne den Schalter auf (die
+    Grenzen auch ohne IBAN des Finanzamts und Auftraggeber); jetzt nennen alle vier
+    Aufzählungen (mit der Hinweistabelle in Kapitel 2) jedes Feld, dazu Kapitel 8 und der
+    CHANGELOG. `test_einstellungen_inventar.py::test_doku_nennt_jedes_meldepflichtige_feld`
+    hält die Aufzählungen mit `MELDEPFLICHTIG` stimmig (Feldname oder Begriff je Feld; ein
+    neues Feld ohne Begriff ist rot).
   - **Namen maskiert** (7306425): „Erste Freigabe von …“, „Freigegeben von …“ und „freigegeben
     von …“ nach der Abgabe gehen durch `anzeige.maskiere` (`::test_cli_namen_maskiert`).
     **Offen (vor P4c):** `accounti elster protokoll` (`befehle/elster.py`) setzt „frei: …“ ohne
@@ -3081,6 +3096,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   1“. **Gefunden und behoben (58fc0c5):** `antraege bestaetigen` meldete nach dem Bestätigen
   zusätzlich „Antrag N angelegt — bestätigen: …“ (seit P4b, auch für `zahlung.vier_augen`);
   `test_cli_einstellungen.py::test_antrag_bestaetigen_zweite_person` war damit rot.
+  **Nach der Vollständigkeitsprüfung (701ee62, 18808a4):** `elster.vier_augen` steht jetzt in
+  jeder Aufzählung der meldepflichtigen Änderungen (`docs/betrieb.md`, Glossar, Grenzen in
+  Kapitel 2, Kapitel 8, CHANGELOG); `test_doku_nennt_jedes_meldepflichtige_feld` (in
+  `tests/test_einstellungen_inventar.py`) hält sie mit `inventar.MELDEPFLICHTIG` stimmig.
 
 ---
 
