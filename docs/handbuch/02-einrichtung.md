@@ -606,6 +606,10 @@ Je Abschnitt (nicht je Feld) gilt die erste zutreffende Quelle:
 4. **Datei** als Startwert.
 5. **Standardwert** des Programms.
 
+Ausnahme `elster.vier_augen`: Eine Datei kann das Vier-Augen-Prinzip für Steuermeldungen nur
+einschalten. Schaltet es die neueste Datenbank-Version ein, bleibt es auch bei Festlegung an
+([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
+
 Ab der **ersten Version** eines Abschnitts in der Datenbank liest accounti die Datei für
 diesen Abschnitt nicht mehr — auch nicht für Felder, die erst später in die Datei kommen.
 Eine Änderung der Datei wirkt dann erst nach `accounti einstellungen uebernehmen`
@@ -834,7 +838,9 @@ Antrag 1 · offen · von root am 17.12.2026 23:22 · gültig bis 24.12.2026 23:2
   Person (`antraege ablehnen NR --grund "…"`).
 - `antraege` zeigt die offenen Anträge, `--alle` auch die entschiedenen.
 - Gibt es keine zweite Person, bleibt nur die Festlegung in der Datei
-  ([Festlegen](#abschnitte-in-der-datei-festlegen)).
+  ([Festlegen](#abschnitte-in-der-datei-festlegen)) — außer für `elster.vier_augen`, das die
+  Datei nicht abschalten kann: dort eine zweite Person mit „Steuermeldungen freigeben“
+  einrichten.
 
 ### Geheimnisse in der Datenbank
 
@@ -1012,7 +1018,8 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
   des Zahlungsverkehrs, `elster.vier_augen`) zeigt die CLI nur der handelnden Person an; eine
   Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 - Ohne zweite Person mit dem Recht der Kontrolle lässt sich eine Kontrolle nicht über einen
-  Antrag lockern; dann bleibt nur die Festlegung in der Datei.
+  Antrag lockern; dann bleibt nur die Festlegung in der Datei — nicht für `elster.vier_augen`
+  (die Datei kann es nur einschalten; dort hilft nur eine zweite berechtigte Person).
 - Der zweite Faktor wird in der CLI über die `otpauth://`-Adresse bzw. den abgetippten
   Schlüssel eingerichtet; einen QR-Code zeigt accounti erst mit P6 (**geplant**).
 - Beim Kontenrahmen SKR04 stellt accounti die SKR03-Standardkonten nicht selbst um; ein

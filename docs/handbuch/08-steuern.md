@@ -295,7 +295,13 @@ die Werte zwischen den beiden Freigaben, beginnt es von vorn. Der Dauerfristantr
 **Ausschalten** ist bei aktivem Schalter eine Lockerung: `einstellungen setzen
 elster.vier_augen false --grund …` legt einen **Antrag** an, den eine zweite Person mit dem
 Recht „Steuermeldungen freigeben“ innerhalb von 7 Tagen bestätigt (`accounti einstellungen
-antraege bestaetigen NR`). Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
+antraege bestaetigen NR`). Nur so geht er aus: Eine Konfigurationsdatei kann den Schalter nur
+**einschalten** — schaltet ihn die jüngste Datenbank-Version ein, bleibt er an, auch wenn die
+Datei `elster` festlegt (`einstellungen.quelle: datei`, `festgelegt`) oder jemand eine eigene
+`--config` übergibt; die CLI sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version
+(elster.vier_augen) — eine Konfiguration kann es nur einschalten“. Eine erste Freigabe, die
+noch mit Schalter entstand, trägt allein keine Abgabe; nach dem Abschalten neu freigeben.
+Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
 (`llm.auto_buchen_schwelle`) senken und Prüfregeln abschalten (`pruefung.abgeschaltet`) —
 beides ändert, was in der Voranmeldung landet
 ([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)).
@@ -645,9 +651,11 @@ und endet mit Fehler.
   Fristenliste und Freigaben mit Werten sind **geplant** (P2), ebenso die Anzeige „1 von 2
   Freigaben“ bzw. „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip (P2, P5).
 - Das Vier-Augen-Prinzip ohne Benutzer ist so stark wie die Anmeldung am Rechner — wer zwei
-  Konten hat oder die Datenbank direkt ändert, umgeht es. Wer die CLI ohne Registry mit einer
-  eigenen Konfiguration und `einstellungen: {quelle: datei}` aufruft, übergeht den Schalter der
-  Datenbank; das Übermittlungsprotokoll zeigt dann, wer allein freigab.
+  Konten hat oder die Datenbank direkt ändert, umgeht es. Eine eigene Konfiguration (auch mit
+  `einstellungen: {quelle: datei}`) kann den Schalter nur einschalten, nie abschalten; eine
+  erste Freigabe unter dem Schalter trägt nie allein eine Abgabe. Fehlt die zweite Person
+  dauerhaft, hilft keine Festlegung in der Datei: eine zweite Person mit „Steuermeldungen
+  freigeben“ einrichten (ohne Benutzer: ein zweites Konto am Rechner).
 - Der Fristenkalender kennt nur die Umsatzsteuer-Meldungen (USt-VA, Sondervorauszahlung, ZM,
   OSS) und keine Fristverlängerung im Einzelfall; ob eine Meldung abgegeben ist, zeigt er
   nicht.
@@ -674,7 +682,9 @@ und endet mit Fehler.
 | `… hat bereits freigegeben — eine zweite Person muss freigeben` | Vier-Augen-Prinzip: Die zweite Freigabe gibt eine andere Person (eigene Anmeldung bzw. eigener Einmalcode). |
 | `… erst eine Freigabe — eine zweite Person muss freigeben (Vier-Augen-Prinzip, elster.vier_augen)` | Abgabe erst nach der zweiten Freigabe derselben Werte. |
 | `--von ist mit elster.vier_augen nicht erlaubt — es gibt frei, wer am Rechner angemeldet ist (…)` | Ohne Benutzer zählt der Anmeldename: `--von` weglassen; die zweite Person meldet sich selbst an. |
-| `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip und ohne Benutzer ist `--von` Pflicht. |
+| `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip ist `--von` Pflicht (mit Benutzern dazu der Einmalcode); nur mit `elster.vier_augen` zählt ohne `--von` die eigene Anmeldung. |
+| `… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben` | Die jüngste Freigabe entstand mit Schalter, er ist inzwischen aus: eine zweite Person gibt frei, oder neu freigeben (die neue Freigabe trägt). |
+| `Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten` | Hinweis: Die Konfiguration sagt `vier_augen: false` (festgelegt oder eigene `--config`), die Datenbank-Version an — es gilt an. Ausschalten nur per Antrag. |
 | `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
 | `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |

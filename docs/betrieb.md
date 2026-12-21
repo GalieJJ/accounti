@@ -196,6 +196,10 @@ mehr gelesen — mit drei Ausnahmen:
     # festgelegt: [elster, zahlung]   # oder nur diese
   ```
 
+  Ausnahme ist `elster.vier_augen`: Die Datei kann den Schalter nur einschalten. Schaltet ihn
+  die jüngste Datenbank-Version von `elster` ein, bleibt er auch bei Festlegung an (siehe
+  „Vier-Augen für Steuermeldungen“ unten).
+
 ```bash
 accounti einstellungen zeigen [ABSCHNITT] [--herkunft] [--json]
 accounti einstellungen setzen ZIEL [WERT] [--ab ZEITRAUM] [--datei TEIL.yaml] --grund "…" [--json]
@@ -313,7 +317,9 @@ des Inhalts-Hashs; ändert sich der Abschnitt vorher, ist der Antrag veraltet. A
 jede Person mit dem Recht der Kontrolle, zurückziehen die antragstellende Person
 (`verwalter`). Ohne Benutzer gilt der
 Anmeldename als Person — auch dann bestätigt dieselbe Person nicht ihren eigenen Antrag. Gibt es
-keine zweite Person, bleibt nur die Festlegung in der Datei.
+keine zweite Person, bleibt nur die Festlegung in der Datei — außer für `elster.vier_augen`, den
+die Datei nicht abschalten kann: Dort richtet ein Verwalter eine zweite Person mit
+`steuer_freigeben` ein (ohne Benutzer: ein zweites Konto am Rechner).
 
 **Vier-Augen für Steuermeldungen** (`elster.vier_augen`, Standard aus): USt-VA und
 Dauerfristantrag brauchen dann zwei Freigaben derselben Werte von zwei verschiedenen Personen;
@@ -326,10 +332,18 @@ wenn es zwei aktive Personen mit `steuer_freigeben` gibt — sonst bliebe jede M
 Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt. Ausschalten
 ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
 verbraucht eine erfolgreiche Abgabe jede Freigabe derselben Werte bis zur genutzten — eine
-ältere, doppelte Freigabe trägt keine zweite Abgabe. **Grenze:** Wer die CLI ohne Registry
-mit einer eigenen `--config` und `einstellungen.quelle: datei` aufruft, übergeht den Schalter
-der Datenbank wie jeden anderen Wert (der Aufrufer der CLI ist Betreiber; mit Registry und
-Benutzern verhindert accounti das); das Übermittlungsprotokoll zeigt dann, wer allein freigab.
+ältere, doppelte Freigabe trägt keine zweite Abgabe. **Die Konfiguration kann den Schalter nur
+einschalten:** Freigabe und Abgabe nehmen ihn an, wenn ihn der geladene Stand (Datei, Umgebung
+bzw. Version) ODER die jüngste Datenbank-Version von `elster` einschaltet — auch wenn eine
+Datei den Abschnitt festlegt (`einstellungen.quelle: datei`, `festgelegt: [elster]`), ob über
+die Konfiguration der Gesellschaft oder eine eigene `--config`, mit oder ohne Registry. Die CLI
+sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine
+Konfiguration kann es nur einschalten“; ist die Datenbank-Version nicht lesbar, gilt der
+Schalter als an. Abschalten geht nur über eine Datenbank-Version, also den Antrag (K3) — bei
+festgelegtem Abschnitt die Festlegung dafür kurz aufheben. Zudem trägt eine erste Freigabe, die
+unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
+eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem
+Abschalten von elster.vier_augen neu freigeben“): Nach dem Abschalten trägt eine neue Freigabe.
 
 Änderungen an `mandant.bank`, `elster.finanzamt.iban`, `elster.vier_augen`,
 `zahlung.auftraggeber` und den Kontrollen des Zahlungsverkehrs (`vier_augen`,
