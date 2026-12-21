@@ -26,7 +26,8 @@ K2-Feld (ein neues Postfach, ``mandant.bank`` neu) zählt wie das Feld.
 Die Lockerungen an ``elster.vier_augen`` (Schwelle senken, Prüfregeln abschalten,
 ausschalten) greifen seit P4c (Schritt 11, A125): Seitdem kennt das Modell das Feld.
 Eine Kontrolle, die das Modell (noch) nicht kennt, ist nie an (``kontrolle_an``,
-``NOCH_OHNE_FELD``).
+``NOCH_OHNE_FELD``). Eine Kontrolle aus ``NUR_EINSCHALTBAR`` ist auch an, wenn sie
+nur die Datenbank-Version einschaltet (der Dienst, Prüfung P4c code-n2).
 """
 
 from __future__ import annotations
@@ -123,6 +124,12 @@ KONTROLLEN: dict[str, Recht] = {
     "zahlung.vier_augen": Recht.ZAHLUNG_FREIGEBEN,
     "elster.vier_augen": Recht.STEUER_FREIGEBEN,
 }
+
+# Kontrollen, die eine Konfiguration nur einschalten kann (A125; Prüfung P4c sicher-1,
+# Gegenprüfung code-n2): an, wenn der alte wirksame Stand ODER die jüngste
+# Datenbank-Version sie einschaltet — auch wenn die Datei den Abschnitt festlegt; wie
+# ``elster.freigabe.wirksamer_schalter`` für Freigabe und Abgabe
+NUR_EINSCHALTBAR: frozenset[str] = frozenset({"elster.vier_augen"})
 
 # Kein Aussperren (A125, R13): einschalten nur, wenn es mit eingerichteten Benutzern
 # mindestens zwei aktive Personen mit dem Recht gibt
@@ -468,6 +475,7 @@ __all__ = [
     "KONTROLLEN",
     "LOCKERUNGEN",
     "NOCH_OHNE_FELD",
+    "NUR_EINSCHALTBAR",
     "NUR_MIT_ZWEITER_PERSON",
     "Bewertung",
     "Lockerung",

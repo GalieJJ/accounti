@@ -102,6 +102,7 @@ from accounti.einstellungen.leser import (
     betriebsblaetter,
     datei_abschnitt,
     datenbank_schluessel,
+    datenbank_version,
     festgelegt,
     gespeichert,
     lies_abschnitt,
@@ -615,10 +616,26 @@ class _Vergleich:
         return (typisiert, True) if typisiert is not None else (roh, False)
 
 
+def _in_der_version_an(kontrolle: str) -> bool:
+    """Schaltet die jüngste Datenbank-Version die Kontrolle ein — auch wenn die Datei
+    den Abschnitt festlegt (``datenbank_version``)? Was kein klares Aus ist, gilt als
+    an (``kontrolle_an`` mit Rohwerten); ist die Datenbank nicht lesbar, scheitert die
+    Änderung."""
+    version = datenbank_version(_kopf(kontrolle))
+    return version is not None and stufen.kontrolle_an(
+        kontrolle, version, typisiert=False
+    )
+
+
 def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     """Die höchste Stufe über alle geänderten Abschnitte (E6, Anhang A). Ob eine
-    Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``). Wird ein
-    Abschnitt gültig bzw. ungültig, ist die Änderung mindestens K2 (``gemischt``)."""
+    Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``); eine
+    Kontrolle aus ``stufen.NUR_EINSCHALTBAR`` (``elster.vier_augen``) ist auch an, wenn
+    sie nur die Datenbank-Version einschaltet — wie für Freigabe und Abgabe
+    (``elster.freigabe.wirksamer_schalter``; Prüfung P4c, Gegenprüfung code-n2: eine
+    eigene Konfiguration, die ``elster`` mit ``vier_augen: false`` festlegt, machte
+    sonst die Lockerungen zu K2). Wird ein Abschnitt gültig bzw. ungültig, ist die
+    Änderung mindestens K2 (``gemischt``)."""
     kontrollen: dict[str, bool] = {}
     for regel in stufen.LOCKERUNGEN:
         if _kopf(regel.feld) not in vergleich.neu or regel.kontrolle in kontrollen:
@@ -626,6 +643,9 @@ def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
         werte, typisiert = vergleich.vorher(_kopf(regel.kontrolle))
         kontrollen[regel.kontrolle] = stufen.kontrolle_an(
             regel.kontrolle, werte, typisiert=typisiert
+        ) or (
+            regel.kontrolle in stufen.NUR_EINSCHALTBAR
+            and _in_der_version_an(regel.kontrolle)
         )
     bewertung = stufen.Bewertung()
     for abschnitt in vergleich.neu:

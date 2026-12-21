@@ -270,6 +270,47 @@ def test_mit_benutzern_ohne_registry_eigene_config(tmp_path, monkeypatch, leer):
     assert _echte(url)[0] == []
 
 
+def test_eigene_config_lockert_unter_dem_schalter_nur_per_antrag(
+    tmp_path, monkeypatch, leer
+):
+    """Gegenprüfung der Behebung, code-n2: Auch die Stufen nehmen den Schalter der
+    Datenbank. Mit einer eigenen Konfiguration (``elster`` festgelegt, ``vier_augen:
+    false``) bleiben Schwelle senken und Prüfregeln abschalten Anträge für eine zweite
+    Person — wie Freigabe und Abgabe im selben Aufbau."""
+    url, konfig, _ = leer
+    jetzt = datetime.now()
+    engine, fabrik = session_factory(url)
+    with fabrik() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, Rolle.VERWALTER, jetzt=jetzt)
+        lege_person_an(s, "vize", Rolle.FREIGEBER, jetzt=jetzt)
+    engine.dispose()
+    monkeypatch.setenv("ACCOUNTI_BENUTZER", "chef")
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    r = run("einstellungen", "setzen", "elster.vier_augen", "true", "--grund",
+            "Kontrolle", "--db", url, "--config", konfig)  # fmt: skip
+    assert r.exit_code == 0, r.output
+    eigen = _eigene(tmp_path, "festgelegt")
+    teil = tmp_path / "pruefung.yaml"
+    teil.write_text("abgeschaltet: [steuerschluessel_konto]\n", encoding="utf-8")
+    for nr, aenderung in enumerate(
+        (
+            ["llm.auto_buchen_schwelle", "0.8"],
+            ["pruefung", "--datei", str(teil)],
+        ),
+        start=1,
+    ):
+        monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+        r = run("einstellungen", "setzen", *aenderung, "--grund", "lockern",
+                "--db", url, "--config", eigen)  # fmt: skip
+        assert r.exit_code == 0, r.output
+        assert f"Antrag {nr} angelegt" in text(r)
+        assert "gespeichert" not in text(r)
+    r = run("einstellungen", "zeigen", "llm", "--db", url, "--config", konfig)
+    assert "0.8" not in text(r)
+    r = run("einstellungen", "zeigen", "pruefung", "--db", url, "--config", konfig)
+    assert "steuerschluessel_konto" not in text(r)
+
+
 def test_datei_schaltet_ein_auch_wenn_die_datenbank_aus_sagt(
     tmp_path, monkeypatch, leer
 ):
@@ -352,6 +393,32 @@ def test_schalter_aus_der_version(wert, an):
     assert (AUS_DB in schalter.hinweis) is an
     with mit_schnappschuss(Schnappschuss(versionen={"elster": zeile})):
         assert wirksamer_schalter(True).an is True
+
+
+@pytest.mark.parametrize(
+    "daten",
+    [
+        {"vier_augen": True},
+        {"vier_augen": "yes"},
+        {"vier_augen": "kaputt"},
+        {"vier_augen": None},
+        {"vier_augen": False},
+        {"vier_augen": "false"},
+        {},
+    ],
+)
+def test_stufen_lesen_die_version_wie_freigabe_und_abgabe(daten):
+    """code-n2: Die Stufen (``dienst._in_der_version_an``) lesen die Datenbank-Version
+    genauso wie ``wirksamer_schalter`` — sonst sähen Lockerung und Abgabe wieder
+    verschiedene Schalterstände."""
+    from accounti.einstellungen import dienst
+    from accounti.einstellungen.leser import Schnappschuss, Zeile, mit_schnappschuss
+
+    zeile = Zeile("elster", 1, "h", daten, None, "chef", None)
+    with mit_schnappschuss(Schnappschuss(versionen={"elster": zeile})):
+        assert dienst._in_der_version_an("elster.vier_augen") is (
+            wirksamer_schalter(False).an
+        )
 
 
 # ---------------------------------------------------------------------------

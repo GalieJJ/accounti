@@ -1192,6 +1192,52 @@ def test_ohne_elster_vier_augen_keine_antraege(u, vier_augen):
     assert u.antraege() == []
 
 
+LOCKERUNGEN_DER_STEUER = [
+    ("llm.auto_buchen_schwelle", 0.8),
+    ("pruefung.abgeschaltet", ["op_alter"]),
+]
+LLM = "llm:\n  auto_buchen_schwelle: 0.95\n"
+ELSTER_AUS_FESTGELEGT = (
+    "elster:\n  vier_augen: false\neinstellungen:\n  festgelegt: [elster]\n"
+)
+
+
+@pytest.mark.parametrize(("ziel", "wert"), LOCKERUNGEN_DER_STEUER)
+def test_festgelegte_datei_schaltet_die_kontrolle_der_steuer_nicht_ab(u, ziel, wert):
+    """Prüfung P4c, Gegenprüfung code-n2: Die Stufen nehmen ``elster.vier_augen`` wie
+    Freigabe und Abgabe (``wirksamer_schalter``). Legt die Datei ``elster`` mit
+    ``vier_augen: false`` fest, schaltet die Datenbank-Version den Schalter trotzdem
+    ein — Schwelle senken und Prüfregeln abschalten bleiben Anträge (K3)."""
+    pfad = u.konfig(MANDANT + LLM)
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    pfad = u.konfig(MANDANT + LLM + ELSTER_AUS_FESTGELEGT)
+    assert elster(u, pfad).vier_augen is False  # die Datei legt den Abschnitt fest
+    ergebnis = setze(u, pfad, ziel, wert)
+    _antrag_der_steuer(u, ergebnis)
+    assert [v.abschnitt for v in u.versionen()] == ["elster"]
+
+
+@pytest.mark.parametrize(("ziel", "wert"), LOCKERUNGEN_DER_STEUER)
+def test_festgelegte_datei_und_version_aus_keine_antraege(u, ziel, wert):
+    """Gegenprobe zu code-n2: Sagt auch die Datenbank-Version aus, sind es gewöhnliche
+    Änderungen — die Festlegung allein schaltet nichts ein."""
+    pfad = u.konfig(MANDANT + LLM + "elster:\n  vier_augen: false\n")
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        uebernehme_aus_datei(
+            s,
+            pfad,
+            ["elster"],
+            person="anna",
+            grund="Ausgangsstand",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+        s.commit()
+    pfad = u.konfig(MANDANT + LLM + ELSTER_AUS_FESTGELEGT)
+    assert setze(u, pfad, ziel, wert).antrag is None
+    assert u.antraege() == []
+
+
 def test_elster_vier_augen_aus_braucht_steuer_freigeben(u):
     """Ausschalten bei aktivem Schalter ist K3 (A125): ein Antrag, den nur eine zweite
     Person mit ``STEUER_FREIGEBEN`` und eigenem Code bestätigt."""
