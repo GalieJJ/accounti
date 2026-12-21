@@ -346,9 +346,11 @@ Die Mechanik hinter den Prinzipien 6 und 7.
   und hängt die Änderungen der Einstellungen bis dahin an (`einstellungen.verlauf`, Journal
   `einstellung_standards`); Benutzer, Mengen und Datei-Abschnitte nach heutigem Stand — ein
   Abschnitt, den die Datei heute festlegt, obwohl zum Stichtag Versionen vorlagen, ist
-  gekennzeichnet (`_uebergangen`). Datenbanksystem aus dem Dialekt der Sitzung; Namen, Gründe,
-  Feldnamen und Kopfdaten über `anzeige.maskiere`, das PDF trennt Zeilen nur am
-  Zeilenumbruch. *(vorhanden)*
+  gekennzeichnet (`_uebergangen`). Datenbanksystem aus dem Dialekt der Sitzung; jeder Freitext
+  aus Datei, Datenbank oder Aufruf (Namen, Gründe, Feldnamen, Kopfdaten, Postfach, Webhook,
+  Connector, Bank, Regeln, Modell, Eskalation, Pfade, Fehlertexte) über `anzeige.maskiere`
+  (`_frei` bzw. `_zelle(maskiere(…))`), das PDF trennt Zeilen nur am Zeilenumbruch.
+  *(vorhanden)*
 
 Befehle: `accounti pruefen`, `nachfordern`, `journal`, `buchung`, `periode`,
 `verfahrensdoku`; `korrigiere`, `bestaetige`, `review` aus `cli.py` nutzen `storno.py`.
@@ -720,11 +722,16 @@ Export, die Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldu
 - **`stufen.py`** — Bestätigungsstufen nach Spec 10c Anhang A als Daten: K1 (ohne), K2 (Code
   bzw. Verwaltungsmodus: steuer- und sicherheitsrelevante Felder, Ziel eines Zugangs, D26), K3
   (Lockerung einer aktiven Kontrolle → Antrag mit zweiter Person; `Lockerung(feld, art,
-  kontrolle)`).
+  kontrolle)`). Unter einem nur einschaltbaren Schalter (`NUR_EINSCHALTBAR`,
+  `elster.vier_augen`) misst `gegen_basis` die Lockerungen zusätzlich an der jüngsten
+  Datenbank-Version des Abschnitts bzw. am Standard (`dienst._basis`), damit eine eigene
+  `--config` mit dem gelockerten Wert keinen Antrag umgeht.
 - **`pruefung.py`** — Validierung über die Lader (D16), unbekannte Felder, Querprüfungen,
   Standards, Herkunft je Abschnitt (`herkunft`, `abweichend` — normalisiert über die Modelle,
   ohne Betriebs-, Platzhalter- und Geheimfelder) und `pruefe_alles` für `einstellungen pruefen`
-  (Befunde je Stufe, ohne Werte); `abweichungen` für die Startmeldung von `serve`.
+  (Befunde je Stufe, ohne Werte; die Vier-Augen-Empfehlung liest den wirksamen Schalter,
+  `_befunde_schalter` meldet `elster.vier_augen` nur aus der Konfiguration);
+  `abweichungen` für die Startmeldung von `serve`.
 - **`verlauf.py`** — je Version die Felder alt → neu gegenüber der vorigen Version desselben
   Abschnitts, ohne Geheimfelder (`einstellungen verlauf`, Anhang der Verfahrensdokumentation
   mit `bis=`).

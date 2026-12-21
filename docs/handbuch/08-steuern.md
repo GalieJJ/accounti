@@ -248,10 +248,16 @@ freigegeben haben (GoBD Rz. 100–102, internes Kontrollsystem).
    ```
 
    Gibt es zwei solche Personen und ist der Schalter aus, empfiehlt ihn `accounti
-   einstellungen pruefen` als Hinweis. Ist die Systemdatenbank nicht lesbar (ungültige
-   Adresse, nicht erreichbar, Datei fehlt), läuft `pruefen` trotzdem durch und sagt
-   „Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“; eine fehlende
-   Datei legt es nicht an.
+   einstellungen pruefen` als Hinweis — „aus“ heißt wie für Freigabe und Abgabe: weder die
+   Konfiguration noch die Datenbank-Version schalten ihn ein. Ist die Systemdatenbank nicht
+   lesbar (ungültige Adresse, nicht erreichbar, Datei fehlt), läuft `pruefen` trotzdem durch
+   und sagt „Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“; eine
+   fehlende Datei legt es nicht an. Steht `vier_augen: true` nur in der Datei (keine Version
+   schaltet ihn ein), sagt `pruefen` „Hinweis elster: elster.vier_augen kommt nur aus der
+   Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config
+   ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true
+   --grund …“ (bei festgelegtem `elster` mit „(dafür elster vorübergehend aus
+   einstellungen.festgelegt nehmen)“) — dann wie in diesem Schritt als Version festhalten.
 
 2. **Erste Freigabe** — wie gewohnt, ohne `--von` (ohne Benutzer zählt der Anmeldename am
    Rechner):
@@ -313,7 +319,10 @@ Abgabe; nach dem Abschalten neu freigeben.
 Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
 (`llm.auto_buchen_schwelle`) senken und Prüfregeln abschalten (`pruefung.abgeschaltet`) —
 beides ändert, was in der Voranmeldung landet
-([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)).
+([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)). Gemessen wird dabei auch an der
+jüngsten Datenbank-Version von `llm` bzw. `pruefung` (ohne Version am Standard): Eine eigene
+`--config`, die die gesenkte Schwelle schon enthält, macht aus `setzen` oder `uebernehmen
+--aus-datei` trotzdem einen Antrag.
 
 ### Plausibilisierung
 
@@ -700,6 +709,7 @@ und endet mit Fehler.
 | `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip ist `--von` Pflicht (mit Benutzern dazu der Einmalcode); nur mit `elster.vier_augen` zählt ohne `--von` die eigene Anmeldung. |
 | `… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben` | Die jüngste Freigabe entstand mit Schalter, er ist inzwischen aus: eine zweite Person gibt frei, oder neu freigeben (die neue Freigabe trägt). |
 | `Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten` | Hinweis: Die Konfiguration sagt `vier_augen: false` (festgelegt oder eigene `--config`), die Datenbank-Version an — es gilt an. Ausschalten nur per Antrag. |
+| `Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — …` (`einstellungen pruefen`) | Der Schalter steht nur in der Datei, keine Datenbank-Version schaltet ihn ein: mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als Version festhalten; legt die Datei `elster` fest, die Festlegung dafür vorübergehend aufheben. |
 | `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
 | `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |

@@ -611,7 +611,10 @@ für Steuermeldungen ein, kann eine Datei es nicht abschalten — es bleibt auch
 an. Steht es nur in der Datei (keine Version), gilt die Datei; ohne Registry oder ohne
 eingerichtete Benutzer übergeht es dann eine eigene `--config`. Als Version festhalten:
 `accounti einstellungen setzen elster.vier_augen true --grund "…"`
-([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
+([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)). `einstellungen pruefen`
+weist auf diesen Fall hin („elster.vier_augen kommt nur aus der Konfiguration — …“); legt die
+Datei `elster` fest, nimmt man `elster` dafür vorübergehend aus `einstellungen.festgelegt`
+(sonst weist `setzen` ab: „in der Datei festgelegt (…) — dort ändern“).
 
 Ab der **ersten Version** eines Abschnitts in der Datenbank liest accounti die Datei für
 diesen Abschnitt nicht mehr — auch nicht für Felder, die erst später in die Datei kommen.
@@ -723,8 +726,18 @@ Hinweis mandant: die Datei weicht ab — es gilt Version 1 der Datenbank; übern
   Datei nach der letzten Version geändert, Kontenrahmen nur unter `mandant`, zwei
   verschiedene Steuernummern, unpassende oder nach einem Update geänderte Standards,
   Geheimnis nicht entschlüsselbar, Webhook-Kanal ohne Adresse.
-- **Hinweise**: etwa die Abweichung von der Datei oder ein Abschnitt, der noch nicht
-  eingerichtet ist.
+- **Hinweise**: etwa die Abweichung von der Datei, ein Abschnitt, der noch nicht
+  eingerichtet ist, die Empfehlung, das Vier-Augen-Prinzip für Steuermeldungen einzuschalten,
+  oder dass `elster.vier_augen` nur aus der Konfiguration kommt:
+
+  ```
+  Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true --grund …
+  ```
+
+  Legt die Datei `elster` fest, steht dahinter „(dafür elster vorübergehend aus
+  einstellungen.festgelegt nehmen)“. Die Empfehlung kommt nur, wenn der Schalter für Freigabe
+  und Abgabe aus ist — schaltet ihn eine Datenbank-Version ein, empfiehlt `pruefen` nichts,
+  auch wenn die Datei `vier_augen: false` festlegt.
 
 Den Stand der Datei übernimmt `uebernehmen`; ohne Abschnitt alle, die in der Datei stehen:
 
@@ -738,6 +751,9 @@ Unbekannte Felder übernimmt es nicht (Hinweis „…: unbekanntes Feld der Date
 als mandant.oss übernommen“) — ein altes `oss_roh: true` wird also wirksam; steht der
 Schlüssel daneben, gilt er („… — es gilt mandant.oss, nicht übernommen“). Fehlt die Datei,
 endet es mit Exit 1 („Konfigurationsdatei … nicht gefunden — nichts zu übernehmen“).
+Bei aktivem `elster.vier_augen` wird `uebernehmen` zum [Antrag](#bestätigung-und-anträge),
+wenn die Datei `llm.auto_buchen_schwelle` unter die Datenbank-Version bzw. den Standard senkt
+oder Prüfregeln abschaltet — auch wenn sie den Wert schon vorher enthielt.
 
 ### Verlauf und Sperren
 
@@ -817,7 +833,13 @@ Ein **Antrag** (K3) entsteht, wenn jemand eine aktive Kontrolle lockert:
 | `zahlung.vier_augen` | Vier-Augen aus, Freigeberliste erweitern oder leeren, Höchstbetrag anheben oder entfernen, `ersteller_darf_freigeben` an | „Zahlungsläufe freigeben“ |
 | `elster.vier_augen` ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)) | Vier-Augen aus, `llm.auto_buchen_schwelle` senken, `pruefung.abgeschaltet` erweitern | „Steuermeldungen freigeben“ |
 
-Dann wird nichts gespeichert, bis eine zweite Person zustimmt. `elster.vier_augen`
+Dann wird nichts gespeichert, bis eine zweite Person zustimmt. Die beiden Lockerungen unter
+`elster.vier_augen` misst accounti nicht nur am bisher geladenen Stand, sondern auch an der
+jüngsten Datenbank-Version des Abschnitts (ohne Version am Standard: Schwelle 0,95, keine
+Prüfregel abgeschaltet). Eine eigene `--config`, die die gesenkte Schwelle schon enthält,
+macht `setzen` bzw. `uebernehmen --aus-datei` also trotzdem zum Antrag („Antrag 1 angelegt
+(llm.auto_buchen_schwelle lockert elster.vier_augen) — …“); ist die Datenbank nicht lesbar,
+scheitert die Änderung. `elster.vier_augen`
 **einschalten** geht mit Benutzern nur, wenn es zwei aktive Personen mit dem Recht
 „Steuermeldungen freigeben“ gibt („Vier-Augen braucht eine zweite Person mit dem Recht
 ‚Steuermeldungen freigeben‘ – zuerst einladen …“). Probelauf:
@@ -1040,7 +1062,12 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
 - Einrichtung nur über Datei und CLI (`accounti einstellungen`). Assistent,
   Einstellungsseiten und Benutzerverwaltung im Browser sind **geplant** (P5–P7).
 - Der Export erkennt ein Geheimnis nur an Geheimfeld, Schlüsselname oder Adressform; ein
-  Kennwort in einem neutralen Feld (etwa im Host) übernimmt er.
+  Kennwort in einem neutralen Feld (etwa im Host) übernimmt er. Liest sich ein Wert wie ein
+  Satz, bleiben Zugangsdaten mit Leerraum in Benutzer oder Passwort stehen („DB
+  postgresql://mein user:geheim@h/db“). Umgekehrt schwärzt er einen Port vor einem „@“ ohne
+  Pfad oder im ersten Pfadabschnitt wie ein Passwort
+  („https://dav.example:8443/user@example.com/cal“ wird
+  „https://dav.example:***@example.com/cal“).
 - Hat ein Abschnitt eine Version in der Datenbank, wirkt eine spätere Änderung der Datei erst
   nach `einstellungen uebernehmen --aus-datei`; `pruefen` und der Start von `serve` zeigen die
   Abweichung.

@@ -359,7 +359,11 @@ Anhang „Änderungen der Einstellungen“. Jede erzeugte Fassung steht mit ihre
 ihrem Stichtag im Journal; die Änderungshistorie nennt beides. Unter der Software nennt das
 Dokument je Abschnitt der Einstellungen die Quelle („mandant: Datenbank v2 vom 21.12.2026
 (erika) · buchhaltung: Standard · …“), bei der Freigabe stehen das Vier-Augen-Prinzip für
-Zahlungsläufe und für Steuermeldungen (`elster.vier_augen`, ja/nein).
+Zahlungsläufe und für Steuermeldungen (`elster.vier_augen`, ja/nein). Jeder Freitext aus
+Konfiguration, Datenbank und Aufruf — Namen und Gründe, Postfach, Webhook und Connector,
+Bankkonten, Regeln, KI-Modell, Eskalation, Pfade, Fehlertexte — steht maskiert:
+Zeilenumbruch, Steuer- und Bidi-Zeichen als Escape (`\n`, `\x1b`, `\u202e`), sodass kein Wert
+eine eigene Zeile oder im PDF eine Überschrift beginnt.
 
 1. Nach jeder Änderung der Einrichtung neu erzeugen.
 2. Die Abschnitte ergänzen, die nur der Betrieb kennt (Datensicherung, Zuständigkeiten,
@@ -685,6 +689,9 @@ Nur lesen bzw. nicht an eine Rolle gebunden: `anlagen tabelle|liste|plan|spiegel
   der Datenbank; Benutzer, Rollen, die Datei und die Regeldatei beschreibt sie nach heutigem
   Stand (der Kopf des Dokuments sagt es) — auch einen Abschnitt, den die Datei heute
   festlegt, wenn zum Stichtag eine Version vorlag (gekennzeichnet).
+- In der Markdown-Fassung der Verfahrensdokumentation bleiben Markdown- und HTML-Zeichen aus
+  Freitexten stehen (nur Zeilenumbruch, Steuer- und Bidi-Zeichen werden maskiert); ob ein
+  Betrachter daraus Links oder HTML macht, hängt vom Werkzeug ab. Das PDF setzt sie als Text.
 
 ## Häufige Fehler
 

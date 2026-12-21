@@ -267,7 +267,11 @@ kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume, keine Meldepflic
 die Datei `elster.vier_augen` nicht abschalten kann, wenn eine Version der Datenbank ihn
 einschaltet. **Grenze:** Ein Geheimnis unter einem
 neutralen Feld ohne Adressform (etwa ein Kennwort im Host) oder unter einem neutralen
-Schlüssel (etwa `access_code`) erkennt der Export nicht.
+Schlüssel (etwa `access_code`) erkennt der Export nicht. Liest sich ein Wert wie ein Satz,
+bleiben Zugangsdaten mit Leerraum in Benutzer oder Passwort stehen („DB
+postgresql://mein user:geheim@h/db“). Umgekehrt gilt ein Port vor einem „@“ ohne Pfad oder
+im ersten Pfadabschnitt als Passwort („https://dav.example:8443/user@example.com/cal“ wird
+„https://dav.example:***@example.com/cal“) — ein Passwort mit „?“ oder „/“ sähe genauso aus.
 Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
 Version, ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst
 nicht lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`),
@@ -344,9 +348,15 @@ Code gefragt wird), ohne Benutzer der Anmeldename am Rechner — `--von` zählt 
 anderer Name ist ein Fehler, und die zweite Person meldet sich selbst an. Einschalten
 (`einstellungen setzen elster.vier_augen true --grund …`) ist K2 und geht mit Benutzern nur,
 wenn es zwei aktive Personen mit `steuer_freigeben` gibt — sonst bliebe jede Meldung vor der
-Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt (ist die
-Systemdatenbank nicht lesbar, sagt ein Hinweis „Systemdatenbank nicht lesbar —
-Vier-Augen-Empfehlung nicht geprüft“, Exit 0). Ausschalten ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
+Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt und er für
+Freigabe und Abgabe aus ist — schaltet ihn eine Datenbank-Version ein, empfiehlt es nichts,
+auch wenn die Datei „aus“ sagt (ist die Systemdatenbank nicht lesbar, sagt ein Hinweis
+„Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“, Exit 0). Ausschalten
+ist ein Antrag, ebenso unter dem Schalter `llm.auto_buchen_schwelle` senken und Prüfregeln
+abschalten — gemessen am geladenen Stand und an der jüngsten Datenbank-Version des
+Abschnitts (ohne Version am Standard), sodass eine eigene `--config` mit dem gesenkten Wert
+daraus keine stille Änderung macht; ist die Datenbank nicht lesbar, scheitert die Änderung.
+Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
 verbraucht eine erfolgreiche Abgabe jede Freigabe derselben Werte bis zur genutzten — eine
 ältere, doppelte Freigabe trägt keine zweite Abgabe. **Schaltet eine Datenbank-Version den
 Schalter ein, kann ihn keine Konfiguration abschalten:** Freigabe und Abgabe nehmen ihn an,
@@ -362,7 +372,12 @@ aufheben. Gibt es keine Datenbank-Version von `elster`, gilt der Wert der Datei 
 ohne Registry oder ohne eingerichtete Benutzer übergeht ihn dann eine eigene `--config`
 (`ustva freigeben` prüft `--config` nur mit Registry und Benutzern); wer sich auf den
 Schalter verlassen will, hält ihn mit `accounti einstellungen setzen elster.vier_augen true
---grund "…"` als Version fest. Zudem trägt eine erste Freigabe, die
+--grund "…"` als Version fest. Diesen Fall meldet `einstellungen pruefen` als Hinweis
+(„elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne eingerichtete
+Benutzer kann eine eigene --config ihn übergehen; festhalten mit accounti einstellungen setzen
+elster.vier_augen true --grund …“; legt die Datei `elster` fest, mit „(dafür elster
+vorübergehend aus einstellungen.festgelegt nehmen)“; Exit 0). Zudem trägt eine erste
+Freigabe, die
 unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
 eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem
 Abschalten von elster.vier_augen neu freigeben“): Nach dem Abschalten trägt eine neue Freigabe.
