@@ -200,7 +200,8 @@ def _wirksame_geheimnisse(pfad: Path) -> dict[str, str | None]:
 
 
 def test_rundlauf_gleiche_wirksame_werte(u, monkeypatch):
-    """AK33: Versionen in drei Abschnitten (dazu Geheimnisse der Datenbank) →
+    """AK33: Versionen in drei Abschnitten (mit ``elster.vier_augen`` aus Schritt 11
+    und einem Periodenwert; dazu Geheimnisse der Datenbank) →
     Export → mit ``einstellungen: {quelle: datei}`` liefern alle Lader dasselbe —
     gegen dieselbe Datenbank (die Versionen ruhen) und gegen eine leere (die Datei
     allein). Geheimnisse mit gesetzter Umgebungsvariable gleich."""
@@ -211,6 +212,7 @@ def test_rundlauf_gleiche_wirksame_werte(u, monkeypatch):
     with feste_umgebung():
         u.setze("mandant.rechnung.zahlungsziel_tage", 21)
         u.setze("elster.voranmeldungszeitraum", "quartal", ab="2027")
+        u.setze("elster.vier_augen", True)  # Schritt 11 (A125)
         u.setze("zahlung.vorlauf_tage", 5)
         u.geheimnis("versand.smtp.passwort", "rundlauf-smtp-4711")
         u.geheimnis("llm.api_key", "rundlauf-llm-4711")
@@ -220,6 +222,7 @@ def test_rundlauf_gleiche_wirksame_werte(u, monkeypatch):
             geheim_vorher = _wirksame_geheimnisse(u.konfig)
         firma = vorher["accounti.konfiguration.lade_firma"]
         assert firma["rechnung"]["zahlungsziel_tage"] == 21
+        assert vorher["accounti.elster.konfiguration.lade_elster"]["vier_augen"] is True
         export = u.export()
         for wert in ("rundlauf-smtp-4711", "rundlauf-llm-4711", "PIN-90817", "v1:"):
             assert wert not in export, wert
