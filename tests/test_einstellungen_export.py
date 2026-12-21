@@ -705,7 +705,8 @@ def test_datenbank_passwort_geschwaerzt(u):
 
 
 # Prüfung P4c verhalten-2/sicher-3: Texte und Adressen ohne Passwort bleiben, wie sie
-# sind — ein Port oder Doppelpunkt vor einem späteren „@“ ist kein Passwort
+# sind — ein Port oder Doppelpunkt vor einem „@“ hinter einem Pfad (in Pfad, Abfrage
+# oder Fragment) ist kein Passwort; ohne Pfad siehe ``GESCHWAERZT``
 UNVERAENDERT = (
     "Bitte zahlen Sie {summe} bis {frist}. Fragen (siehe https://firma.example): "
     "buchhaltung@firma.example",
@@ -785,6 +786,18 @@ GESCHWAERZT = (
     # im Zweifel die Adresse (fail-closed): eher zu viel geschwärzt als ein Teil
     # des Passworts stehen gelassen
     ("https://u:p w@h.example/x — Fragen: a@b.example", "https://u:***@b.example"),
+    # Grenze (Gegenprüfung der Behebung, tests-doku-n1): ohne Pfad ist
+    # „rechner:port?…@“ nicht von „benutzer:4711?…@rechner“ (Passwort mit „?“) zu
+    # unterscheiden — wie ``rechner_der_adresse`` als Passwort gelesen
+    (
+        "https://chat.example:8443?user=me@example.com",
+        "https://chat.example:***@example.com",
+    ),
+    ("imap://h.example:993#a@b", "imap://h.example:***@b"),
+    (
+        "postgresql://db.example:5432?application_name=a@b",
+        "postgresql://db.example:***@b",
+    ),
 )
 
 
@@ -799,9 +812,10 @@ GESCHWAERZT = (
 )
 def test_ohne_passwort_laesst_texte_ohne_passwort(adresse):
     """Prüfung P4c verhalten-2/sicher-3: Ein Port oder Doppelpunkt vor einem späteren
-    „@“ (Freitext mit Adresse und E-Mail, „@“ in Pfad, Abfrage oder Fragment) ist
-    kein Passwort — der Wert bleibt, wie er ist (vorher bis zum letzten „@“
-    geschwärzt: anderer Rechner, verstümmelter Mahntext)."""
+    „@“ (Freitext mit Adresse und E-Mail; „@“ in Pfad, Abfrage oder Fragment hinter
+    einem Pfad) ist kein Passwort — der Wert bleibt, wie er ist (vorher bis zum letzten
+    „@“ geschwärzt: anderer Rechner, verstümmelter Mahntext). Ohne Pfad gilt
+    „rechner:port?…@“ als Passwort (``GESCHWAERZT``, Grenze)."""
     assert ohne_passwort(adresse) == adresse
     assert ohne_passwort(adresse, platzhalter=True) == adresse
     assert ohne_zugang(adresse) == adresse

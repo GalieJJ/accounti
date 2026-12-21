@@ -239,7 +239,9 @@ def ohne_passwort(
     - Ist der ganze Wert eine Adresse (``_ganze_adresse``: Schema am Anfang, Leerraum
       höchstens an den Enden oder in Benutzer und Passwort), enden die Zugangsdaten
       wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder Doppelpunkt vor einem
-      „@“ in Pfad, Abfrage oder Fragment ist kein Passwort.
+      „@“ in Pfad, Abfrage oder Fragment hinter einem Pfad ist kein Passwort; ohne Pfad
+      ist „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ (wie
+      ``rechner_der_adresse``, fail-closed).
     - In einem Text nur „schema://benutzer:passwort@“, beide ohne Leerraum, „/“, „?“,
       „#“, „@“; die Abfrage dort bleibt.
 

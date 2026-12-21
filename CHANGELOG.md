@@ -530,8 +530,11 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 - Adressen in `einstellungen export`, `gesellschaft zeigen`, `sicherung` und `db upgrade`
   zeigen das Passwort der Zugangsdaten als `***` auch dann, wenn es ein unkodiertes „@“, „#“,
   „?“ oder „/“ enthält, dazu Passwort-Parameter der Abfrage (`password`, `passwort`,
-  `passwd`, `pwd`, `sslpassword`, auch %-kodiert oder in anderer Schreibung); ein Port vor
-  einem „@“ in Pfad, Abfrage oder Fragment gilt nicht mehr als Passwort (P4c).
+  `passwd`, `pwd`, `sslpassword`, auch %-kodiert oder in anderer Schreibung), ebenso mit
+  Leerzeichen in Benutzer oder Passwort; ein Port vor einem „@“ in Pfad, Abfrage oder
+  Fragment hinter einem Pfad gilt nicht mehr als Passwort (P4c) — ohne Pfad
+  („rechner:8443?an=a@b“) weiter, wie beim Rechner einer Adresse (ein Passwort mit „?“
+  sähe genauso aus).
 - `einstellungen verlauf` und `einstellungen antraege` (auch `--json`) zeigen Passwörter in
   Adressen und Werte unter Schlüsseln, die nach Geheimnis klingen, als `***` — wie der Anhang
   der Verfahrensdokumentation (P4c).

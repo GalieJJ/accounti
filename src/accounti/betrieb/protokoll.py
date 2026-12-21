@@ -273,8 +273,9 @@ def ende_der_zugangsdaten(rest: str) -> int | None:
     enden — ``rest`` ist die Adresse hinter „schema://“; ``None``: keine Zugangsdaten.
     Dieselbe Lesart wie ``rechner_der_adresse``: Zugangsdaten stehen vor dem ersten
     „/“, „?“ oder „#“ und enden am letzten „@“ dort; ein „@“ in Pfad, Abfrage oder
-    Fragment hinter „rechner:port“ beendet keine („https://rechner:8443/x?an=a@b“);
-    ein unkodiertes #, ? oder / im Passwort über ``_ende_hinter_zugangsdaten``. Wo die
+    Fragment hinter „rechner:port/“ beendet keine („https://rechner:8443/x?an=a@b“);
+    ein unkodiertes #, ? oder / im Passwort über ``_ende_hinter_zugangsdaten`` — ohne
+    Pfad ist „rechner:8443?an=a@b“ deshalb ein Passwort mit „?“ (Grenze). Wo die
     Adresse zwei Lesarten hat, gilt die längere (ein Teil des Passworts bleibt nie
     stehen, Prüfung P4c sicher-3): ``_mehrdeutig``, und ein „@“ im ersten
     Pfadabschnitt hinter einem Passwort („benutzer:p@ss/w@rechner/db“)."""
