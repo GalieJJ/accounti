@@ -182,6 +182,8 @@ def test_downgrade_mit_versionen_bricht_ab(tmp_path, tabelle):
     assert ergebnis.returncode != 0
     assert "Downgrade abgebrochen" in ausgabe and tabelle in ausgabe, ausgabe
     assert "accounti sicherung erstellen" in ausgabe, ausgabe
+    # P4c (G-N5): dazu der Rückweg der Werte in eine Datei
+    assert "accounti einstellungen export --ziel" in ausgabe, ausgabe
     tabellen, trigger = _schema(db)
     assert tabellen >= NEU and trigger == TRIGGER  # nichts geändert
     with sqlite3.connect(db) as v:
@@ -276,7 +278,9 @@ def test_postgresql_rundlauf(pg_datenbank):  # noqa: F811
             )
         ergebnis = alembic(url, "downgrade", VOR)
         assert ergebnis.returncode != 0
-        assert "accounti sicherung erstellen" in ergebnis.stdout + ergebnis.stderr
+        ausgabe = ergebnis.stdout + ergebnis.stderr
+        assert "accounti sicherung erstellen" in ausgabe
+        assert "accounti einstellungen export --ziel" in ausgabe  # P4c (G-N5)
         with engine.connect() as v:
             assert v.execute(text("SELECT count(*) FROM einstellungen")).scalar() == 1
     finally:
