@@ -589,3 +589,30 @@ def test_cli_namen_maskiert(tmp_path, monkeypatch):
     r = ustva(url, konfig, tmp_path, "uebermitteln")
     assert r.exit_code == 0, r.output
     assert "freigegeben von Eva\\u202eX" in text(r) and "‮" not in r.output
+
+
+# ---------------------------------------------------------------------------
+# Verfahrensdokumentation
+# ---------------------------------------------------------------------------
+
+
+def test_verfahrensdoku_nennt_den_schalter(tmp_path):
+    """AK100: ``accounti verfahrensdoku`` nennt neben den Zahlungsläufen, ob
+    Steuermeldungen zwei Personen brauchen (A125) — und was dann gilt."""
+    url, konfig = umgebung(tmp_path)
+    ausgabe = tmp_path / "vd.md"
+    aufruf = ["verfahrensdoku", "--db", url, "--config", konfig, "--ausgabe"]
+    steuer = "Steuermeldungen (Umsatzsteuer-Voranmeldung, Dauerfristantrag): "
+    r = runner.invoke(app, [*aufruf, str(ausgabe)])
+    assert r.exit_code == 0, r.output
+    ohne = ausgabe.read_text(encoding="utf-8")
+    assert f"{steuer}Vier-Augen-Prinzip nein" in ohne
+    assert "eine Freigabe durch einen Menschen genügt" in " ".join(ohne.split())
+    with open(konfig, "a", encoding="utf-8") as datei:
+        datei.write("  vier_augen: true\n")
+    r = runner.invoke(app, [*aufruf, str(ausgabe)])
+    assert r.exit_code == 0, r.output
+    mit = " ".join(ausgabe.read_text(encoding="utf-8").split())
+    assert f"{steuer}Vier-Augen-Prinzip ja" in mit
+    assert "zwei Freigaben derselben Werte von zwei Personen" in mit
+    assert "--von zählt nicht als Person" in mit

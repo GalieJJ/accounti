@@ -735,6 +735,32 @@ def mit_quelle(
 
 
 @contextmanager
+def zum_stichtag(quelle: Quelle, stichtag: datetime) -> Iterator[Stand]:
+    """Ein eigener Stand für den Block: ``quelle`` mit den Versionen bis ``stichtag``
+    (Verfahrensdokumentation, A51, N2) — mit den Grenzen des umgebenden Stands
+    (Konfiguration der gebundenen Gesellschaft, fremde Konfigurationen, Kürzel, schon
+    angeheftete Dateien), damit der Stichtag keinen Schutz des Befehls aufhebt (D5)."""
+    basis = _STAND.get()
+    wurzel = basis._wurzel() if basis is not None else None
+    stand = Stand(stichtag=stichtag)
+    if wurzel is not None:
+        stand.web = wurzel.web
+        stand.fremde_pfade = wurzel.fremde_pfade
+        stand.dateien = wurzel.dateien
+    stand.binde(
+        quelle,
+        wurzel.konfiguration if wurzel is not None else None,
+        streng=wurzel.streng if wurzel is not None else False,
+        kuerzel=wurzel.kuerzel if wurzel is not None else None,
+    )
+    token = _STAND.set(stand)
+    try:
+        yield stand
+    finally:
+        _STAND.reset(token)
+
+
+@contextmanager
 def ueberlagert(abschnitte: Mapping[str, Mapping[str, Any]]) -> Iterator[None]:
     """Im Block wirken ``abschnitte`` wie Versionen (mit Betriebs- und
     Platzhalterfeldern der Datei darüber) — für die Validierung über die Lader."""

@@ -107,6 +107,39 @@ HINWEIS_GEHEIMNIS = "Wert als Umgebungsvariable {var} bereitstellen"
 HINWEIS_PASSWORT = "Passwort ergänzen oder ${VAR}"
 
 
+def klingt_geheim(name: str) -> bool:
+    """Klingt der Schlüssel ``name`` nach einem Geheimnis (Token, Passwort, …)?"""
+    return name not in _KEIN_GEHEIMNIS and bool(_GEHEIMER_NAME.search(name))
+
+
+def ohne_zugang(adresse: str) -> str:
+    """``adresse`` ohne Passwort (N12) und ohne geheime Abfrageparameter (``***``);
+    ein ``${VAR}`` der Datei bleibt."""
+    neu = ohne_passwort(adresse, platzhalter=True)
+    return _GEHEIME_ABFRAGE.sub(
+        lambda t: t.group(0) if _VARIABLE.fullmatch(t[2]) else f"{t[1]}***", neu
+    )
+
+
+def geschwaerzt(wert: Any, *, geheim: bool = False) -> Any:
+    """``wert`` zum Zeigen außerhalb des Exports (Anhang der Verfahrensdokumentation):
+    unter Schlüsseln, die nach Geheimnis klingen, und mit ``geheim`` jeder Wert als
+    ``***``; Adressen ohne Zugangsdaten — wie der Export, ohne Platzhalter und
+    Hinweise. Eine neue Struktur; ``wert`` bleibt unverändert."""
+    if isinstance(wert, Mapping):
+        return {
+            k: geschwaerzt(v, geheim=geheim or klingt_geheim(str(k)))
+            for k, v in wert.items()
+        }
+    if isinstance(wert, list):
+        return [geschwaerzt(v, geheim=geheim) for v in wert]
+    if geheim and _ist_wert(wert) and not _platzhalter(wert):
+        return "***"
+    if isinstance(wert, str) and "://" in wert:
+        return ohne_zugang(wert)
+    return wert
+
+
 def _einzeilig(text: str) -> str:
     """``text`` für eine Kommentarzeile: jedes Steuerzeichen, jeder Zeilenumbruch
     (auch U+2028/U+2029, die YAML als Umbruch liest) als sichtbares Escape."""
@@ -209,9 +242,7 @@ class _Abschnitt:
             neu: dict[Any, Any] = {}
             for schluessel, kind in wert.items():
                 name = str(schluessel)
-                kind_geheim = geheim or (
-                    name not in _KEIN_GEHEIMNIS and bool(_GEHEIMER_NAME.search(name))
-                )
+                kind_geheim = geheim or klingt_geheim(name)
                 neu[schluessel] = self._bereinige(
                     kind, (*weg, name), kind_geheim, offen
                 )
@@ -230,10 +261,7 @@ class _Abschnitt:
     def _adresse(self, wert: str, weg: tuple[str, ...]) -> str:
         """Eine Adresse ohne Passwort (N12) und ohne geheime Abfrageparameter; ein
         ``${VAR}`` der Datei bleibt."""
-        neu = ohne_passwort(wert, platzhalter=True)
-        neu = _GEHEIME_ABFRAGE.sub(
-            lambda t: t.group(0) if _VARIABLE.fullmatch(t[2]) else f"{t[1]}***", neu
-        )
+        neu = ohne_zugang(wert)
         if neu != wert:
             self.hinweis(weg, f"Passwort als *** geschwärzt — {HINWEIS_PASSWORT}")
         return neu

@@ -1,7 +1,7 @@
 """Verfahrensdokumentation (Spec 4.6, Akzeptanz 7): beschreibt den eingerichteten
 Stand — eine Änderung an Konfiguration oder System schlägt sich im Dokument nieder."""
 
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -572,3 +572,408 @@ def test_doku_liest_mandant_aus_der_datenbank(tmp_path):
     assert "# Verfahrensdokumentation — Galerie Datenbank KG" in text
     assert "- **Unternehmen:** Galerie Datenbank KG" in text
     assert "Galerie Muster GmbH" not in text
+
+
+# --- Zum Stichtag (Baustein 10c P4c, Schritt 15: A51, AK34, N2, D6, G-M4) -----------
+
+ALT = datetime(2026, 3, 1, 10, 0)
+NEU = datetime(2026, 6, 1, 10, 0)
+ANHANG = "## Anhang: Änderungen der Einstellungen"
+GEMISCHT = (
+    "Einstellungen zum Stichtag; Benutzer, Rollen und Mengenangaben nach heutigem "
+    "Stand der Datenbank"
+)
+QUELLEN = "- **Einstellungen (Quelle je Abschnitt):**"
+
+
+def _version(fabrik, abschnitt, daten, am, **kw):
+    """Eine Version mit festem Zeitpunkt — roh, wie sie in der Datenbank steht."""
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    werte = {"person": "jan", "grund": "Probe", "quelle": "cli"} | kw
+    with fabrik() as s:
+        fuege_version_an(s, abschnitt, daten, jetzt=am, **werte)
+        s.commit()
+
+
+def _zwei_versionen(tmp_path):
+    """``mandant`` in der Datei „Galerie Muster GmbH“, Version 1 (01.03.2026) „Galerie
+    Alt KG“, Version 2 (01.06.2026) „Galerie Neu KG“."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(
+        fabrik,
+        "mandant",
+        {"name": "Galerie Alt KG", "ust_id": "DE999999999"},
+        ALT,
+        grund="Umfirmierung",
+    )
+    _version(
+        fabrik,
+        "mandant",
+        {"name": "Galerie Neu KG", "ust_id": "DE999999999"},
+        NEU,
+        person="erika",
+        grund="Gesellschafterwechsel",
+        antrag_id=7,
+    )
+    return engine, fabrik, config
+
+
+def _anhang(text: str) -> str:
+    assert ANHANG in text
+    return text.split(ANHANG, 1)[1]
+
+
+def _zeile(text: str, anfang: str) -> str:
+    return next(z for z in text.splitlines() if z.startswith(anfang))
+
+
+def test_stichtag_vor_aenderung_alter_wert(tmp_path):
+    """AK34: Zum Stichtag zwischen zwei Versionen gilt die ältere — in Kopf und
+    Abschnitt 1; die spätere Version steht weder dort noch im Anhang."""
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    with fabrik() as s:
+        text = erzeuge(s, config, db_url=db_url(tmp_path), stand=date(2026, 4, 15))
+    engine.dispose()
+    assert "# Verfahrensdokumentation — Galerie Alt KG" in text
+    assert "- **Unternehmen:** Galerie Alt KG" in text
+    assert "Stand: 15.04.2026" in text
+    assert "Galerie Neu KG" not in text and "Galerie Muster GmbH" not in text
+    anhang = _anhang(text)
+    assert (
+        '| 01.03.2026 10:00 | mandant v1 | name | — → "Galerie Alt KG" | jan | '
+        "Umfirmierung | cli | — |"
+    ) in anhang
+    assert "Gesellschafterwechsel" not in anhang and "mandant v2" not in anhang
+
+
+def test_stichtag_nach_aenderung_neuer_wert(tmp_path):
+    """AK34: Zum Stichtag nach der Änderung gilt die neue Version; der Anhang nennt
+    beide Versionen — je geändertes Feld alt → neu, Person, Grund, Quelle, Antrag."""
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    with fabrik() as s:
+        text = erzeuge(s, config, db_url=db_url(tmp_path), stand=date(2026, 7, 1))
+    engine.dispose()
+    assert "# Verfahrensdokumentation — Galerie Neu KG" in text
+    assert "- **Unternehmen:** Galerie Neu KG" in text
+    anhang = _anhang(text)
+    kopf = "| Datum | Abschnitt | Feld | alt → neu | Person | Grund | Quelle | Antrag |"
+    assert kopf in anhang
+    assert '| mandant v1 | ust_id | — → "DE999999999" | jan |' in anhang
+    assert (
+        '| 01.06.2026 10:00 | mandant v2 | name | "Galerie Alt KG" → "Galerie Neu KG" '
+        "| erika | Gesellschafterwechsel | cli | Antrag 7 |"
+    ) in anhang
+    # unverändert in Version 2: keine Zeile; alt vor neu (zeitlich)
+    assert anhang.count("| mandant v2 |") == 1
+    assert anhang.index("mandant v1") < anhang.index("mandant v2")
+
+
+def test_stichtag_vor_der_ersten_version_gilt_die_datei(tmp_path):
+    """Grenzen: Vor der ersten Version gilt die Datei — mit ihrem heutigen Stand, sie
+    hat keinen eigenen Verlauf; das sagt der Anhang."""
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    with fabrik() as s:
+        text = erzeuge(s, config, stand=date(2026, 2, 1))
+    engine.dispose()
+    assert "# Verfahrensdokumentation — Galerie Muster GmbH" in text
+    assert "Galerie Alt KG" not in text and "Galerie Neu KG" not in text
+    assert "mandant: Datei" in _zeile(text, QUELLEN)
+    anhang = " ".join(_anhang(text).split())
+    assert "_(keine)_" in anhang
+    assert "die Datei hat keinen eigenen Verlauf" in anhang
+    assert 'accounti einstellungen uebernehmen --aus-datei --grund "Ausgangsstand"' in (
+        anhang
+    )
+
+
+def test_anhang_aenderungen_ohne_geheimnisse(tmp_path):
+    """AK34: Vor und nach der Änderung mit Anhang — ohne Geheimnisse (Geheimfelder,
+    Passwörter in Adressen, Werte unter Schlüsseln, die nach Geheimnis klingen)."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(
+        fabrik,
+        "versand",
+        {
+            "smtp": {
+                "host": "smtp.galerie.example",
+                "passwort": "Smtp-Geheim-1",  # Geheimfeld: fällt heraus
+                "zugang_token": "Pfad-Geheim",  # Schlüssel klingt nach Geheimnis
+            }
+        },
+        ALT,
+    )
+    _version(
+        fabrik,
+        "aufgaben",
+        {"benachrichtigung": {"webhook": {"url": "https://hooks.example/Hook-Geheim"}}},
+        ALT,
+    )
+    _version(
+        fabrik,
+        "belegkanaele",
+        {
+            "connectoren": [
+                {
+                    "name": "portal",
+                    "typ": "json",
+                    "basis_url": "https://jan:Url-Geheim@portal.example/api"
+                    "?token=Token-Geheim",
+                    "kopfzeilen": {"Authorization": "Bearer Kopf-Geheim"},
+                }
+            ]
+        },
+        NEU,
+    )
+    with fabrik() as s:
+        vorher = erzeuge(s, config, stand=date(2026, 4, 15))
+        nachher = erzeuge(s, config, stand=date(2026, 7, 1))
+    engine.dispose()
+    for text in (vorher, nachher):
+        anhang = _anhang(text)
+        assert "| versand v1 | smtp.host | — → " in anhang
+        for geheim in ("Smtp-Geheim", "Hook-Geheim", "Url-Geheim", "Token-Geheim"):
+            assert geheim not in text, geheim
+        assert "Kopf-Geheim" not in text and "Pfad-Geheim" not in text
+        assert '| versand v1 | smtp.zugang_token | — → "***" |' in anhang
+        assert "smtp.passwort" not in anhang and "webhook.url" not in anhang
+    assert "belegkanaele" not in _anhang(vorher)
+    anhang = _anhang(nachher)
+    assert "| belegkanaele v1 | connectoren |" in anhang
+    assert "portal.example" in anhang and "***" in anhang
+
+
+def test_anhang_maskiert_freitext(tmp_path):
+    """Person, Grund und Werte stehen ohne Steuer- und Bidi-Zeichen im Dokument
+    (sichtbar als Escape, wie die CLI seit P4b); ``|`` bricht die Tabelle nicht."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(
+        fabrik,
+        "zahlung",
+        {"vier_augen": True, "freigeber": ["chef\u202eX"]},
+        ALT,
+        person="eva\u202eX",
+        grund="Zeile1\nZeile2 | \x1b[31mrot",
+    )
+    with fabrik() as s:
+        schliesse(s, "2026-08", "erika\u202eX")  # Person in der Tabelle der Perioden
+        s.commit()
+        text = erzeuge(s, config)
+    engine.dispose()
+    assert "\u202e" not in text and "\x1b" not in text  # nirgends im Dokument
+    assert "freigeben dürfen chef\\u202eX" in text
+    assert "erika\\u202eX" in _zeile(text, "| 2026-08 |")
+    anhang = _anhang(text)
+    assert "eva\\u202eX" in anhang and "chef\\u202eX" in anhang
+    assert "Zeile1\\nZeile2 \\| \\x1b[31mrot" in anhang
+    assert "\u202e" not in _zeile(text, QUELLEN)
+    assert "zahlung: Datenbank v1 vom 01.03.2026 (eva\\u202eX)" in _zeile(text, QUELLEN)
+
+
+def test_anhang_nennt_standardaenderung(tmp_path, monkeypatch):
+    """D6, G-M4: Geänderte Standards des Programms (``einstellung_standards``) stehen
+    im Anhang als „Standard (Programmstand)“ — ein Eintrag vor dem Stichtag erscheint,
+    zum Stichtag davor nicht. Der Ausgangsstand ist eine Zeile, keine Tabelle."""
+    import accounti.einstellungen.dienst as dienst
+
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(fabrik, "mandant", {"name": "Galerie Alt KG"}, ALT)
+    for schwelle in (0.95, 0.9):
+        monkeypatch.setattr(
+            dienst,
+            "standards",
+            lambda w=schwelle: {
+                "llm": {"auto_buchen_schwelle": w, "modell": "m"},
+                "kasse": {"konto": "1000"},
+            },
+        )
+        with fabrik() as s:
+            dienst.halte_standards_fest(s)
+            s.commit()
+    heute = date.today()
+    with fabrik() as s:
+        jetzt = erzeuge(s, config, stand=heute)
+        gestern = erzeuge(s, config, stand=heute - timedelta(days=1))
+    engine.dispose()
+    anhang = _anhang(jetzt)
+    assert (
+        "| llm | auto_buchen_schwelle | 0.95 → 0.9 | accounti | Programmstand | "
+        "Standard (Programmstand) | — |"
+    ) in anhang
+    assert "| llm | modell |" not in anhang and "| kasse |" not in anhang
+    ausgang = _zeile(anhang.lstrip("\n"), "Ausgangsstand der Standards")
+    assert f"{heute:%d.%m.%Y}: kasse, llm" in ausgang
+    anhang = _anhang(gestern)
+    assert "| Standard (Programmstand) |" not in anhang
+    assert "Ausgangsstand der Standards" not in anhang
+    assert "mandant v1" in anhang
+
+
+def test_quelle_je_abschnitt(tmp_path):
+    """Die Zeile „Einstellungen: Quelle je Abschnitt“ nennt zum Stichtag Datenbank
+    (Version, Datum, Person), Datei, Festlegung oder Standard."""
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    with config.open("a", encoding="utf-8") as datei:
+        datei.write("einstellungen:\n  festgelegt: [zahlung]\n")
+    _version(fabrik, "zahlung", {"vier_augen": False}, ALT)
+    with fabrik() as s:
+        nachher = _zeile(erzeuge(s, config, stand=date(2026, 7, 1)), QUELLEN)
+        vorher = _zeile(erzeuge(s, config, stand=date(2026, 4, 15)), QUELLEN)
+    engine.dispose()
+    assert "mandant: Datenbank v2 vom 01.06.2026 (erika)" in nachher
+    assert "mandant: Datenbank v1 vom 01.03.2026 (jan)" in vorher
+    for zeile in (vorher, nachher):
+        assert "buchhaltung: Datei" in zeile
+        assert "zahlung: Datei, festgelegt" in zeile
+        assert "kasse: Standard" in zeile
+        assert "database" not in zeile and "einrichtung" not in zeile
+
+
+def test_stichtag_ohne_db_url_aus_der_sitzung(tmp_path):
+    """N2: Ohne ``db_url`` und ohne Stand des Aufrufers liest ``erzeuge`` die
+    Versionen der Datenbank der Sitzung — zum Stichtag."""
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    with fabrik() as s:
+        damals = erzeuge(s, config, stand=date(2026, 4, 15))
+        heute = erzeuge(s, config)
+    engine.dispose()
+    assert "- **Unternehmen:** Galerie Alt KG" in damals
+    assert "- **Unternehmen:** Galerie Neu KG" in heute
+
+
+def test_stichtag_gilt_auch_unter_dem_stand_des_befehls(tmp_path):
+    """Die CLI bindet den Stand des Befehls an die Datenbank (ohne Stichtag) — der
+    Stichtag gilt trotzdem; die Grenzen des Befehls bleiben (D5: die Konfiguration
+    einer anderen Gesellschaft ist gesperrt)."""
+    from accounti.einstellungen.leser import (
+        DatenbankQuelle,
+        EinstellungsquelleFehlt,
+        neuer_stand,
+    )
+
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    fremd = _konfig(tmp_path / "b.yaml")
+    with neuer_stand(fremde_pfade=frozenset({str(fremd.resolve())})) as stand:
+        stand.binde(DatenbankQuelle(db_url(tmp_path)), kuerzel="a")
+        with fabrik() as s:
+            text = erzeuge(s, config, db_url=db_url(tmp_path), stand=date(2026, 4, 15))
+            with pytest.raises(EinstellungsquelleFehlt, match="anderen Gesellschaft"):
+                erzeuge(s, fremd, stand=date(2026, 4, 15))
+    engine.dispose()
+    assert "- **Unternehmen:** Galerie Alt KG" in text
+
+
+def test_kopf_kennzeichnet_gemischten_stand(tmp_path):
+    """N2: Liegt der Stichtag vor heute, sagt der Kopf, was zum Stichtag gilt und was
+    nach heutigem Stand — sonst mischte das Dokument unbemerkt zwei Stände."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    with fabrik() as s:
+        frueher = erzeuge(s, config, stand=date.today() - timedelta(days=1))
+        heute = erzeuge(s, config)
+    engine.dispose()
+    kopf = " ".join(frueher.split(ANHANG)[0].split("## 1 ")[0].split())
+    assert GEMISCHT in kopf
+    assert "Konfigurationsdatei" in kopf  # auch sie zeigt den heutigen Stand
+    assert GEMISCHT not in " ".join(heute.split())
+
+
+def test_vier_augen_zeilen(tmp_path):
+    """AK100: Neben der Zeile der Zahlungsläufe steht die der Steuermeldungen — zum
+    Stichtag (Version von ``elster.vier_augen`` am 01.06.2026)."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(fabrik, "elster", {"vier_augen": True}, NEU)
+    with fabrik() as s:
+        vorher = erzeuge(s, config, stand=date(2026, 4, 15))
+        nachher = erzeuge(s, config, stand=date(2026, 7, 1))
+    engine.dispose()
+    steuer = "Steuermeldungen (Umsatzsteuer-Voranmeldung, Dauerfristantrag): "
+    for text, ja_nein in ((vorher, "nein"), (nachher, "ja")):
+        zeilen = text.splitlines()
+        zahlung = zeilen.index(_zeile(text, "Zahlungsläufe: Vier-Augen-Prinzip ja"))
+        assert zeilen[zahlung + 2].startswith(f"{steuer}Vier-Augen-Prinzip {ja_nein}")
+    assert "zwei Freigaben derselben Werte von zwei Personen" in nachher
+    assert "Steuermeldungen freigeben" in nachher
+
+
+def test_stichtag_in_der_zukunft_abgewiesen(tmp_path):
+    """Ein Stichtag nach heute beschriebe einen Stand, den es noch nicht gibt —
+    abgewiesen statt eines Dokuments mit heutigen Werten unter künftigem Datum."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    with fabrik() as s, pytest.raises(ValueError, match="liegt in der Zukunft"):
+        erzeuge(s, config, stand=date.today() + timedelta(days=1))
+    engine.dispose()
+
+
+def test_stichtag_vor_jeder_buchung(tmp_path):
+    """Ein Stichtag vor der ersten Buchung und Version: ein Dokument mit den Werten der
+    Datei (Periodenwerte für das Jahr des Stichtags), Kopf mit dem gemischten Stand,
+    Anhang ohne Einträge."""
+    from accounti.db.repository import speichere_buchung
+    from tests.pruefung_hilfe import buchung
+
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    with config.open("a", encoding="utf-8") as datei:
+        datei.write("elster:\n  voranmeldungszeitraum: {2026: quartal, 2027: monat}\n")
+    _version(fabrik, "mandant", {"name": "Galerie Alt KG"}, ALT)
+    with fabrik() as s:
+        speichere_buchung(s, buchung(tag=date(2026, 8, 3)))
+        s.commit()
+        text = erzeuge(s, config, stand=date(2020, 1, 1))
+    engine.dispose()
+    assert "Stand: 01.01.2020" in text
+    assert GEMISCHT in " ".join(text.split())
+    assert "- **Unternehmen:** Galerie Muster GmbH" in text
+    assert "Umsatzsteuer-Voranmeldung:** vierteljährlich" in text  # frühester Wert
+    assert "_(keine)_" in _anhang(text)
+
+
+def test_cli_stichtag(tmp_path):
+    """``accounti verfahrensdoku --stichtag``: Dokument zum Stichtag, Fassung mit
+    Stichtag im Journal und in der Änderungshistorie; ungültig oder in der Zukunft:
+    Exit 1 ohne Dokument und ohne Journaleintrag."""
+    import json
+
+    import click
+
+    engine, fabrik, config = _zwei_versionen(tmp_path)
+    ausgabe = tmp_path / "vd.md"
+    basis = ["verfahrensdoku", "--ausgabe", str(ausgabe), "--db", db_url(tmp_path)]
+    basis += ["--config", str(config)]
+    runner = CliRunner()
+    r = runner.invoke(app, [*basis, "--stichtag", "2026-04-15"])
+    assert r.exit_code == 0, r.output
+    erste = ausgabe.read_text("utf-8")
+    assert "Stand: 15.04.2026" in erste and "Galerie Alt KG" in erste
+    with fabrik() as s:
+        (e,) = lade_journal(s, vorgang="verfahrensdoku_erstellt")
+    assert e.bezug == fassung(erste)
+    assert json.loads(e.nachher or "{}")["stichtag"] == "2026-04-15"
+    ausgabe.unlink()
+    for falsch, meldung in (
+        ("morgen", "kein Datum"),
+        ((date.today() + timedelta(days=1)).isoformat(), "liegt in der Zukunft"),
+    ):
+        r = runner.invoke(app, [*basis, "--stichtag", falsch])
+        assert r.exit_code == 1, r.output
+        assert meldung in " ".join(r.output.split())
+        assert "Traceback" not in r.output and not ausgabe.exists()
+    r = runner.invoke(app, basis)  # Standard heute
+    assert r.exit_code == 0, r.output
+    zweite = ausgabe.read_text("utf-8")
+    assert f"Stand: {date.today():%d.%m.%Y}" in zweite and "Galerie Neu KG" in zweite
+    assert GEMISCHT not in " ".join(zweite.split())
+    zeile = _zeile(zweite, f"| {e.nr} |")
+    assert "15.04.2026" in zeile and fassung(erste)[:16] in zeile
+    with fabrik() as s:
+        assert len(lade_journal(s, vorgang="verfahrensdoku_erstellt")) == 2
+    engine.dispose()
+    hilfe = runner.invoke(app, ["verfahrensdoku", "--help"])
+    assert "--stichtag" in click.unstyle(hilfe.output)
