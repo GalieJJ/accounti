@@ -289,6 +289,39 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
     gefunden und behoben (acf76d7): Die Antragszeile lautete seit 2e609a0 „bestätigt von eine
     zweite Person …“, jetzt „bestätigt durch eine zweite Person mit Recht …“ (Test zuerst rot).
 
+## Umsetzung P4c — Stand und Abweichungen von `main`
+
+Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c5280d1 (P4b =
+#44). Wo `main` vom Plan abweicht, gilt `main`; die Stellen stehen hier und an den Schritten.
+
+- **Schritt 11 — Vier-Augen für Steuermeldungen** (132bf52, b73e58d, 3f4282d; Einzelheiten
+  unter Schritt 11 „Umgesetzt (P4c)“):
+  - `main` hatte die Regeln aus Schritt 9 schon (K2/K3, Lockerungen, „Kein Aussperren“ mit dem
+    Text aus A125 in `dienst._pruefe_aussperren`); es fehlte nur das Feld. Mit ihm ist
+    `stufen.NOCH_OHNE_FELD` leer, der Schalter meldepflichtig (A60) und im Golden-Test ein
+    neues Feld mit Standard.
+  - **Abweichungen von der Schnittstelle:** `vier_augen` ohne Standard (Pflicht-Schlüsselwort)
+    in allen Freigabe- und Abgabefunktionen; `stand_der_freigaben(…, *, vier_augen)`;
+    zusätzlich `unverbrauchte`, `person_fuer_freigabe` (in `elster.freigabe`) und
+    `dauerfrist_stand`.
+  - **Ergänzung:** Mit Schalter zählen nur Freigaben mit Vermerk in `hinweise` (keine
+    Migration) — eine ältere Freigabe mit frei gewähltem `--von` ist keine Person.
+  - **Auslegung D13/A125:** Mit Benutzern zählt der per Einmalcode bestätigte Benutzer, nicht
+    der Anmeldename des Rechners (anders als `zahlung.vier_augen`); ein abweichendes `--von`
+    ist nur ohne Benutzer ein Fehler.
+  - **Verbrauch (D19, N15)** gilt mit und ohne Schalter; CHANGELOG „Geändert“ kommt mit den
+    Doku-Bausteinen von P4c.
+  - **Offen:** die Zeile „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ in der
+    Verfahrensdokumentation und `::test_verfahrensdoku_nennt_den_schalter` (mit Schritt 15);
+    die Doku-Bausteine P4c zu Vier-Augen (README, CHANGELOG, `docs/betrieb.md`, Vorlage);
+    `ustva dauerfrist --freigeben` hat wie bisher keine Fachprobe vor dem Einmalcode; der
+    Hinweis „schon freigegeben (von X), noch nicht abgegeben“ in `pruefung/perioden.py` und
+    die Anzeige „1 von 2 Freigaben“ (A13, A120, A126) zeigen die zweite Person noch nicht
+    (P2/P5, Daten über `stand_der_freigaben`).
+- **Schritt 13 — Vier-Augen-Empfehlung** in `einstellungen pruefen` (a54776e): wie geplant,
+  `pruefe_alles` bekommt die Zählung der Berechtigten.
+- **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`.
+
 ---
 
 ## Kontext und Abgrenzung
@@ -1606,8 +1639,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Fehler mit Pfad.
 - [x] **Datenbank-Abschnitt `einrichtung`**: `EinrichtungEinstellungen(ausgeblendet: list[str] =
   [])`, nur Datenbank (für P7).
-- [ ] **`elster.vier_augen: bool = False`** kommt erst mit P4c in Schritt 11 (Feld, Stufen,
-  Wirkung zusammen; D28).
+- [x] **`elster.vier_augen: bool = False`** kommt erst mit P4c in Schritt 11 (Feld, Stufen,
+  Wirkung zusammen; D28). *Umgesetzt (P4c, 132bf52):* Feld in `ElsterEinstellungen`;
+  `tests/test_lader_golden.py` führt es in `NEUE_FELDER` (`lade_elster`, `lade_elster_konten`).
 
   *Tests* `tests/test_einstellungen_inventar.py::test_neue_felder_abwaertskompatibel` (jede
   Golden-Konfiguration ergibt dieselben Werte, die neuen Felder ihren Standard; AK80).
@@ -2266,10 +2300,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 > **PR P4c: Schritte 11, 14, 15** (D28), abzweigen nach dem Merge von P4b.
 
-- [ ] **Feld und Einschalten:** `elster.vier_augen: bool = False` (A125), K2 beim Einschalten,
+- [x] **Feld und Einschalten:** `elster.vier_augen: bool = False` (A125), K2 beim Einschalten,
   K3 beim Ausschalten (Daten aus Schritt 9). Dazu „Kein Aussperren“ aus Schritt 9:
   `berechtigte(Recht.STEUER_FREIGEBEN) ≥ 2`, sonst Feldfehler mit dem Text aus A125.
-- [ ] **`elster/freigabe.py`**:
+- [x] **`elster/freigabe.py`**:
   - `gib_frei(…, vier_augen)` und `speichere(…, vier_augen)` weisen eine zweite Freigabe
     derselben Person für denselben Hash ab („hat bereits freigegeben — eine zweite Person muss
     freigeben“).
@@ -2279,7 +2313,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Schalter** (N15).
   - `stand_der_freigaben(...)` liefert die Daten für P2.
   - `freigegeben_von` der Übermittlung: „A und B“ (≤ 100 Zeichen).
-- [ ] **Aufrufer**:
+- [x] **Aufrufer** (ohne die Zeile in `verfahrensdoku.py`, siehe unten):
   - `elster/ustva.uebermittle(…, vier_augen=…)` und `elster/dauerfrist.gib_dauerfrist_frei`,
     `uebermittle_dauerfrist` (ebenso).
   - `befehle/ustva.py` (`freigeben`, `uebermitteln`, `dauerfrist --freigeben|--uebermitteln`):
@@ -2290,8 +2324,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     verlangt eine zweite Person“.
   - `api/seiten/freigaben._ustva_freigeben` übergibt `vier_augen` und zeigt die Meldung (Text in
     `i18n/en.yaml`).
-  - `pruefung/verfahrensdoku.py` ergänzt die Zeile „Steuermeldungen: Vier-Augen-Prinzip ja/nein“
-    neben der Zeile für Zahlungsläufe.
+- [ ] **Verfahrensdokumentation:** `pruefung/verfahrensdoku.py` ergänzt die Zeile
+  „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ neben der Zeile für Zahlungsläufe. *P4c:* kommt
+  mit Schritt 15 (Verfahrensdokumentation zum Stichtag), ebenso
+  `::test_verfahrensdoku_nennt_den_schalter`.
 
   *Tests zuerst* in `tests/test_elster_vier_augen.py` (AK100):
   - `::test_ohne_schalter_eine_freigabe_wie_bisher` (Golden)
@@ -2319,6 +2355,65 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_einschalten_ohne_benutzer_erlaubt`
 
   `tests/test_i18n_katalog.py` bleibt grün.
+
+  **Umgesetzt (P4c, 132bf52 · b73e58d · 3f4282d)** — Abweichungen und Ergänzungen:
+  - **`vier_augen` ist Pflicht-Schlüsselwort** (ohne `= False` wie in der Schnittstelle) in
+    `gib_frei`, `speichere`, `offene_freigabe`, `stand_der_freigaben`, `gib_dauerfrist_frei`,
+    `uebermittle` und `uebermittle_dauerfrist`: mypy findet jeden Aufrufer, der den Schalter
+    vergisst (fail-closed). `stand_der_freigaben` braucht ihn ebenfalls (`fehlt_zweite`).
+  - **Vermerk statt Migration** (A125 „keine Migration“): Eine Freigabe mit Schalter trägt in
+    `hinweise` den Eintrag „vier_augen: erste Freigabe – eine zweite Person muss freigeben“
+    bzw. „vier_augen: zweite Person – Vier-Augen-Prinzip erfüllt“ (gesehene Befunde stehen
+    dort als „<schweregrad>: …“, keiner beginnt so). **Ergänzung:** Mit Schalter zählen nur
+    Freigaben mit Vermerk — eine vor dem Einschalten mit frei gewähltem `--von` erteilte
+    Freigabe ist keine bestätigte Person (A125 „nie `--von`“;
+    `::test_freigabe_ohne_schalter_zaehlt_nicht_als_person`).
+  - **`FreigabeStand(vier_augen, freigaben, andere_offen)`** mit `personen`, `freigegeben`,
+    `fehlt_zweite` und `von` („A und B“; je Name höchstens 47 Zeichen mit „…“, bei mehr als
+    zwei „A, B und C“ — immer ≤ 100). Dazu `unverbrauchte(session, art, zeitraum)` (D19, N15:
+    eine erfolgreiche Echt-Abgabe verbraucht die genutzte Freigabe und jede derselben Werte mit
+    Zeitpunkt ≤ ihrem) und `dauerfrist.dauerfrist_stand(session, svz, *, vier_augen)`.
+  - **`offene_freigabe` mit Schalter** gibt die letzte Freigabe mit `freigegeben_von` „A und
+    B“ zurück (`model_copy`); die Übermittlung trägt deren `freigabe_id`. Die Meldung mit nur
+    einer Person nennt keinen Namen (sie kann im Protokoll landen): „USt-VA 2026-08: erst eine
+    Freigabe — eine zweite Person muss freigeben (Vier-Augen-Prinzip, elster.vier_augen)“.
+  - **Person** (`elster.freigabe.person_fuer_freigabe(von, *, vier_augen, benutzer)`): mit
+    Benutzern der per Einmalcode bestätigte Benutzer; `--von` wählt nur, wessen Code gefragt
+    wird (ohne `--von` mit Schalter `aktueller_benutzername()`). Ohne Benutzer mit Schalter der
+    Anmeldename (`betriebssystem_benutzer()`); ein anderes `--von` ist der Fehler wie bei
+    `zahlung` (D13). **Auslegung:** Anders als `zahlung.vier_augen` bindet die Steuerfreigabe
+    mit Benutzern nicht an den Anmeldenamen des Rechners — die Identität kommt aus dem Code
+    (A125 „per Einmalcode bestätigt“), sonst ginge Vier-Augen nicht, wenn alle unter demselben
+    Konto arbeiten (Docker).
+  - **`ustva freigeben --von`** ist nicht mehr Typer-Pflicht; ohne Schalter meldet der Befehl
+    selbst „Wer gibt frei? Name angeben (--von)“ (Exit 2 wie bisher). Der Befehl liest den
+    Schalter einmal und nutzt ihn für Person und Freigabe (schaltet jemand dazwischen ein,
+    zählt die Freigabe ohne Vermerk nicht). Die Probe vor dem Code prüft auch „hat bereits
+    freigegeben“ — ein zweiter Versuch derselben Person kostet den Code nicht.
+  - **`dauerfrist --freigeben`** prüft das Recht jetzt nach dem Laden der Einstellungen, mit
+    Schalter immer (auch ohne `--von`). **Offen:** Wie bisher keine Fachprobe vor dem Code —
+    ein zweiter Versuch derselben Person kostet dort den Code.
+  - **Browser:** neuer Text „Umsatzsteuer-Voranmeldung %(zeitraum)s: Erste Freigabe von
+    %(person)s — das Vier-Augen-Prinzip verlangt eine zweite Person.“ (mit `en.yaml`); nach der
+    zweiten Freigabe „freigegeben von A und B“, der zweite Klick derselben Person ist 409.
+  - **Meldepflichtig:** `elster.vier_augen` steht in `inventar.MELDEPFLICHTIG` (A60, „Ändern des
+    Schalters löst eine Benachrichtigung aus“). `stufen.NOCH_OHNE_FELD` ist leer.
+  - **Tests:** die Liste außer `::test_verfahrensdoku_nennt_den_schalter` (Schritt 15).
+    `::test_von_zaehlt_nicht_als_person` prüft den Weg ohne Benutzer per CLI, mit Benutzern
+    `::test_mit_benutzern_zaehlt_die_bestaetigte_person`;
+    `::test_ausschalten_belebt_keine_alte_freigabe` schaltet über den Parameter aus (den Antrag prüft
+    `test_einstellungen_antraege.py::test_elster_vier_augen_aus_braucht_steuer_freigeben`).
+    Dazu `::test_freigabe_ohne_schalter_zaehlt_nicht_als_person`,
+    `::test_freigegeben_von_passt_in_die_spalte`,
+    `::test_spaetere_freigabe_derselben_werte_bleibt_offen`, `::test_cli_zweite_person_dann_abgabe`,
+    `::test_cli_ohne_schalter_braucht_von`, `::test_cli_dauerfrist_vier_augen`;
+    `test_einstellungen_antraege.py::test_ohne_elster_vier_augen_keine_antraege`;
+    `test_einstellungen_stufen.py::test_elster_vier_augen_ist_eine_kontrolle`
+    (`::test_kontrolle_ohne_feld_im_modell_ist_aus` prüft seither ein erfundenes Feld). TDD:
+    16 von 18 rot am Verhalten gegen die Vorarbeit b73e58d (Parameter durchgereicht, ohne
+    Wirkung; grün blieben die beiden Wächter für den Ablauf ohne Schalter und die spätere
+    Freigabe); die fünf Antrags-Tests rot am fehlenden Feld. Mutationsproben: Verbrauch ohne
+    Zeitgrenze, ohne Vermerk-Filter → je ein Test rot.
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
@@ -2529,7 +2624,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - **Geheimnisse** entschlüsselt `pruefe_alles` direkt mit `bank.tresor.entschluessele`
     (`leser.geheimnis` darf nur an den vier Verbrauchsstellen stehen, Strukturtest); ohne
     `ACCOUNTI_SCHLUESSEL` eine eigene Warnung.
-  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant).
+  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant). *Umgesetzt (P4c,
+    a54776e):* `pruefe_alles(…, berechtigte=None)`; Hinweis unter `elster` „Vier-Augen für
+    Steuermeldungen einschalten? …“, wenn `berechtigte(STEUER_FREIGEBEN) ≥ 2` und der Schalter
+    aus ist. Die CLI zählt vorab (`befehle/einstellungen._zaehle_berechtigte`); ist die
+    Benutzerverwaltung nicht lesbar, entfällt nur die Empfehlung. Tests
+    `::test_empfehlung_vier_augen` (sechs Fälle, rot am Verhalten nach dem Parameter) und
+    `test_cli_einstellungen.py::test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen`.
   - **`serve`:** `api/server.einstellungsstand(dienste) -> list[str]`, gelb auf stderr nach
     der Prüfung der Benutzer: je Gesellschaft „Einstellungen <kürzel>: n Abschnitt(e) weichen
     von der Datei ab (…) — es gilt die Datenbank; Einzelheiten: accounti einstellungen
@@ -2651,7 +2752,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   `tests/test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll`. Über `setzen`,
   `uebernehmen`, `geheimnis setzen`, Antrag, `serve`-Start mit Abweichung und Fehlerwege prüft
   er, dass IBAN, Steuernummer, USt-IdNr., E-Mail, Namen und Geheimnis nicht in der
-  Protokollausgabe stehen.
+  Protokollausgabe stehen. *P4c (2bf0fee):*
+  `::test_vier_augen_steuer_ohne_werte_im_protokoll` — erste Freigabe, abgewiesene zweite
+  derselben Person, `--von` mit anderem Namen, verweigerte und gelungene Abgabe (USt-VA und
+  Dauerfristantrag): keine Steuernummer, IBAN, Beträge, Namen der Freigebenden.
 - [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
