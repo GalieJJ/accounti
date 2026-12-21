@@ -153,6 +153,48 @@ def _zaehle_berechtigte(db: str) -> Berechtigte:
     return zahlen.__getitem__
 
 
+SYSTEM_NICHT_LESBAR = (
+    "Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft"
+)
+
+
+def _sqlite_fehlt(url: str) -> bool:
+    """Eine SQLite-Datei, die es (noch) nicht gibt — ``init_db`` legte sie an."""
+    from sqlalchemy.engine import make_url
+
+    adresse = make_url(url)
+    datei = adresse.database
+    if adresse.get_backend_name() != "sqlite" or not datei or datei == ":memory:":
+        return False
+    return not datei.startswith("file:") and not Path(datei).exists()
+
+
+def _berechtigte_zur_pruefung(db: str) -> tuple[Berechtigte | None, bool]:
+    """Für ``pruefen`` (Empfehlung „Vier-Augen für Steuermeldungen“, A125): die
+    Zählung und ob die Systemdatenbank nicht lesbar war. Bricht nie ab — ``pruefen``
+    ist die Diagnose, auch wenn die Systemdatenbank ungültig oder unerreichbar ist
+    (Prüfung P4c verhalten-3; Meldung ohne Adresse, die ein Passwort tragen kann).
+    Eine eigene Systemdatenbank, deren SQLite-Datei fehlt, legt ``pruefen`` nicht an.
+    Die Benutzerverwaltung selbst (``AuthError``, ``KonfigurationError``) prüft
+    ``pruefen`` nicht: dann ohne Empfehlung und ohne Hinweis."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from accounti.auth.fehler import AuthError
+    from accounti.betrieb.kontext import aktueller_kontext
+    from accounti.konfiguration import KonfigurationError
+
+    try:
+        system = aktueller_kontext().pruefe().systemdatenbank(db)
+        if system != db and _sqlite_fehlt(system):
+            return None, True
+        return _zaehle_berechtigte(db), False
+    except (AuthError, KonfigurationError):
+        return None, False
+    except (SQLAlchemyError, OSError, ValueError, ImportError):
+        # ungültige Adresse oder Port, fehlender Treiber, nicht erreichbar
+        return None, True
+
+
 def _berechtigte(db: str) -> Berechtigte:
     """``_zaehle_berechtigte`` — scheitert sie, endet der Befehl mit der Meldung."""
     from accounti.auth.fehler import AuthError
@@ -432,17 +474,13 @@ def pruefen(
     ohne Werte."""
     import dataclasses
 
-    from accounti.auth.fehler import AuthError
     from accounti.betrieb.kontext import aktueller_kontext
-    from accounti.einstellungen.pruefung import pruefe_alles
-    from accounti.konfiguration import KonfigurationError
+    from accounti.einstellungen.pruefung import Befund, pruefe_alles
 
     kontext = aktueller_kontext()
     registry = kontext.gesellschaft.name if kontext.gesellschaft else None
-    try:  # nur für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125)
-        berechtigte: Berechtigte | None = _zaehle_berechtigte(db)
-    except (AuthError, KonfigurationError):
-        berechtigte = None  # die Benutzerverwaltung prüft pruefen nicht
+    # nur für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125)
+    berechtigte, nicht_lesbar = _berechtigte_zur_pruefung(db)
     with _sitzung(db) as s:
         befunde = pruefe_alles(
             s,
@@ -451,6 +489,8 @@ def pruefen(
             kuerzel=kontext.kuerzel,
             berechtigte=berechtigte,
         )
+    if nicht_lesbar:
+        befunde.append(Befund("hinweis", "elster", SYSTEM_NICHT_LESBAR))
     fehler = sum(b.stufe == "fehler" for b in befunde)
     if json_ausgabe:
         _json_aus(

@@ -248,7 +248,10 @@ freigegeben haben (GoBD Rz. 100–102, internes Kontrollsystem).
    ```
 
    Gibt es zwei solche Personen und ist der Schalter aus, empfiehlt ihn `accounti
-   einstellungen pruefen` als Hinweis.
+   einstellungen pruefen` als Hinweis. Ist die Systemdatenbank nicht lesbar (ungültige
+   Adresse, nicht erreichbar, Datei fehlt), läuft `pruefen` trotzdem durch und sagt
+   „Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“; eine fehlende
+   Datei legt es nicht an.
 
 2. **Erste Freigabe** — wie gewohnt, ohne `--von` (ohne Benutzer zählt der Anmeldename am
    Rechner):

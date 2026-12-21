@@ -1761,6 +1761,48 @@ def test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen(welt, monkeypatch):
     assert r.exit_code == 0 and "Vier-Augen" not in r.output
 
 
+SYSTEM_NICHT_LESBAR = (
+    "Hinweis elster: Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft"
+)
+
+
+@pytest.mark.parametrize(
+    "system",
+    [
+        "kaputt",
+        "postgresql://h:keinport/db",
+        "postgresql+psycopg://u:Sys-Geheim-4711@127.0.0.1:1/system",
+        "sqlite:///{ordner}/fehlt/sys.db",
+        "sqlite:///{ordner}/neu-sys.db",
+    ],
+    ids=["ungueltig", "port", "unerreichbar", "ohne_verzeichnis", "nicht_vorhanden"],
+)
+def test_pruefen_ohne_lesbare_systemdatenbank(welt, monkeypatch, system):
+    """Prüfung P4c verhalten-3: Ist die Systemdatenbank ungültig, unerreichbar oder
+    nicht vorhanden, endet ``pruefen`` nicht mit Traceback (wie vor P4c: Exit 0 mit
+    Befunden) — ein Hinweis ohne Adresse und Passwort sagt, dass die
+    Vier-Augen-Empfehlung nicht geprüft ist. Eine fehlende SQLite-Datei legt
+    ``pruefen`` nicht an."""
+    system = system.format(ordner=welt.ordner)
+    monkeypatch.setenv("ACCOUNTI_SYSTEM_DB", system)
+    for umgebung in ({}, {"GITHUB_ACTIONS": "true"}):
+        r = welt.run("einstellungen", "pruefen", env=umgebung)
+        assert r.exit_code == 0, r.output
+        ausgabe = click.unstyle(r.output)
+        assert SYSTEM_NICHT_LESBAR in " ".join(ausgabe.split())
+        assert "Traceback" not in ausgabe and "Sys-Geheim" not in ausgabe
+        assert system not in ausgabe and "127.0.0.1" not in ausgabe
+    r = welt.run("einstellungen", "pruefen", "--json")
+    assert r.exit_code == 0, r.output
+    assert {
+        "stufe": "hinweis",
+        "abschnitt": "elster",
+        "text": SYSTEM_NICHT_LESBAR.removeprefix("Hinweis elster: "),
+    } in json.loads(r.output)
+    assert not (welt.ordner / "neu-sys.db").exists()
+    assert not (welt.ordner / "fehlt").exists()
+
+
 def test_pruefen_geheimnis_nicht_entschluesselbar(welt, monkeypatch):
     from accounti.bank.tresor import neuer_schluessel
 
