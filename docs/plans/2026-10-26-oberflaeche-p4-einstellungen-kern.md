@@ -3296,6 +3296,20 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   jeder Aufzählung der meldepflichtigen Änderungen (`docs/betrieb.md`, Glossar, Grenzen in
   Kapitel 2, Kapitel 8, CHANGELOG); `test_doku_nennt_jedes_meldepflichtige_feld` (in
   `tests/test_einstellungen_inventar.py`) hält sie mit `inventar.MELDEPFLICHTIG` stimmig.
+  **Nach der gegnerischen Prüfung P4c** (21.12.2026): Doku auf dem Stand der Behebungen —
+  mit den Behebungen selbst (58546d8, 5c1bf42, 4a21ac6, 7468937, 628a194, b547bb4, f191527)
+  und danach in eigenen Commits dieser Plan (Abschnitt „Gegnerische Prüfung P4c“, Sicherheit,
+  Grenzen, Schritte 11, 13–15, 17), CHANGELOG (Vier-Augen nur verschärfbar, erste Freigabe
+  trägt nie allein, Fachprobe bei `dauerfrist`, `pruefen` ohne lesbare Systemdatenbank,
+  Schwärzung nur des Passworts, Freitext bleibt, Export-Kopf, `verlauf`/`antraege`
+  geschwärzt, Maskierung, U+2028/U+2029, Kennzeichnung festgelegter Abschnitte),
+  `docs/betrieb.md` (Fachprobenliste, Bindung an die Registry nur mit Rechteprüfung, Sperren
+  nur für Datenbank-Versionen, Export-Kopf), Handbuch Kapitel 2, 8, 11, 12 und Glossar,
+  README, `docs/architektur.md`. Die Doku-Tests (`test_einstellungen_inventar`,
+  `test_spec_rueckverfolgung`, `test_api_hilfe`, `test_betrieb_docker`,
+  `test_api_vollstaendigkeit`, `test_i18n_katalog`, `test_bindung_rueckfaelle`,
+  `test_migration_belegvollstaendigkeit`) sind grün; die Spec bleibt unverändert (R11/R13
+  siehe Grenzen).
 
 ---
 
