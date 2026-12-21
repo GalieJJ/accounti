@@ -602,6 +602,37 @@ def test_mit_benutzern_zaehlt_die_bestaetigte_person(
     engine.dispose()
 
 
+def test_dauerfrist_zweite_freigabe_kostet_den_code_nicht(
+    tmp_path, monkeypatch, mit_benutzern
+):
+    """verhalten-5: Wie ``ustva freigeben`` prüft ``dauerfrist --freigeben`` vor dem
+    Einmalcode, ob dieselbe Person genau diese Werte schon freigegeben hat — der
+    Befehl endet vor der Code-Abfrage, der Code (hier ein Wiederherstellungscode)
+    bleibt gültig."""
+    url, konfig, p, _ = mit_benutzern
+    with open(konfig, "a", encoding="utf-8") as datei:
+        datei.write("  dauerfristverlaengerung: true\n")
+    basis = ["ustva", "dauerfrist", "--jahr", "2026", "--db", url, "--config"]
+    basis += [konfig, "--svz-vorjahr", "5000", "--freigeben", "--von", "chef"]
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", p["chef"].codes.pop())
+    r = runner.invoke(app, [*basis, "--summe-vorjahr", "39000"])
+    assert r.exit_code == 0 and ERSTE.format("chef") in text(r)
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", p["chef"].codes.pop())
+    r = runner.invoke(app, [*basis, "--summe-vorjahr", "39000"])
+    assert r.exit_code == 1 and f"chef hat bereits freigegeben — {ZWEITE}" in text(r)
+    assert "Einmalcode" not in text(r)
+    # derselbe Code gilt noch: chef gibt damit andere Werte frei
+    r = runner.invoke(app, [*basis, "--summe-vorjahr", "42000"])
+    assert r.exit_code == 0, r.output
+    assert ERSTE.format("chef") in text(r)
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        freigaben = lade_freigaben(s, Meldeart.DAUERFRIST, "2026")
+    engine.dispose()
+    assert [f.freigegeben_von for f in freigaben] == ["chef", "chef"]
+    assert len({f.inhalt_hash for f in freigaben}) == 2
+
+
 # ---------------------------------------------------------------------------
 # Browser
 # ---------------------------------------------------------------------------

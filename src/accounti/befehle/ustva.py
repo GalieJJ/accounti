@@ -668,6 +668,8 @@ def dauerfrist(
         if freigeben or uebermitteln
         else einstellungen.vier_augen
     )
+    summe = _betrag(summe_vorjahr, "--summe-vorjahr")
+    vorjahr = _betrag(svz_vorjahr, "--svz-vorjahr")
     geprueft: str | None = None
     person = von or ""
     if freigeben and (von or vier_augen):
@@ -676,14 +678,37 @@ def dauerfrist(
         from accounti.models.auth import Recht
 
         kandidat = kandidat_fuer_freigabe(von, vier_augen)
-        benutzer = befehlsrecht_oder_ende(db, config, Recht.STEUER_FREIGEBEN, kandidat)
+
+        def probe() -> None:
+            """Erst Berechnung und Fachlogik (mit Vier-Augen-Prinzip: dieselbe Person
+            schon), zur Probe und zurückgerollt — ein Fehler kostet den Einmalcode
+            nicht (wie ``ustva freigeben``; Prüfung P4c verhalten-5). Geprüft wird für
+            ``kandidat``."""
+            engine, make_session = session_factory(db)
+            init_db(engine)
+            try:
+                with make_session() as s:
+                    try:
+                        svz = berechne_svz(s, jahr, einstellungen, summe, vorjahr)
+                        gib_dauerfrist_frei(s, svz, kandidat, vier_augen=vier_augen)
+                    except DauerfristError as fehler:
+                        ende(fehler)
+                    except FreigabeError as fehler:
+                        ende(fehler, 1)
+                    finally:
+                        s.rollback()
+            finally:
+                engine.dispose()
+
+        # mit eingerichteten Benutzern: Rolle freigeber und Einmalcode (Baustein 10)
+        benutzer = befehlsrecht_oder_ende(
+            db, config, Recht.STEUER_FREIGEBEN, kandidat, vorab=probe
+        )
         geprueft = benutzer.name if benutzer is not None else None
         try:
             person = person_fuer_freigabe(von, vier_augen=vier_augen, benutzer=geprueft)
         except FreigabeError as fehler:
             ende(fehler, 1)
-    summe = _betrag(summe_vorjahr, "--summe-vorjahr")
-    vorjahr = _betrag(svz_vorjahr, "--svz-vorjahr")
     engine, make_session = session_factory(db)
     init_db(engine)
     try:
