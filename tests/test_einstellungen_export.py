@@ -724,6 +724,9 @@ UNVERAENDERT = (
     "postgresql://h:5432/db",
     "sqlite:///pfad/a.db",
     "postgresql://u@h/db?passwort_hinweis=x",
+    # Nachprüfung P4c, code-m2: eine zweite Adresse („ https://…“) in den
+    # vermeintlichen Zugangsdaten — ein Satz, keine Adresse mit Passwort
+    "https://a.example und https://b.example: Fragen an x@y.example",
 )
 # (Adresse, geschwärzt) — das Passwort der Zugangsdaten und Abfrageparameter mit
 # Passwort-Bedeutung (Schlüssel %-dekodiert, ohne Groß-/Kleinschreibung)
@@ -784,6 +787,24 @@ GESCHWAERZT = (
         "https://u:pw@h.example — Fragen: buchhaltung@firma.example",
         "https://u:***@h.example — Fragen: buchhaltung@firma.example",
     ),
+    # Nachprüfung P4c, code-m2 (Rückschritt gegenüber main): (A) Leerraum im
+    # Benutzer und „: “ bzw. „ :“ im Passwort — kein Satz, solange der Leerraum nicht
+    # am Trenner steht; (B) jede weitere Adresse hinter der ersten; (C) „#“ und „?“
+    # im Passwort einer Adresse im Freitext
+    (
+        "postgresql+psycopg://mein user:Kennwort: Sommer@h/db",
+        "postgresql+psycopg://mein user:***@h/db",
+    ),
+    ("postgresql://mein\tuser:a :b@h/db", "postgresql://mein\tuser:***@h/db"),
+    (
+        "https://u:pw@h.example/a und https://v:pw2@k.example/b",
+        "https://u:***@h.example/a und https://v:***@k.example/b",
+    ),
+    (
+        "Text mit https://u:2024#Sommer@h.example/x drin",
+        "Text mit https://u:***@h.example/x drin",
+    ),
+    ("Bitte https://u:pw?x@h.example/x", "Bitte https://u:***@h.example/x"),
     # im Zweifel die Adresse (fail-closed): eher zu viel geschwärzt als ein Teil
     # des Passworts stehen gelassen
     ("https://u:p w@h.example/x — Fragen: a@b.example", "https://u:***@b.example"),

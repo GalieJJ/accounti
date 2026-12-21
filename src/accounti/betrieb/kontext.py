@@ -188,14 +188,18 @@ def standardwerte_fuer(befehl: Any, werte: Mapping[str, str]) -> dict[str, Any]:
 # Groß-/Kleinschreibung, wie SQLAlchemy ihn weitergibt (``pass%77ord``)
 PASSWORT_ABFRAGE = frozenset({"password", "passwort", "passwd", "pwd", "sslpassword"})
 _SCHEMA = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
-# in Freitext nur „schema://benutzer:passwort@“ — beide ohne Leerraum, /, ?, # und @
-# (nie über die Zugangsdaten hinaus: „(siehe https://firma.example): a@firma.example“
-# bleibt, Prüfung P4c verhalten-2)
-_ZUGANG_IM_TEXT = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/?#@]*:)([^\s/?#@]+)@")
+# in Freitext nur „schema://benutzer:passwort@“ — der Benutzer ohne Leerraum, /, ?, #
+# und @, das Passwort ohne Leerraum, / und @ (nie über die Zugangsdaten hinaus:
+# „(siehe https://firma.example): a@firma.example“ bleibt, Prüfung P4c verhalten-2);
+# „#“ und „?“ im Passwort wie in einer ganzen Adresse (Nachprüfung P4c, code-m2) —
+# „rechner:8443?x=1@foo“ gilt deshalb auch im Text als Passwort (fail-closed)
+_ZUGANG_IM_TEXT = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/?#@]*:)([^\s/@]+)@")
 _NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 # Leerraum neben einem Doppelpunkt („Fragen: …“) — so schreibt man Sätze, keine
 # Zugangsdaten
 _SATZ = re.compile(r"\s:|:\s")
+# eine weitere Adresse nach Leerraum („https://a.example und https://b.example: …“)
+_WEITERE_ADRESSE = re.compile(r"\s[A-Za-z][A-Za-z0-9+.\-]*://")
 
 
 def _ganze_adresse(kern: str) -> int | None:
@@ -203,11 +207,19 @@ def _ganze_adresse(kern: str) -> int | None:
     Adresse ist; ``None``: ein Text. Ohne Schema am Anfang ein Text, ohne Leerraum eine
     Adresse. Mit Leerraum (Gegenprüfung der Behebung P4c, code-n1/code-n3) eine
     Adresse, wenn ihre Zugangsdaten ein Passwort haben — Leerraum in Benutzer und
-    Passwort nimmt SQLAlchemy an —, außer sie lesen sich wie ein Satz (``_SATZ``) und
-    vor dem ersten Doppelpunkt stehen mehrere Wörter („https://pay.example — Fragen:
-    a@firma.example“) oder davor stehen Zugangsdaten ohne Leerraum
-    („https://u:pw@rechner — Fragen: a@firma.example“). Im Zweifel die Adresse: dann
-    wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen
+    Passwort nimmt SQLAlchemy an —, außer sie lesen sich wie ein Satz:
+
+    - vorn eine Adresse mit Zugangsdaten ohne Leerraum, dahinter ein Satz (``_SATZ``:
+      „https://u:pw@rechner — Fragen: a@firma.example“; geschwärzt wird dann im Text);
+    - Leerraum im Benutzer und Leerraum direkt am Doppelpunkt zwischen Benutzer und
+      Passwort („https://pay.example — Fragen: a@firma.example“; Grenze: so liest
+      sich auch „mein user: geheim@rechner“);
+    - in den Zugangsdaten steht nach Leerraum eine weitere Adresse („https://a.example
+      und https://b.example: Fragen an x@y.example“).
+
+    „: “ oder „ :“ im Passwort allein macht keinen Satz (Nachprüfung P4c, code-m2:
+    „mein user:Kennwort: Sommer@rechner“ ist eine Adresse). Im Zweifel die Adresse:
+    dann wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen
     („u: geheim@rechner“ ist eine Adresse)."""
     schema = _SCHEMA.match(kern)
     if schema is None:
@@ -220,8 +232,15 @@ def _ganze_adresse(kern: str) -> int | None:
     benutzer, doppelpunkt, passwort = zugang.partition(":")
     if not (doppelpunkt and passwort):
         return None  # kein Passwort: ein Text, auch die Abfrage dort bleibt
-    if _SATZ.search(zugang) is not None and (
-        any(z.isspace() for z in benutzer) or _ZUGANG_IM_TEXT.match(kern) is not None
+    satz_dahinter = (
+        _SATZ.search(zugang) is not None and _ZUGANG_IM_TEXT.match(kern) is not None
+    )
+    am_trenner = benutzer[-1:].isspace() or passwort[:1].isspace()
+    leer_im_benutzer = any(z.isspace() for z in benutzer)
+    if (
+        satz_dahinter
+        or (am_trenner and leer_im_benutzer)
+        or _WEITERE_ADRESSE.search(zugang) is not None
     ):
         return None
     return schema.end()
@@ -240,9 +259,13 @@ def ohne_passwort(
       wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder Doppelpunkt vor einem
       „@“ in Pfad, Abfrage oder Fragment hinter einem Pfad ist kein Passwort; ohne Pfad
       ist „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ (wie
-      ``rechner_der_adresse``, fail-closed).
-    - In einem Text nur „schema://benutzer:passwort@“, beide ohne Leerraum, „/“, „?“,
-      „#“, „@“; die Abfrage dort bleibt.
+      ``rechner_der_adresse``, fail-closed). Hinter den Zugangsdaten gilt zusätzlich
+      die Regel für Text — jede weitere Adresse dort wird geschwärzt (Nachprüfung P4c,
+      code-m2).
+    - In einem Text nur „schema://benutzer:passwort@“ — der Benutzer ohne Leerraum,
+      „/“, „?“, „#“, „@“, das Passwort ohne Leerraum, „/“, „@“; die Abfrage dort
+      bleibt. Grenze: Leerraum im Passwort einer Adresse mitten im Text („Bitte
+      https://u:ge heim@h/x“) ist von einem Satz nicht zu unterscheiden.
 
     Mit ``platzhalter`` bleibt ein Passwort, das nur ``${VAR}`` ist (Export: die
     Variable der Datei)."""
@@ -250,10 +273,13 @@ def ohne_passwort(
     def schwarz(wert: str) -> str:
         return wert if platzhalter and _NUR_VARIABLE.fullmatch(wert) else "***"
 
+    def im_text(text: str) -> str:
+        return _ZUGANG_IM_TEXT.sub(lambda t: f"{t[1]}{schwarz(t[2])}@", text)
+
     kern = adresse.strip()
     anfang = _ganze_adresse(kern)
     if anfang is None:
-        return _ZUGANG_IM_TEXT.sub(lambda t: f"{t[1]}{schwarz(t[2])}@", adresse)
+        return im_text(adresse)
     links = adresse[: len(adresse) - len(adresse.lstrip())]
     rechts = adresse[len(adresse.rstrip()) :]
     vorn, rest = kern[:anfang], kern[anfang:]
@@ -265,7 +291,8 @@ def ohne_passwort(
         else:
             vorn += rest[:ende]
         vorn, rest = vorn + "@", rest[ende + 1 :]
-    geheim = _ohne_geheime_abfrage(rest, PASSWORT_ABFRAGE | abfrage, schwarz)
+    # weitere Adressen hinter der ersten („…/a und https://v:pw2@k/b“, code-m2)
+    geheim = _ohne_geheime_abfrage(im_text(rest), PASSWORT_ABFRAGE | abfrage, schwarz)
     return links + vorn + geheim + rechts
 
 
