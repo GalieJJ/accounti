@@ -788,7 +788,10 @@ datei` oder `festgelegt`, auch nach einem [Export](#export--der-rückweg-zur-dat
 Version in der Datenbank —, gibt es für ihn keinen Versionsverlauf, keine Sperre und keine
 Meldepflicht. Wer dort etwa `elster.voranmeldungszeitraum` für ein Jahr mit freigegebener
 USt-VA ändert, ändert den Wert rückwirkend; accounti prüft das nicht. Einen nachvollziehbaren
-Stand hält `accounti einstellungen uebernehmen --aus-datei --grund "…"` fest.
+Stand hält `accounti einstellungen uebernehmen --aus-datei --grund "…"` fest — bei einem
+festgelegten Abschnitt erst nach dem Aufheben der Festlegung (sonst „in der Datei festgelegt
+(…) — dort ändern“ bzw., ohne Auswahl, „nicht übernommen“). Einen abweichenden Periodenwert
+für einen gesperrten Zeitraum weist `uebernehmen` dabei ab.
 
 > **Grenze:** Die Sperre kennt nur, was in accounti freigegeben, übermittelt, festgeschrieben
 > oder abgeschlossen ist. Hat etwa die Steuerkanzlei Voranmeldungen außerhalb von accounti

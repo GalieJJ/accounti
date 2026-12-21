@@ -45,6 +45,7 @@ from accounti.einstellungen.fehler import (
     AntragVerfallenError,
     BestaetigungNoetig,
     Einstellungsfehler,
+    FestgelegtError,
     GesperrtError,
     ValidierungError,
 )
@@ -740,6 +741,62 @@ def test_bestaetigung_prueft_sperren_erneut(u):
     with pytest.raises(GesperrtError):
         bestaetige(u, pfad, nr)
     assert u.versionen() == [] and u.antraege()[0].status == "offen"
+
+
+def _uebernimm(u: Umgebung, pfad: Path, abschnitte: list[str] | None):
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = uebernehme_aus_datei(
+            s,
+            pfad,
+            abschnitte,
+            person="anna",
+            grund="Stand festhalten",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+            jetzt=JETZT,
+        )
+        s.commit()
+    return ergebnis
+
+
+def test_uebernehmen_festgelegt_erst_ohne_festlegung_und_mit_sperren(u):
+    """Handbuch Kapitel 2, „Grenze — Abschnitte aus der Datei“ (Gegenprüfung der
+    Behebung P4c, tests-doku-n3): ``uebernehmen --aus-datei`` hält einen festgelegten
+    Abschnitt nicht fest („dort ändern“, ohne Auswahl „nicht übernommen“); nach dem
+    Aufheben der Festlegung weist es einen geänderten Periodenwert eines gesperrten
+    Zeitraums ab."""
+    pfad = u.konfig(MANDANT + ELSTER)
+    assert _uebernimm(u, pfad, ["elster"]).versionen == {"elster": 1}
+    with u.fabrik() as s:
+        speichere_uebermittlung(
+            s,
+            Uebermittlung(
+                nr=1,
+                art=Meldeart.USTVA,
+                zeitraum="2026-01",
+                modus=Modus.ECHT,
+                weg="attrappe",
+                datensatz="<x/>",
+                datensatz_hash="1" * 64,
+                erfolgreich=True,
+                ergebnis="ok",
+                pruefbericht="",
+                aufbewahren_bis=date(2036, 12, 31),
+                vorgaenger_hash="0" * 64,
+                hash="2" * 64,
+            ),
+        )
+        s.commit()
+    quartal = ELSTER.replace("monat", "quartal")
+    pfad = u.konfig(MANDANT + quartal + "einstellungen:\n  festgelegt: [elster]\n")
+    with pytest.raises(FestgelegtError, match="dort ändern"):
+        _uebernimm(u, pfad, ["elster"])
+    hinweise = _uebernimm(u, pfad, None).hinweise
+    assert "elster: in der Datei festgelegt — nicht übernommen" in hinweise
+    pfad = u.konfig(MANDANT + quartal)  # Festlegung aufgehoben
+    with pytest.raises(GesperrtError):
+        _uebernimm(u, pfad, ["elster"])
+    assert [v.version for v in u.versionen("elster")] == [1]
 
 
 # ---------------------------------------------------------------------------
