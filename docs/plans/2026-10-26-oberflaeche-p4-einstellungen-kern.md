@@ -314,7 +314,8 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
   - **Offen:** die Zeile „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ in der
     Verfahrensdokumentation und `::test_verfahrensdoku_nennt_den_schalter` (mit Schritt 15);
     die Doku-Bausteine P4c zu Vier-Augen (README, CHANGELOG, `docs/betrieb.md`, Vorlage);
-    `ustva dauerfrist --freigeben` hat wie bisher keine Fachprobe vor dem Einmalcode; der
+    `ustva dauerfrist --freigeben` hat wie bisher keine Fachprobe vor dem Einmalcode;
+    `elster protokoll` zeigt „frei: …“ unmaskiert (seit Baustein 9); der
     Hinweis „schon freigegeben (von X), noch nicht abgegeben“ in `pruefung/perioden.py` und
     die Anzeige „1 von 2 Freigaben“ (A13, A120, A126) zeigen die zweite Person noch nicht
     (P2/P5, Daten über `stand_der_freigaben`).
@@ -2398,6 +2399,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     zweiten Freigabe „freigegeben von A und B“, der zweite Klick derselben Person ist 409.
   - **Meldepflichtig:** `elster.vier_augen` steht in `inventar.MELDEPFLICHTIG` (A60, „Ändern des
     Schalters löst eine Benachrichtigung aus“). `stufen.NOCH_OHNE_FELD` ist leer.
+  - **Namen maskiert** (7306425): „Erste Freigabe von …“, „Freigegeben von …“ und „freigegeben
+    von …“ nach der Abgabe gehen durch `anzeige.maskiere` (`::test_cli_namen_maskiert`).
+    **Offen (vor P4c):** `accounti elster protokoll` (`befehle/elster.py`) setzt „frei: …“ ohne
+    `escape` und `maskiere` in die Tabelle.
   - **Tests:** die Liste außer `::test_verfahrensdoku_nennt_den_schalter` (Schritt 15).
     `::test_von_zaehlt_nicht_als_person` prüft den Weg ohne Benutzer per CLI, mit Benutzern
     `::test_mit_benutzern_zaehlt_die_bestaetigte_person`;
