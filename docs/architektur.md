@@ -730,7 +730,8 @@ Export, die Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldu
   Standards, Herkunft je Abschnitt (`herkunft`, `abweichend` — normalisiert über die Modelle,
   ohne Betriebs-, Platzhalter- und Geheimfelder) und `pruefe_alles` für `einstellungen pruefen`
   (Befunde je Stufe, ohne Werte; die Vier-Augen-Empfehlung liest den wirksamen Schalter,
-  `_befunde_schalter` meldet `elster.vier_augen` nur aus der Konfiguration);
+  `_befunde_schalter` meldet `elster.vier_augen` nur aus der Konfiguration, bei
+  festgelegtem `elster` mit dem Weg je Art der Festlegung aus `leser.festlegung`);
   `abweichungen` für die Startmeldung von `serve`.
 - **`verlauf.py`** — je Version die Felder alt → neu gegenüber der vorigen Version desselben
   Abschnitts, ohne Geheimfelder (`einstellungen verlauf`, Anhang der Verfahrensdokumentation

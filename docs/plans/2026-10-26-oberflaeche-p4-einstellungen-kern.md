@@ -464,6 +464,15 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
     ohne eingerichtete Benutzer“, `--grund` in Vorlage und CHANGELOG (tests-doku-m1 bis -m4)
     und ein Nachtrag zu Spec R11/R13. Einzelheiten unter „Nachprüfung der Nachbesserung
     (Runde 3)“.
+  - **Nach der Gegenprüfung der Nachbesserung (Runde 3)** — Code (585e82f, fe4190d, 02c29bd,
+    47f4b76), Tests (979e0d5, 5d8bf8f) und Doku (da6c22d, dazu dieser Plan und
+    `docs/architektur.md`): `_ganze_adresse` liest einen Text mit Uhrzeit oder Nummer vor dem
+    ersten Doppelpunkt und „Wort: “ danach wieder als Satz (r3-n1), die Regel „weitere
+    Adresse“ nur noch, wenn deren Schema am Trenner endet (r3-n2), Leerraum nur am Ende des
+    Benutzers zählt nicht als Leerraum im Benutzer (code-m2, Rest); der Hinweis in `pruefen`
+    nennt den Weg je Art der Festlegung (r3-n3); Tests für den Basis-Vergleich mit dem neuen
+    Stand (r3-n4) und für den Zweig „SQLite-Trigger“ ohne PostgreSQL (pg-test). Einzelheiten
+    unter „Nachprüfung der Nachbesserung (Runde 3)“, Absatz „Gegenprüfung der Nachbesserung“.
   - **Doku** (mit den Behebungen 58546d8, 7468937, 628a194, b547bb4, f191527; dazu die
     Doku-Gruppe): `docs/betrieb.md`, Handbuch Kapitel 2, 8, 9, 11, 12 und Glossar, README,
     CHANGELOG, `docs/architektur.md`, dieser Plan (Sicherheit, Grenzen, Schritte 11, 13–15, 17,
@@ -2614,6 +2623,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `::test_eigene_datei_ohne_schalter_wie_bisher`,
     `::test_ohne_lockerung_gegen_beide_basen_kein_antrag`, `::test_basis_nicht_lesbar_scheitert`)
     und `test_elster_vier_augen_schalter.py::test_eigene_config_ohne_festlegung_lockert_nur_per_antrag`.
+    Gegen die Basis zählt der **neue** Stand: `::test_reparatur_der_eigenen_datei_ohne_antrag`
+    (Gegenprüfung der Nachbesserung, r3-n4, 979e0d5) — eine eigene Datei mit gelockertem Wert
+    ohne Version des Abschnitts verschärft über die Basis (`llm` 0,97, `pruefung` leer) ohne
+    Antrag; die Mutante `vergleich.vorher` statt `vergleich.nachher` ist damit rot.
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
@@ -2859,6 +2872,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `test_einstellungen_pruefung.py::test_hinweis_wenn_vier_augen_nur_aus_der_konfiguration`,
     `::test_kein_hinweis_wenn_die_version_den_schalter_einschaltet` und der CLI-Teil in
     `test_cli_einstellungen.py::test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen`.
+    **Nach der Gegenprüfung der Nachbesserung** (r3-n3, 47f4b76): Der Zusatz passt zur Art der
+    Festlegung (`leser.festlegung(pfad)` → `(quelle: datei?, festgelegt)`):
+    `NUR_AUS_DER_KONFIGURATION_FESTGELEGT` nur bei `festgelegt: [elster]`,
+    `NUR_AUS_DER_KONFIGURATION_QUELLE` bei `einstellungen.quelle: datei` („ (dafür
+    einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+    frei)“; vorher stand dort der Weg über die Liste, die es dann nicht gibt),
+    `NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT` bei beidem. Tests
+    `::test_hinweis_wenn_vier_augen_nur_aus_der_konfiguration[ohne|festgelegt|quelle_datei|beides]`,
+    `::test_der_weg_aus_dem_hinweis_traegt` (ohne die genannte Festlegung nimmt `setzen` den
+    Schalter an, danach kein Hinweis; bei beidem reicht `quelle` allein nicht) und
+    `test_cli_einstellungen.py::test_pruefen_nennt_bei_quelle_datei_den_passenden_weg`.
   - **`serve`:** `api/server.einstellungsstand(dienste) -> list[str]`, gelb auf stderr nach
     der Prüfung der Benutzer: je Gesellschaft „Einstellungen <kürzel>: n Abschnitt(e) weichen
     von der Datei ab (…) — es gilt die Datenbank; Einzelheiten: accounti einstellungen
@@ -3016,8 +3040,25 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
       (zwei Adressen in einem Wert). Fünf neue Fälle in `GESCHWAERZT`, einer in
       `UNVERAENDERT` (Wächter für die Regel „weitere Adresse“); je Familie und Regel eine
       Mutation, alle rot. Korpus mit SQLAlchemy `make_url` als Orakel (1734 bzw. 1752
-      Fälle): Rückfälle gegenüber `main` 191 → 78, kein Text ohne Passwort verändert. Die
-      78 und die Kehrseite stehen unter Grenzen („Schwärzen ist eine Heuristik“).
+      Fälle): Rückfälle gegenüber `main` 191 → 78, kein Text ohne Passwort verändert (nur in
+      diesem Korpus — der größere der Gegenprüfung fand sieben Texte ohne Passwort, die
+      53881ed ließ, nächster Punkt). Die 78 und die Kehrseite stehen unter Grenzen
+      („Schwärzen ist eine Heuristik“).
+    - **Satz hinter einer Zahl, weitere Adresse am Trenner** (Gegenprüfung der Nachbesserung,
+      r3-n1, r3-n2, code-m2; 585e82f, fe4190d, 02c29bd): `_ganze_adresse` liest einen Wert
+      zusätzlich als Satz, wenn der Benutzer Leerraum enthält, eine Ziffer direkt hinter dem
+      Doppelpunkt steht (Uhrzeit „08:00“, Telefon „089:1234“, „Ref:4711“) und im Passwort ohne
+      „@“ nach einem weiteren Wort ein Satz-Doppelpunkt folgt (`_SATZ_NACH_EINEM_WORT`;
+      „https://pay.firma.example — Hotline 08:00–18:00, Fragen: a@firma.example“ bleibt).
+      Die Regel „weitere Adresse“ gilt nur noch, wenn der Benutzer Leerraum enthält und mit
+      dem Schema einer weiteren Adresse endet, das Passwort also mit „//“ beginnt
+      (`_SCHEMA_AM_ENDE`, auch „—https://“); „ schema://“ im Passwort macht keinen Satz
+      mehr. Leerraum nur am Ende des Benutzers („u :pw“) zählt nicht als Leerraum im
+      Benutzer. Vier Texte und „—https://“ in `UNVERAENDERT`, zehn Fälle in `GESCHWAERZT`
+      (Wächter je Bedingung); jede Bedingung per Mutation rot. Korpus der Gegenprüfung (1851
+      Fälle): Rückfälle gegenüber `main` 91 → 81, keiner gegenüber 53881ed; Texte ohne
+      Passwort, die 53881ed ließ, ändert nur noch die benannte Kehrseite (fünf). Grenzen
+      unter „Schwärzen ist eine Heuristik“.
     - **Nur reine Platzhalter** (sicher-2a, 4a21ac6): `_platzhalter` nimmt nur einen ganzen
       Platzhalter (`${VAR}` oder `{zugang}`, höchstens mit festem Präfix wie „Bearer “;
       `fullmatch`); in Geheimfeldern nur `${VAR}` als ganzer Wert (`_nur_variable`).
@@ -3139,7 +3180,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
       `::test_datenbanksystem_postgresql` (`@mit_postgresql`, Fixture `pg_datenbank`) die
       Zeile „Datenbank postgresql“, „(ORM-Sperre)“ ohne „SQLite“, mit und ohne `db_url`, und
       dass weder Adresse noch Passwort im Text stehen — lokal übersprungen (kein PostgreSQL
-      auf dem Server), der Lauf gehört zur PostgreSQL-Strecke (Schritt 17).
+      auf dem Server), der Lauf gehört zur PostgreSQL-Strecke (Schritt 17). Damit der Zweig
+      auch lokal geprüft ist, täuscht `::test_sqlite_trigger_nur_unter_sqlite` (Gegenprüfung
+      der Nachbesserung, pg-test, 5d8bf8f) das Datenbanksystem der Sitzung vor (`postgresql`,
+      `mysql`): „Datenbank …“ mit dessen Namen, im Journal nur die ORM-Sperre.
     - **Feldnamen im Anhang maskiert** (verhalten-4, 49d4be5): Feld der Versionen, Abschnitt
       und Feld der Standards (`::test_anhang_maskiert_feldnamen`).
     - **Kopfdaten maskiert** (tests-3, dfac97b): Unternehmen, Anschrift, USt-IdNr. und
@@ -3260,7 +3304,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Doku der Runde; siehe „Nachprüfung der Nachbesserung (Runde 3)“): In den Gruppen liefen
     nur die betroffenen Testdateien und ihre Nachbarn, dazu `ruff` und `mypy` (1.x und 2.5,
     auch `--python-version 3.11`); `test_pruefung_verfahrensdoku.py::test_datenbanksystem_postgresql`
-    ist dort übersprungen (kein PostgreSQL auf dem Server).
+    ist dort übersprungen (kein PostgreSQL auf dem Server). Nach der Gegenprüfung der
+    Nachbesserung (585e82f bis zum Plan): Nachbarn über `schwer` (Export, Verfahrensdoku,
+    Gesellschaft, Protokoll, Benachrichtigung, E-Mail, Planer, Einstellungsstand, Sicherung,
+    pruefung, leser, antraege, dienst, stufen, CLI einstellungen und Einstellungsquelle,
+    Vier-Augen und Schalter) 1052 passed, 4 skipped; CLI und Export mit
+    `GITHUB_ACTIONS=true` 234 passed; Doku-Tests 62 passed; `ruff`, `mypy` (1.x und 2.5,
+    auch `--python-version 3.11`) sauber.
     Prüfläufe nach der Runde 3: (trägt der Orchestrator ein)
 - [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
@@ -3808,7 +3858,8 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Wert mit Leerraum eine Adresse oder ein Text ist, entscheidet `kontext._ganze_adresse`
   (code-n1/code-n3): Leerraum in Benutzer oder Passwort heißt Adresse; ein Doppelpunkt mit
   Leerraum daneben und mehrere Wörter davor („https://pay.example — Fragen: a@b.example“)
-  heißen Satz. Im Zweifel die Adresse: „https://u:pw@h.example Mail a@b.example“ wird zu
+  heißen Satz (Stand code-n3; seit code-m2 und der Gegenprüfung der Nachbesserung genauer,
+  unten). Im Zweifel die Adresse: „https://u:pw@h.example Mail a@b.example“ wird zu
   „https://u:***@b.example“, „https://pay.example: dort zahlen, Fragen an a@b.example“ zu
   „https://pay.example:***@b.example“ (zu viel geschwärzt, mit Hinweis im Export). Leerraum im
   Benutzer und neben dem Doppelpunkt („mein user: geheim@h“) liest sich als Satz und bleibt
@@ -3828,6 +3879,31 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   („postgresql+psycopg://admin@srv:pa#ss@srv.postgres.example/db“), ebenso ein
   Abfrageparameter mit Leerzeichen im Wert in einer Adresse ohne Passwort in den
   Zugangsdaten („postgresql://u@h/db?password=ge heim“).
+  *Nach der Gegenprüfung der Nachbesserung* (r3-n1, r3-n2, code-m2; 585e82f, fe4190d,
+  02c29bd): Mit Leerraum und einem Passwort in den Zugangsdaten ist ein Wert genau dann ein
+  Satz, wenn (a) hinter vollständigen Zugangsdaten ohne
+  Leerraum ein Satz folgt, (b) Leerraum im Benutzer (nicht nur an seinem Ende) und am Trenner
+  steht, (c) der Benutzer Leerraum enthält und mit dem Schema einer weiteren Adresse endet
+  („https://a.example und https://b.example: …“) oder (d) der Benutzer Leerraum enthält, eine
+  Ziffer hinter dem Doppelpunkt steht und im Passwort ohne „@“ nach einem weiteren Wort ein
+  Satz-Doppelpunkt folgt („https://pay.firma.example — Hotline 08:00–18:00, Fragen:
+  a@firma.example“). Im Korpus der Gegenprüfung (1851 Fälle; mit den neuen Testfällen 1872)
+  bleiben gegenüber `main` 81 (82) Paare stehen: 76 der Familie „Leerraum im Benutzer UND am
+  Trenner“, 5 „Leerraum in den Zugangsdaten einer Adresse mitten im Text“ (auch einer
+  zweiten: „postgresql://u:pw@h/db und mysql://mein user:pw2@k/db“) und — nur unter den
+  neuen Fällen, Grenze der Regel (d) — ein Benutzer mit Leerraum und ein Passwort, das mit einer Ziffer beginnt und nach
+  einem weiteren Wort „Wort: “ enthält („postgresql://mein user:2024 Kennwort: x@h/db“ liest
+  sich wie „… Ref:4711, Fragen: a@…“); ebenso ein Passwort, das mit „//“ beginnt, hinter einem
+  Benutzer mit Leerraum, der auf ein Wort endet (liest sich wie eine zweite Adresse).
+  Gegenüber 53881ed bleibt nichts mehr stehen. Ohne „Wort: “ hinter der Zahl bleibt es die
+  Adresse wie auf `main`: „https://firma.example — Tel. 089:1234, Mail a@b.example“ wird
+  „https://firma.example — Tel. 089:***@b.example“ (`GESCHWAERZT`), ebenso — jetzt wieder wie
+  auf `main` und 53881ed — „https://a.example: siehe https://b.example, Mail a@b.example“.
+  Texte ohne Passwort, die 53881ed stehen ließ, ändert nur noch die Kehrseite der
+  Passwortklasse im Text (oben): „rechner:port?…@“ bzw. „…#…@“ ohne Pfad im Text
+  („Ticket https://jira.example:8443?jql=assignee=a@b.example“ → „Ticket
+  https://jira.example:***@b.example“; fünf Texte im Korpus) — wie in einer ganzen Adresse
+  nicht von „benutzer:2024#Sommer@rechner“ zu unterscheiden (fail-closed, wie `main`).
 - **Das Journal schwärzt nicht:** `einstellung_geaendert` speichert die geänderten Felder ohne
   Geheimfelder, aber mit Adressen samt Passwort und Werten unter Kopfzeilen wie `X-Zugang` in
   `vorher`/`nachher` (Teil der Hash-Kette). Ob Ausgaben des Journals schwärzen, ist offen
@@ -4596,7 +4672,7 @@ mit Mutationsnachweis (jede Mutation danach zurückgenommen, `diff -q` leer).
 | Nr. | Schwere bzw. Einordnung | Urteil | Umgang |
 |-----|-------------------------|--------|--------|
 | code-m1 | neu, Mittel | trifft zu: Den alten Wert eines Lockerungsfelds nahm `_bewerte` aus dem wirksamen Stand. Eine eigene `--config` ohne Festlegung, die `llm.auto_buchen_schwelle` bzw. `pruefung.abgeschaltet` schon gelockert enthielt, ergab „keine Lockerung“ — `setzen` und `uebernehmen --aus-datei` speicherten die Version ohne Antrag, und sie galt danach für alle, während die Datenbank-Version `elster.vier_augen` einschaltete. Neu in P4c (das Feld kam mit 132bf52) | **behoben mit Test** (af0e6c4): `stufen.gegen_basis` und `dienst._basis` (jüngste Datenbank-Version des Abschnitts, ohne Version der Modell-Standard; nicht lesbar → Abbruch); K3, wenn der geladene Stand ODER die Basis lockert (Schritt 11, Sicherheit, Grenzen). Fünf Tests in `test_einstellungen_antraege.py`, einer per CLI in `test_elster_vier_augen_schalter.py`; Mutationen (Basis-Vergleich weg, `_basis` immer leer, Lesefehler abgefangen, Schalter ignoriert) je rot |
-| code-m2 | neu, Niedrig | trifft zu: Drei Familien, die `main` schwärzte, blieben stehen — Leerraum im Benutzer mit „ :“ bzw. „: “, weitere Adressen hinter der ersten, „#“, „?“ oder Leerraum im Passwort einer Adresse im Text; im Korpus (1734 Fälle, SQLAlchemy `make_url` als Orakel) 191 Rückfälle gegenüber `main` | **behoben mit Test, mit Grenzen** (c0d00f7): Passwortklasse im Text mit „#“/„?“, Satz-Regeln in `_ganze_adresse`, Rest hinter der ersten Adresse durch das Textmuster (Schritt 14). Fünf Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`; je Familie und Regel eine Mutation rot. Rückfälle 191 → 78, kein Text ohne Passwort verändert; die 78 und „rechner:8443?x=1@foo“ im Text als Passwort unter Grenzen („Schwärzen ist eine Heuristik“) |
+| code-m2 | neu, Niedrig | trifft zu: Drei Familien, die `main` schwärzte, blieben stehen — Leerraum im Benutzer mit „ :“ bzw. „: “, weitere Adressen hinter der ersten, „#“, „?“ oder Leerraum im Passwort einer Adresse im Text; im Korpus (1734 Fälle, SQLAlchemy `make_url` als Orakel) 191 Rückfälle gegenüber `main` | **behoben mit Test, mit Grenzen** (c0d00f7): Passwortklasse im Text mit „#“/„?“, Satz-Regeln in `_ganze_adresse`, Rest hinter der ersten Adresse durch das Textmuster (Schritt 14). Fünf Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`; je Familie und Regel eine Mutation rot. Rückfälle 191 → 78, ~~kein Text ohne Passwort verändert~~ im Korpus der Nachprüfung kein Text ohne Passwort verändert (der größere Korpus der Gegenprüfung fand sieben, darunter Mahntexte mit Uhrzeit — r3-n1, unten); die 78 und „rechner:8443?x=1@foo“ im Text als Passwort unter Grenzen („Schwärzen ist eine Heuristik“) |
 | code-m3 | neu, Niedrig | trifft zu: `aufgaben.erinnerung.eskalation_an` ging roh in die Verfahrensdokumentation — ein Zeilenumbruch begann eine Zeile „# …“, im PDF eine Überschrift; das LLM-Modell lief nur über `_zelle` (ESC, U+202E, U+2028 roh). Schon auf `main`; der Grenztext im Plan behauptete `_zelle` | **behoben mit Test** (e3ba779, zusammen mit Einordnung d): jeder Freitext über `_frei` bzw. `maskiere` (Schritt 15); `test_pruefung_verfahrensdoku.py::test_freitext_bleibt_an_jeder_stelle_eine_zeile` (19 Stellen, vorher 18 rot im Verhalten); Grenztext berichtigt |
 | code-m4 | neu, Niedrig | trifft zu, schon auf `main`: Ein Benutzer mit „@“ (`admin@srv`) und „#“, „?“ oder „/“ im Passwort bleibt ungeschwärzt, ebenso ein Abfrageparameter `password=` mit Leerzeichen in einer Adresse ohne Passwort in den Zugangsdaten | **bewusst nicht geändert** (keine Regression gegenüber `main`): als Grenze benannt (Grenzen „Schwärzen ist eine Heuristik“, Doku 078fc87) |
 | tests-doku-m1 | neu, Niedrig | trifft zu: `docs/betrieb.md` nannte noch den alten Export-Kopf („nur einschalten“), zwei Überschriften dort und die in Sicherheit waren unbedingt | **berichtigt** (f8a640a): Export-Kopf wörtlich, Überschriften „Schaltet eine Datenbank-Version den Schalter ein, kann ihn keine Konfiguration abschalten“ (betrieb.md, Sicherheit, Grenzen) |
@@ -4618,6 +4694,30 @@ und code-m4 als Grenzen der Heuristik; `access_code` (sicher-2) und Markdown/HTM
 `.md` (sicher-4) wie benannt. Die Gruppen liefen nur die betroffenen Testdateien und ihre
 Nachbarn; volle Suite, PostgreSQL und Docker-Handprobe stehen unter Schritt 17
 („Prüfläufe nach der Runde 3“).
+
+**Gegenprüfung der Nachbesserung (Runde 3).** Eine unabhängige Gegenprüfung der Runde (Stand
+e68e2db; Korpus von 1851 Fällen — Nachprüfung 1734, g6 18, Testfälle 3, eigene 96 — mit
+SQLAlchemy `make_url` als Orakel, CLI-Proben in eigenen Kopien, Mutationen) ließ zwei Punkte
+offen (code-m2, PostgreSQL-Test) und fand vier neue (r3-n1 bis r3-n4). Jeder Punkt am Code
+nachgestellt; Code testgetrieben (Test zuerst rot im Verhalten), reine Testlücken mit
+Mutationsnachweis (jede Mutation zurückgenommen, `diff -q` leer).
+
+| Nr. | Schwere bzw. Stand | Urteil | Umgang |
+|-----|--------------------|--------|--------|
+| code-m2 | teilweise | trifft zu: Im größeren Korpus blieben 91 Paare stehen, die `main` schwärzte — 76 + 7 in der Familie „Leerraum im Benutzer und am Trenner“ (die 7 nur mit Leerraum am Ende des Benutzers, „u :pw@h“), 5 „Adresse mitten im Text“, 3 außerhalb der benannten Familien (r3-n2); sieben Texte ohne Passwort, die 53881ed ließ, änderte e68e2db (r3-n1; fünf davon die benannte Kehrseite „rechner:port?…@“). Der Satz „kein Text ohne Passwort verändert“ (Schritt 14, Tabelle oben) galt nur für den alten Korpus | **behoben bis auf benannte Grenzen** (585e82f, fe4190d, 02c29bd): r3-n1 und r3-n2 wie unten; dazu zählt Leerraum nur am Ende des Benutzers nicht als Leerraum im Benutzer (zwei Fälle in `GESCHWAERZT`, Mutation rot). Korpus: 91 → 81 (76 „Leerraum im Benutzer und am Trenner“, 5 „Adresse mitten im Text“), keiner gegenüber 53881ed; Texte ohne Passwort, die 53881ed ließ, ändert nur die benannte Kehrseite (fünf). Schritt 14, Grenzen und die Zeile code-m2 oben nachgetragen |
+| PostgreSQL (pg-test) | teilweise | trifft zu als Lücke der lokalen Läufe: `test_datenbanksystem_postgresql` läuft nur in der PostgreSQL-Strecke der CI (`ACCOUNTI_TEST_PG`); lokal blieb die Mutation „, SQLite-Trigger“ für jedes System außer `mysql` grün | **Test ergänzt** (5d8bf8f): `test_pruefung_verfahrensdoku.py::test_sqlite_trigger_nur_unter_sqlite` täuscht `postgresql` bzw. `mysql` vor; die Mutationen „außer mysql“ und „immer“ lokal rot. Der echte Lauf unter PostgreSQL bleibt Schritt 17 |
+| r3-n1 | neu, Mittel | trifft zu, am Code nachgestellt: „https://pay.firma.example — Hotline 08:00–18:00, Fragen: a@firma.example“ las `_ganze_adresse` seit c0d00f7 als Adresse (der erste Doppelpunkt steht in der Uhrzeit, ohne Leerraum daneben) und schwärzte bis zum „@“; Export und `verlauf` änderten den Mahntext, 53881ed nicht. Genauer als im Befund: „Tel. 089:1234“, „Ref:4711“ und „9:00–17:00“ ohne „Wort: “ danach schwärzten auch 53881ed und `main`. Der Vorschlag (`_SATZ.search(passwort)`) machte „mein user:Kennwort: Sommer@h“ (seit c0d00f7 in `GESCHWAERZT`) wieder zum Satz | **behoben mit Test** (585e82f), enger als vorgeschlagen: Satz, wenn der Benutzer Leerraum enthält, eine Ziffer hinter dem Doppelpunkt steht und im Passwort ohne „@“ nach einem weiteren Wort ein Satz-Doppelpunkt folgt (`_SATZ_NACH_EINEM_WORT`). Vier Texte in `UNVERAENDERT` (Export, Rundlauf, Anhang), fünf Wächter in `GESCHWAERZT`; Mutationen (Regel weg, ohne Ziffer, ohne „@“-Bedingung, Satz-Doppelpunkt irgendwo, ohne Leerraum im Benutzer) je rot. Grenze: „mein user:2024 Kennwort: x@h“ (Grenzen) |
+| r3-n2 | neu, Niedrig | trifft zu: `_WEITERE_ADRESSE` suchte in den ganzen Zugangsdaten; „ schema://“ im Passwort („postgresql://u:Gx71 https://x@h/db“, auch mit Leerraum im Benutzer) ließ die Adresse im Klartext, `main` und 53881ed schwärzten | **behoben mit Test** (fe4190d): Satz nur, wenn der Benutzer Leerraum enthält und mit dem Schema einer weiteren Adresse endet, das Passwort also mit „//“ beginnt (`_SCHEMA_AM_ENDE`; auch „—https://b.example: …“, den 53881ed ließ und e68e2db schwärzte). Drei Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`; Mutationen (alte Regel, ohne Regel, nur Leerraum vor dem Schema, ohne „//“, ohne Leerraum im Benutzer) je rot. Kehrseite wie auf `main` und 53881ed: „https://a.example: siehe https://b.example, Mail a@b.example“ wird bis zum „@“ geschwärzt (Grenzen) |
+| r3-n3 | neu, Niedrig | trifft zu: `_befunde_schalter` hängte bei jeder Festlegung „(dafür elster vorübergehend aus einstellungen.festgelegt nehmen)“ an; mit `einstellungen: {quelle: datei}` gibt es keine Liste, `setzen` scheiterte trotzdem (per CLI nachgestellt). Dieselbe Formulierung in Handbuch Kapitel 2 und 8, `docs/betrieb.md`, CHANGELOG und Schritt 13 | **behoben mit Test** (47f4b76; Doku da6c22d): `leser.festlegung(pfad)`; der Zusatz je Art (`festgelegt`, `quelle: datei` „… — das gibt alle Abschnitte frei“, beides). Tests je Art (vorher `quelle_datei` und `beides` rot im Verhalten), „der Weg trägt“ (danach `setzen` erfolgreich, kein Hinweis mehr) und CLI mit `quelle: datei` (auch `GITHUB_ACTIONS=true`); Mutationen je Zweig rot |
+| r3-n4 | neu, Niedrig | trifft zu: Die Mutante `vergleich.vorher` statt `vergleich.nachher` in `dienst._bewerte` (Basis gegen den alten Stand) überlebte alle Tests; der Code war richtig | **Test ergänzt** (979e0d5): `test_einstellungen_antraege.py::test_reparatur_der_eigenen_datei_ohne_antrag` (`llm.auto_buchen_schwelle` 0,97 und `pruefung.abgeschaltet` leer aus einer eigenen Datei mit gelockerten Werten, ohne Version: kein Antrag); mit der Mutante beide rot (Schritt 11) |
+
+**Offen nach der Gegenprüfung (benannt, nicht Auftrag):** die Rückfälle der Schwärzung
+gegenüber `main` in den zwei benannten Familien (76 „Leerraum im Benutzer und am Trenner“, 5
+„Leerraum in den Zugangsdaten einer Adresse mitten im Text“), die Grenze der Regel (d)
+(„mein user:2024 Kennwort: x@h“) und die Kehrseite „rechner:port?…@“ bzw. „…#…@“ im Text
+(Grenzen „Schwärzen ist eine Heuristik“); der Lauf von `test_datenbanksystem_postgresql`
+gegen ein echtes PostgreSQL in der CI (Schritt 17). Die Gruppe lief nur die betroffenen
+Testdateien und ihre Nachbarn; volle Suite und PostgreSQL stehen unter Schritt 17.
 
 ### Gegnerische Prüfung P4b
 
