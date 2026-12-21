@@ -59,7 +59,11 @@ def _zelle(wert: object) -> str:
 def _frei(wert: object) -> str:
     """Freitext aus Datenbank oder Datei (Person, Grund, Name, Wert) für das Dokument:
     Steuer- und Bidi-Zeichen sichtbar als Escape (``anzeige.maskiere``, wie die CLI seit
-    P4b), ``|`` maskiert; ohne Wert ``—`` (wie ``_zelle``)."""
+    P4b), ``|`` maskiert; ohne Wert ``—`` (wie ``_zelle``). Jeder Text aus Datei,
+    Datenbank oder Aufruf — auch Pfade und Fehlertexte — läuft hierüber bzw. in
+    Tabellen über ``maskiere`` (``_tabelle`` setzt ``_zelle``): Ein Zeilenumbruch
+    beginnt sonst eine eigene Zeile „# …“, die das PDF als Überschrift setzt
+    (Nachprüfung P4c, code-m3)."""
     return _zelle(None if wert is None else maskiere(str(wert)))
 
 
@@ -139,7 +143,7 @@ class _Doku:
         try:
             return lader(self.config)
         except (KonfigurationError, ValueError) as fehler:
-            self(f"> **Konfiguration {name} fehlerhaft:** {_zelle(fehler)}", "")
+            self(f"> **Konfiguration {name} fehlerhaft:** {_frei(fehler)}", "")
             return None
 
     def abschnitt(self, name: str) -> dict[str, Any]:
@@ -186,10 +190,11 @@ def _allgemein(d: _Doku) -> None:
     buchhaltung = d.lade(lade_buchhaltung, "buchhaltung")
     if buchhaltung is not None:
         d(
-            f"- **Kontenrahmen:** {buchhaltung.kontenrahmen}; Debitoren "
+            f"- **Kontenrahmen:** {_frei(buchhaltung.kontenrahmen)}; Debitoren "
             f"{buchhaltung.debitoren_von}–{buchhaltung.debitoren_bis}, Kreditoren "
             f"{buchhaltung.kreditoren_von}–{buchhaltung.kreditoren_bis}; Bank "
-            f"{buchhaltung.bank_konto}, Standardaufwand {buchhaltung.standard_aufwand}",
+            f"{_frei(buchhaltung.bank_konto)}, Standardaufwand "
+            f"{_frei(buchhaltung.standard_aufwand)}",
         )
     abschluss: AbschlussEinstellungen | None = d.lade(lade_abschluss, "abschluss")
     if abschluss is not None:
@@ -301,15 +306,17 @@ def _belegeingang(d: _Doku) -> None:
             zeilen.append(
                 [
                     "email",
-                    p.name,
-                    f"IMAP {p.host}:{p.port_oder_standard} ({p.verschluesselung}), "
-                    f"Benutzer {p.benutzer}, Ordner {p.ordner}, danach "
-                    f"{p.nach_abholen}",
+                    maskiere(p.name),
+                    f"IMAP {maskiere(p.host)}:{p.port_oder_standard} "
+                    f"({p.verschluesselung}), Benutzer {maskiere(p.benutzer)}, "
+                    f"Ordner {maskiere(p.ordner)}, danach {p.nach_abholen}",
                 ]
             )
         if "webhook" in d.abschnitt("belegkanaele"):
             w = kanaele.webhook
-            zeilen.append(["webhook", "—", f"{w.host}:{w.port}, Bearer-Token"])
+            zeilen.append(
+                ["webhook", "—", f"{maskiere(w.host)}:{w.port}, Bearer-Token"]
+            )
         fehlerhaft = []
         for c in kanaele.connectoren:
             basis = str(c.einstellungen().get("basis_url") or "")
@@ -322,11 +329,13 @@ def _belegeingang(d: _Doku) -> None:
                 fehlerhaft.append(c.name)
                 ziel = "(Adresse fehlerhaft)"
             rechner = ziel.partition("://")[2] if "://" in ziel else ziel
-            zeilen.append(["connector", c.name, f"{c.typ}: {rechner}"])
+            zeilen.append(
+                ["connector", maskiere(c.name), f"{maskiere(c.typ)}: {rechner}"]
+            )
         d(*_tabelle(["Kanal", "Name", "Einstellung"], zeilen))
         for name in fehlerhaft:
             d(
-                f"> **Konfiguration belegkanaele.connectoren[{_zelle(name)}].basis_url "
+                f"> **Konfiguration belegkanaele.connectoren[{_frei(name)}].basis_url "
                 "fehlerhaft:** keine gültige Adresse (Schema, Rechner, Port)",
                 "",
             )
@@ -374,10 +383,10 @@ def _bank(d: _Doku) -> None:
             ["Bezeichnung", "IBAN", "Sachkonto", "Provider", "Abrufstand", "Zustand"],
             [
                 [
-                    k.bezeichnung,
-                    k.iban,
-                    k.sachkonto,
-                    k.provider,
+                    maskiere(k.bezeichnung),
+                    maskiere(k.iban),
+                    maskiere(k.sachkonto),
+                    maskiere(k.provider),
                     datum_de(k.abrufstand),
                     k.zustand.value,
                 ]
@@ -413,7 +422,7 @@ def _kontierung(d: _Doku) -> None:
     try:
         eigene = lade_regeln(regeln_datei) if regeln_datei.is_file() else []
     except KonfigurationError as fehler:
-        d(f"> **Regeldatei fehlerhaft:** {_zelle(fehler)}", "")
+        d(f"> **Regeldatei fehlerhaft:** {_frei(fehler)}", "")
         eigene = []
     try:
         buchhaltung = lade_buchhaltung(d.config)
@@ -438,8 +447,9 @@ def _kontierung(d: _Doku) -> None:
         f"Reihenfolge: Beleg (Belegabgleich, offene Posten) → Regelwerk → LLM. "
         f"Regelwerk: {len(aktiv)} gelernte Regeln (Datenbank, neueste zuerst, aus "
         "der Regeldatei übernommene dahinter) vor "
-        f"{len(eigene)} eigenen Regeln ({_zelle(regeln_datei)}) vor "
-        f"{len(standard)} Standardregeln im Kontenrahmen {buchhaltung.kontenrahmen} — "
+        f"{len(eigene)} eigenen Regeln ({_frei(regeln_datei)}) vor "
+        f"{len(standard)} Standardregeln im Kontenrahmen "
+        f"{_frei(buchhaltung.kontenrahmen)} — "
         "ein Regelmodell für alle drei (Richtung, Gegenbuchung, Prüfkennzeichen). "
         "Gelernte Regeln entstehen aus einer Korrektur (Browser, accounti "
         "korrigiere --lernen), per accounti lerne oder "
@@ -471,11 +481,11 @@ def _kontierung(d: _Doku) -> None:
                 ],
                 [
                     [
-                        r.name,
-                        r.muster if r.ist_text else f"/{r.muster}/",
+                        maskiere(r.name),
+                        maskiere(r.muster if r.ist_text else f"/{r.muster}/"),
                         r.richtung.value if r.richtung else "beide",
-                        r.soll_konto,
-                        r.haben_konto,
+                        maskiere(r.soll_konto),
+                        maskiere(r.haben_konto),
                         r.steuer_schluessel,
                         f"{maskiere(r.angelegt_von)}, {datum_de(r.angelegt_am.date())}",
                         "aktiv"
@@ -502,12 +512,12 @@ def _kontierung(d: _Doku) -> None:
                 ],
                 [
                     [
-                        r.name,
-                        r.muster.pattern,
-                        r.feld,
-                        r.richtung or "beide",
-                        r.soll_konto,
-                        r.haben_konto,
+                        maskiere(r.name),
+                        maskiere(r.muster.pattern),
+                        maskiere(r.feld),
+                        maskiere(r.richtung or "beide"),
+                        maskiere(r.soll_konto),
+                        maskiere(r.haben_konto),
                         r.steuer_schluessel,
                         _ja(r.pruefen or r.confidence < schwelle),
                     ]
@@ -516,7 +526,7 @@ def _kontierung(d: _Doku) -> None:
             )
         )
     d(
-        f"LLM-Stufe: Modell {_zelle(ki.modell)}, Ergebnis nur ab Confidence "
+        f"LLM-Stufe: Modell {_frei(ki.modell)}, Ergebnis nur ab Confidence "
         f"{llm['confidence_schwelle'].default}; Verwendungszweck und Name gehen "
         f"maskiert hinaus. **Automatisch gebucht** (Status auto) wird ab Confidence "
         f"{schwelle}; darunter geht die Buchung zur Prüfung. Dieselbe Schwelle gilt "
@@ -587,7 +597,7 @@ def _freigabe(d: _Doku) -> None:
             f"Zuständigkeitsregeln: {len(aufgaben.zustaendigkeit)}; Erinnerungsstufen "
             f"{aufgaben.erinnerung.stufen} Tage nach Fälligkeit"
             + (
-                f", Eskalation an {aufgaben.erinnerung.eskalation_an}"
+                f", Eskalation an {_frei(aufgaben.erinnerung.eskalation_an)}"
                 if aufgaben.erinnerung.eskalation_an
                 else ""
             )
@@ -654,7 +664,12 @@ def _benutzerliste(d: _Doku) -> list[list[object]] | None:
                 continue  # Benutzer anderer Gesellschaften gehören nicht hierher
             text = sorted(f"{r.rolle.value} ({r.gesellschaft})" for r in rollen)
             zeilen.append(
-                [b.name, ", ".join(text) or "—", _ja(b.totp_aktiv), _ja(b.aktiv)]
+                [
+                    maskiere(b.name),
+                    maskiere(", ".join(text)) or "—",
+                    _ja(b.totp_aktiv),
+                    _ja(b.aktiv),
+                ]
             )
         return zeilen if alle else None
 
@@ -762,7 +777,7 @@ def _pruefung(d: _Doku) -> None:
                 r.kategorie.value,
                 e.schwere.get(name, r.schwere).value,
                 "abgeschaltet" if name in e.abgeschaltet else "aktiv",
-                schwellen or "—",
+                maskiere(schwellen) or "—",
             ]
         )
     d(*_tabelle(["Regel", "Kategorie", "Schwere", "Stand", "Schwellen"], zeilen))
@@ -774,7 +789,10 @@ def _pruefung(d: _Doku) -> None:
     d(
         *_tabelle(
             ["Regel", "Muster", "Feld", "Begründung"],
-            [[r.name, r.muster, r.feld, r.begruendung] for r in e.belegfrei],
+            [
+                [maskiere(r.name), maskiere(r.muster), r.feld, maskiere(r.begruendung)]
+                for r in e.belegfrei
+            ],
         )
     )
     d(
@@ -894,7 +912,10 @@ def _technik(d: _Doku) -> None:
             vorgaenge[e.vorgang] = vorgaenge.get(e.vorgang, 0) + 1
         d(
             "- **Vorgänge im Journal:** "
-            + (", ".join(f"{k} {v}" for k, v in sorted(vorgaenge.items())) or "keine"),
+            + (
+                ", ".join(f"{maskiere(k)} {v}" for k, v in sorted(vorgaenge.items()))
+                or "keine"
+            ),
         )
     else:
         d("- **Journal:** in dieser Datenbank nicht angelegt.")
@@ -924,7 +945,7 @@ def _betrieb(d: _Doku, archiv: Path | None, vorgaenger: list[Journaleintrag]) ->
         select(func.min(BelegRow.aufbewahren_bis), func.max(BelegRow.aufbewahren_bis))
     ).one()
     d(
-        f"- **Belegarchiv:** {_zelle(archiv) if archiv else 'nicht angegeben'}; "
+        f"- **Belegarchiv:** {_frei(archiv) if archiv else 'nicht angegeben'}; "
         f"Aufbewahrungsfristen im Bestand {datum_de(bis[0])} bis {datum_de(bis[1])}.",
         "- **Datensicherung:** accounti sicherung erstellen sichert Datenbank und "
         "Belegarchiv in einer Datei, verschlüsselt (AES-256-GCM, Schlüssel "
@@ -953,7 +974,7 @@ def _betrieb(d: _Doku, archiv: Path | None, vorgaenger: list[Journaleintrag]) ->
                     datum_de(e.zeitpunkt.date()),
                     _stichtag_der_fassung(e),
                     maskiere(e.person),
-                    (e.bezug or "")[:16],
+                    maskiere((e.bezug or "")[:16]),
                 ]
                 for e in vorgaenger
             ],
@@ -1023,7 +1044,7 @@ def _anhang(d: _Doku) -> None:
             schluss: list[object] = [
                 maskiere(v.person),
                 maskiere(v.grund),
-                v.quelle,
+                maskiere(v.quelle),
                 f"Antrag {v.antrag_id}" if v.antrag_id is not None else None,
             ]
             # der Feldname ist Freitext: Schlüssel wie Rollennamen nimmt der Dienst
@@ -1142,7 +1163,7 @@ def _erzeuge(d: _Doku, archiv: str | Path | None) -> str:
         f"# Verfahrensdokumentation — {_frei(name)}",
         "",
         f"Stand: {datum_de(d.stand)} · erzeugt von accounti {__version__} aus dem "
-        f"eingerichteten System (Konfiguration {_zelle(d.config)}). Gliederung nach "
+        f"eingerichteten System (Konfiguration {_frei(d.config)}). Gliederung nach "
         "GoBD Rz. 151 ff.; Abschnitte ohne Angabe bitte vom Betrieb ergänzen.",
         "",
     )

@@ -312,6 +312,151 @@ def test_grund_mit_zeilentrenner_bleibt_eine_zeile(tmp_path):
         assert not teil.startswith("• Freigabevermerk"), teil
 
 
+# Nachprüfung P4c, code-m3: ein Freitext mit Zeilenumbruch und „# …“, ESC, U+202E und
+# U+2028 — an jeder Stelle, an der die Verfahrensdokumentation Text aus Datei,
+# Datenbank oder Aufruf übernimmt
+BOESE = "Böse\n# Eingeschleust \x1b(31m) \u202e \u2028 Ende"
+SICHTBAR = "Böse\\n# Eingeschleust \\x1b(31m) \\u202e \\u2028 Ende"
+# wo nur ASCII gilt (Ordner eines Postfachs)
+BOESE_ASCII = "Boese\n# Eingeschleust \x1b(31m) Ende"
+SICHTBAR_ASCII = "Boese\\n# Eingeschleust \\x1b(31m) Ende"
+
+
+def _ersetze(config: Path, alt: str, neu: str) -> None:
+    text = config.read_text("utf-8")
+    assert alt in text, alt
+    config.write_text(text.replace(alt, neu, 1), "utf-8")
+
+
+def _in_konfig(alt: str, neu: str, wert: str = BOESE):
+    """Stelle in der Konfiguration: ``alt`` wird ``neu`` (``{b}``: ``wert`` als
+    YAML-Skalar)."""
+
+    def stelle(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+        config = _konfig(tmp_path / "accounti.yaml")
+        _ersetze(config, alt, neu.replace("{b}", json.dumps(wert)))
+        return config, {}
+
+    return stelle
+
+
+def _regeldatei(zeile: str):
+    def stelle(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "regeln.yaml").write_text(
+            zeile.replace("{b}", json.dumps(BOESE)), encoding="utf-8"
+        )
+        return _konfig(tmp_path / "accounti.yaml"), {}
+
+    return stelle
+
+
+def _bankkonto(**felder: str):
+    def stelle(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+        werte = {"iban": "DE89370400440532013000", "bezeichnung": "Giro"} | felder
+        with fabrik() as s:
+            speichere_bankkonto(s, Bankkonto(**werte))
+            s.commit()
+        return _konfig(tmp_path / "accounti.yaml"), {}
+
+    return stelle
+
+
+def _gelernte_regel(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+    from accounti.klassifikation.lernen import lerne_regex
+
+    with fabrik() as s:
+        lerne_regex(s, BOESE, BOESE, "4920", "1200", 9, "jan")
+        s.commit()
+    return _konfig(tmp_path / "accounti.yaml"), {}
+
+
+def _archiv(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+    return _konfig(tmp_path / "accounti.yaml"), {"archiv": tmp_path / BOESE}
+
+
+def _konfigurationsdatei(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202, ARG001
+    return _konfig(tmp_path / f"{BOESE}.yaml"), {}
+
+
+def _pfad_der_regeldatei(tmp_path, fabrik, monkeypatch):  # noqa: ANN001, ANN202
+    monkeypatch.setattr(
+        "accounti.betrieb.kontext.regeln_datei", lambda: str(tmp_path / BOESE)
+    )
+    return _konfig(tmp_path / "accounti.yaml"), {}
+
+
+EMAIL = '      passwort: "${ACCOUNTI_IMAP_PASSWORT}"\n'
+FREITEXT_STELLEN = {
+    "eskalation_an": _in_konfig(
+        "    buchhaltung: [jan, erika]\n",
+        "    buchhaltung: [jan, erika]\n  erinnerung:\n    eskalation_an: {b}\n",
+    ),
+    "llm_modell": _in_konfig("zahlung:", "llm:\n  model: {b}\nzahlung:"),
+    "postfach_host": _in_konfig("host: imap.galerie.example", "host: {b}"),
+    "postfach_benutzer": _in_konfig(
+        "benutzer: rechnungen@galerie.example", "benutzer: {b}"
+    ),
+    "postfach_ordner": _in_konfig(
+        EMAIL, EMAIL + "      ordner: {b}\n", wert=BOESE_ASCII
+    ),
+    "webhook_host": _in_konfig(EMAIL, EMAIL + "  webhook:\n    host: {b}\n"),
+    "connector_typ": _in_konfig(
+        EMAIL,
+        EMAIL + "  connectoren:\n    - name: portal\n      typ: {b}\n"
+        "      basis_url: https://portal.example/api\n",
+    ),
+    "belegfrei_name": _in_konfig("name: kontofuehrung", "name: {b}"),
+    "belegfrei_muster": _in_konfig('muster: "kontoführung"', "muster: {b}"),
+    "belegfrei_begruendung": _in_konfig(
+        'begruendung: "Bankentgelt"', "begruendung: {b}"
+    ),
+    "regel_name": _regeldatei(
+        '- {name: {b}, muster: "ALPHA", soll_konto: "1200", haben_konto: "8400"}\n'
+    ),
+    "regel_muster": _regeldatei(
+        '- {name: alpha, muster: {b}, soll_konto: "1200", haben_konto: "8400"}\n'
+    ),
+    "regeldatei_fehlerhaft": _regeldatei(
+        '- {name: alpha, muster: "A", soll_konto: "1200", haben_konto: "8400", '
+        "richtung: {b}}\n"
+    ),
+    "regeldatei_pfad": _pfad_der_regeldatei,
+    "bankkonto_bezeichnung": _bankkonto(bezeichnung=BOESE),
+    "bankkonto_provider": _bankkonto(provider=BOESE),
+    "gelernte_regel": _gelernte_regel,
+    "archiv": _archiv,
+    "konfigurationsdatei": _konfigurationsdatei,
+}
+
+
+@pytest.mark.parametrize("stelle", sorted(FREITEXT_STELLEN))
+def test_freitext_bleibt_an_jeder_stelle_eine_zeile(tmp_path, monkeypatch, stelle):
+    """Nachprüfung P4c, code-m3 (gleiche Klasse wie sicher-4): ``eskalation_an`` ging
+    roh ins Dokument — ein Zeilenumbruch begann eine eigene Zeile „# …“, die das PDF
+    als Überschrift setzte; das Modell und andere Freitexte nur über ``_zelle`` (ESC,
+    U+202E, U+2028 roh). Jede Stelle mit Text aus Datei, Datenbank oder Aufruf läuft
+    über ``maskiere``: keine eingeschleuste Zeile, die Zeichen sichtbar, im PDF keine
+    zusätzliche Überschrift."""
+    monkeypatch.chdir(tmp_path)
+    engine, fabrik = _fabrik(tmp_path)
+    config, kw = FREITEXT_STELLEN[stelle](tmp_path, fabrik, monkeypatch)
+    with fabrik() as s:
+        text = erzeuge(s, config, **kw)
+    engine.dispose()
+    for zeichen in ("\x1b", "\u202e", "\u2028"):
+        assert zeichen not in text, (stelle, repr(zeichen))
+    assert "\n# Eingeschleust" not in text
+    zeilen = [z for z in text.split("\n") if "Eingeschleust" in z]
+    assert zeilen, f"{stelle} steht nicht im Dokument"
+    sichtbar = SICHTBAR_ASCII if stelle == "postfach_ordner" else SICHTBAR
+    for zeile in zeilen:
+        assert sichtbar in zeile, (stelle, zeile)
+    stuecke = _pdf_stuecke(als_pdf(text, tmp_path / "doku.pdf"))
+    for teil, groesse in stuecke:
+        assert not (teil.startswith("Eingeschleust") and groesse > 9), (stelle, teil)
+
+
 def test_cli(tmp_path):
     engine, fabrik = _fabrik(tmp_path)
     config = _konfig(tmp_path / "accounti.yaml")
