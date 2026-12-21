@@ -710,6 +710,12 @@ UNVERAENDERT = (
     "Bitte zahlen Sie {summe} bis {frist}. Fragen (siehe https://firma.example): "
     "buchhaltung@firma.example",
     "Online zahlen: https://pay.firma.example. Kontakt: buchhaltung@firma.example",
+    # Gegenprüfung der Behebung, code-n3: ein Text, der mit einer Adresse beginnt
+    # (als Adresse gelesen: Benutzer „pay.firma.example — Fragen“, Passwort
+    # „ buchhaltung“); im Text bleibt auch die Abfrage
+    "https://pay.firma.example — Fragen: buchhaltung@firma.example",
+    "https://firma.example/zahlen Kontakt: info@firma.example",
+    "https://pay.firma.example/?code=4711 — der Zahlcode steht auf der Rechnung",
     "https://chat.example:8443/hooks/abc?user=me@example.com",
     "imap://h.example:993/INBOX#a@b",
     "Portal https://firma.example:8443 — Kontakt: info@firma.example",
@@ -825,7 +831,7 @@ def test_rundlauf_texte_und_adressen_ohne_passwort(u):
         **{f"t{i}": t for i, t in enumerate(UNVERAENDERT)},
         **{f"g{i}": e for i, (_, e) in enumerate(GESCHWAERZT)},
     }
-    assert daten["database"]["url"] == UNVERAENDERT[5]
+    assert daten["database"]["url"] == "postgresql://host:5432/db?application_name=a@b"
     for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer"):
         assert geheim not in export.replace("***", ""), geheim
     hinweise = [z for z in kommentare(export) if "Passwort als *** geschwärzt" in z]
