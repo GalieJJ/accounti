@@ -432,14 +432,14 @@ Die Rechenlogik liegt in `steuer/`; hier kommen Datensatz, Abgabe und Nachweis d
 
 - `konfiguration.py` — Abschnitt `elster` (`lade_elster`), alles optional. *(vorhanden)*
 - `steuernummer.py` — Steuernummer des Landes → 13-stelliges ELSTER-Format, Finanzamtsnummer. *(vorhanden)*
-- `datensatz.py` — ELSTER-XML (TransferHeader/NutzdatenHeader v11, Nutzdaten `ustva/v2026`, Kz09 = Hersteller-ID) für Voranmeldung und Dauerfristverlängerung; interne Prüfung inkl. nachgerechneter Kz 83. *(vorhanden)*
+- `datensatz.py` — ELSTER-XML (TransferHeader/NutzdatenHeader v11, Nutzdaten `ustva/v{Jahr}`, Kz09 = Hersteller-ID nur bis 2026) für Voranmeldung und Dauerfristverlängerung; interne Prüfung inkl. nachgerechneter Kz 83. *(vorhanden)*
 - `uebermittlung.py` — Schnittstelle `Uebermittler` (`pruefe`, `sende`), `AttrappenUebermittler`, Auswahl: ERiC nur mit Bibliothek, Zertifikat und PIN-Datei. *(vorhanden)*
 - `eric.py` — ERiC über ctypes (Mt-API: Instanz, Zertifikat, `EricMtBearbeiteVorgang` mit EBV-8 zum Prüfen und EBV-6 zum Senden, Transferticket und PDF; Plugins aus `plugins2`). *(vorhanden, nicht gegen ELSTER erprobt)*
 - `pin.py` — Zertifikats-PIN mit dem Tresor aus `bank/` verschlüsselt in einer Datei außerhalb der Datenbank. *(vorhanden)*
 - `freigabe.py` — Freigabe durch einen Menschen, gebunden an den Hash der Formularwerte, einmal verwendbar. *(vorhanden)*
 - `protokoll.py` — Tabelle `steuermeldung_protokolle`: Datensatz, Ticket, Zeitpunkt, Ergebnis, Prüfbericht, Serverantwort; nur anfügen, Hash-Kette, SQLite-Trigger, Datensatz und PDF im Belegarchiv; `pruefe_protokoll()` findet Lücken, Änderungen und veränderte Archivdateien. Eine berichtigte Anmeldung tritt daneben. *(vorhanden)*
 - `zahllast.py` — Zahllast als Eigenbeleg, Buchung 1780 (SKR04 3820) an Kreditor „Finanzamt“ und offener Posten zur Abgabefrist, Erstattung als Forderung; Berichtigung bucht die Differenz und verrechnet sie mit dem offenen Posten; Sondervorauszahlung auf 1781/3830; `buche_fehlende` holt gescheiterte Buchungen nach. *(vorhanden)*
-- `ustva.py` — Ablauf vorbereiten → freigeben → übermitteln (Testmodus, Testfall, echt; Testmodus beim ersten Lauf, Attrappe nie echt). *(vorhanden)*
+- `ustva.py` — Ablauf vorbereiten → freigeben → übermitteln (Testmodus, Testfall, echt; Testmodus beim ersten Lauf, Attrappe nie echt; Testfall und Abgabe für ein Jahr erst ab dessen 01.01., deutscher Kalendertag). *(vorhanden)*
 
 Ergänzungen in `steuer/`:
 
