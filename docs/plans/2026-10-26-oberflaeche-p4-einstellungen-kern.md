@@ -311,10 +311,10 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
     ist nur ohne Benutzer ein Fehler.
   - **Verbrauch (D19, N15)** gilt mit und ohne Schalter; CHANGELOG „Geändert“ kommt mit den
     Doku-Bausteinen von P4c.
-  - **Offen:** die Zeile „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ in der
-    Verfahrensdokumentation und `::test_verfahrensdoku_nennt_den_schalter` (mit Schritt 15);
-    die Doku-Bausteine P4c zu Vier-Augen (README, CHANGELOG, `docs/betrieb.md`, Vorlage);
-    `ustva dauerfrist --freigeben` hat wie bisher keine Fachprobe vor dem Einmalcode;
+  - **Erledigt mit Schritt 15 bzw. 17:** die Zeile „Steuermeldungen: Vier-Augen-Prinzip
+    ja/nein“ in der Verfahrensdokumentation mit `::test_verfahrensdoku_nennt_den_schalter`
+    (a2139d6); die Doku-Bausteine (3e93fff, Handbuch 958dbca).
+  - **Offen:** `ustva dauerfrist --freigeben` hat wie bisher keine Fachprobe vor dem Einmalcode;
     `elster protokoll` zeigt „frei: …“ unmaskiert (seit Baustein 9); der
     Hinweis „schon freigegeben (von X), noch nicht abgegeben“ in `pruefung/perioden.py` und
     die Anzeige „1 von 2 Freigaben“ (A13, A120, A126) zeigen die zweite Person noch nicht
@@ -332,7 +332,21 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
     `elster.pin` und `einrichtung` stehen nur als Kommentar da.
   - `--ziel` schreibt `0600` (neu mit `O_EXCL`, ersetzt atomar); Meldungen auf stderr.
   - G-N5: Downgrade-Meldung nennt `accounti einstellungen export --ziel DATEI`.
-  - **Offen:** Doku-Bausteine zu `export` (Schritt 17).
+  - Doku-Bausteine zu `export` mit Schritt 17 (3e93fff, 958dbca).
+- **Schritt 15 — Verfahrensdokumentation zum Stichtag** (a2139d6; Einzelheiten unter Schritt
+  15 „Umgesetzt (P4c)“):
+  - Die Quelle ist immer die Bindung der Sitzung (nicht „`db_url` oder Bindung“); der Stichtag
+    gilt über `leser.zum_stichtag` mit den Grenzen des umgebenden Stands (D5).
+  - Ein Stichtag in der Zukunft wird abgewiesen (CLI Exit 1); vor jeder Buchung ist er erlaubt.
+  - Der Ausgangsstand der Standards steht als eine Zeile, spätere Standardänderungen als
+    Tabellenzeilen „Standard (Programmstand)“; Werte im Anhang geschwärzt
+    (`export.geschwaerzt`, `klingt_geheim`, `ohne_zugang` — neu und öffentlich in `export.py`).
+  - Fassung mit Stichtag im Journal, Spalte „Stichtag“ in der Änderungshistorie; Namen in
+    Rollen-, Freigeber-, Perioden- und Regeltabellen maskiert (Ergänzung).
+- **Schritt 17 — Doku und Probe** (3e93fff, 958dbca, 58fc0c5): Doku-Bausteine P4c und
+  Benutzerhandbuch; Probe ohne Docker auf einer Scratch-Datenbank; dabei `antraege
+  bestaetigen` berichtigt (meldete den bestätigten Antrag als „angelegt“). Einzelheiten unter
+  Schritt 17 „Stand P4c“.
 - **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`;
   `export` (6b1fbf1) im `test_einstellungen_ohne_werte_im_protokoll` (stdout, `--ziel`,
   abgewiesenes Ziel).
@@ -2339,10 +2353,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     verlangt eine zweite Person“.
   - `api/seiten/freigaben._ustva_freigeben` übergibt `vier_augen` und zeigt die Meldung (Text in
     `i18n/en.yaml`).
-- [ ] **Verfahrensdokumentation:** `pruefung/verfahrensdoku.py` ergänzt die Zeile
+- [x] **Verfahrensdokumentation:** `pruefung/verfahrensdoku.py` ergänzt die Zeile
   „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ neben der Zeile für Zahlungsläufe. *P4c:* kommt
   mit Schritt 15 (Verfahrensdokumentation zum Stichtag), ebenso
-  `::test_verfahrensdoku_nennt_den_schalter`.
+  `::test_verfahrensdoku_nennt_den_schalter`. **Umgesetzt (P4c, a2139d6):** eigener Absatz
+  unter der Zeile „Zahlungsläufe: …“ — „Steuermeldungen (Umsatzsteuer-Voranmeldung,
+  Dauerfristantrag): Vier-Augen-Prinzip ja — eine Abgabe braucht zwei Freigaben derselben
+  Werte von zwei Personen (…; --von zählt nicht als Person)“ bzw. „nein — eine Freigabe durch
+  einen Menschen genügt“, beide mit der Verbrauchsregel (D19) und `(elster.vier_augen)`.
+  `::test_verfahrensdoku_nennt_den_schalter` (CLI, Datei ohne und mit Schalter) und
+  `test_pruefung_verfahrensdoku.py::test_vier_augen_zeilen` (Version der Datenbank, auch zum
+  Stichtag) waren rot am Verhalten.
 
   *Tests zuerst* in `tests/test_elster_vier_augen.py` (AK100):
   - `::test_ohne_schalter_eine_freigabe_wie_bisher` (Golden)
@@ -2775,7 +2796,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 15 — Verfahrensdokumentation zum Stichtag (A51) · P4c
 
-- [ ] **`accounti verfahrensdoku --stichtag JJJJ-MM-TT`** (Standard heute): Die Option füllt den
+- [x] **`accounti verfahrensdoku --stichtag JJJJ-MM-TT`** (Standard heute): Die Option füllt den
   vorhandenen Parameter `stand: date` von `erzeuge` (Prüfbefund N2; kein neuer Parameter).
   `erzeuge` arbeitet unter `mit_quelle(DatenbankQuelle(db_url oder session.get_bind()),
   stichtag=Ende des Tages von stand)`, damit der Stichtag auch ohne `db_url` greift.
@@ -2800,6 +2821,60 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_stichtag_ohne_db_url_aus_der_sitzung` (N2)
   - `::test_kopf_kennzeichnet_gemischten_stand` (N2)
   - `::test_vier_augen_zeilen` (AK100)
+
+  **Umgesetzt (P4c, a2139d6)** — Abweichungen und Ergänzungen:
+  - **Quelle immer aus der Sitzung:** `erzeuge` liest die Versionen über
+    `DatenbankQuelle(engine=session.get_bind())` (eine `Connection` als Bindung über ihre
+    Engine), nicht „`db_url` oder Bindung“. `db_url` dient nur noch der Angabe des
+    Datenbanksystems: Eine Angabe, die nicht zur Sitzung passt (Tests mit
+    `db_url="sqlite:///x.db"`), läse sonst eine fremde oder keine Datenbank.
+  - **`leser.zum_stichtag(quelle, stichtag)`** statt `mit_quelle(…, stichtag=…)`: ein eigener
+    `Stand` für den Block, der die Grenzen des umgebenden Stands übernimmt (Konfiguration der
+    gebundenen Gesellschaft mit `streng`, `fremde_pfade`, Kürzel, angeheftete Dateien) — sonst
+    höbe der Stichtag den Schutz des Befehls auf (D5; `::test_stichtag_gilt_auch_unter_dem_stand_des_befehls`:
+    unter `neuer_stand` mit fremder Konfiguration bleibt `EinstellungsquelleFehlt`).
+  - **Anhang:** Tabelle `| Datum | Abschnitt | Feld | alt → neu | Person | Grund | Quelle |
+    Antrag |`, je geändertes Feld eine Zeile, Abschnitt mit Version („mandant v2“), Antrag als
+    „Antrag N“; eine Version ohne Feldänderung (nur Geheimfelder) als „keine Feldänderung“.
+    Werte als JSON über `export.geschwaerzt` (neu, mit `klingt_geheim` und `ohne_zugang` aus
+    dem Export): Passwörter und Token in Adressen `***`, Werte unter Schlüsseln, die nach
+    Geheimnis klingen, `***` — auch wenn ein Segment des flachen Feldpfads so klingt
+    (`smtp.zugang_token`); Geheimfelder fehlen ganz (`verlauf`). Person, Grund und Werte
+    maskiert (`anzeige.maskiere`, `|` als `\|`).
+  - **Standards (D6, G-M4):** Ein späterer Eintrag `einstellung_standards` bis zum Stichtag
+    steht je geändertem Feld als Quelle „Standard (Programmstand)“ in der Tabelle; der **erste**
+    Eintrag je Abschnitt (der festgehaltene Ausgangsstand, rund 280 Felder) steht nicht als
+    Zeilen da, sondern als eine Zeile „Ausgangsstand der Standards festgehalten (Werte im
+    Journal, Vorgang einstellung_standards): TT.MM.JJJJ: Abschnitte …“.
+  - **Hinweis zur Datei** steht immer im Einleitungstext des Anhangs (nicht nur vor der ersten
+    Version), mit dem Weg zu einem Ausgangsstand (`uebernehmen --aus-datei --grund
+    "Ausgangsstand"`).
+  - **Kopf:** Vor heute zusätzlich „ebenso Bankkonten, gelernte Regeln, Festschreibungen und
+    Journal; Abschnitte aus der Konfigurationsdatei und die Regeldatei zeigen deren heutigen
+    Stand“.
+  - **Stichtag in der Zukunft** wird abgewiesen (`pruefe_stichtag`, `ValueError`; CLI Exit 1
+    „Stichtag … liegt in der Zukunft — …“, keine Datei): Ein Dokument „zum 31.12.“ am 20.12.
+    sähe aus wie ein Nachweis, beschriebe aber den heutigen Stand. Ein Stichtag **vor jeder
+    Buchung** ist erlaubt; Perioden fragen das Jahr des Stichtags
+    (`::test_stichtag_vor_jeder_buchung`). Ungültiges Datum: „--stichtag: '…' ist kein Datum“.
+  - **Journal:** `vermerke(…, stichtag=)` schreibt `"stichtag": "JJJJ-MM-TT"` in `nachher`;
+    die Änderungshistorie hat die Spalte „Stichtag“ (ältere Fassungen „—“).
+  - **Ergänzung — Maskierung:** Auch Rollen-, Freigeber-, Perioden- und Regeltabellen zeigen
+    Namen und Gründe maskiert (vorher roh; eine Person mit Bidi-Zeichen hätte die Tabelle
+    verdreht).
+  - **Tests** (15 in `test_pruefung_verfahrensdoku.py`, dazu
+    `test_elster_vier_augen.py::test_verfahrensdoku_nennt_den_schalter`): die acht des Plans und
+    `::test_stichtag_vor_der_ersten_version_gilt_die_datei`, `::test_anhang_maskiert_freitext`,
+    `::test_stichtag_gilt_auch_unter_dem_stand_des_befehls`,
+    `::test_stichtag_in_der_zukunft_abgewiesen`, `::test_stichtag_vor_jeder_buchung`,
+    `::test_cli_stichtag` (Journal, Fehlerwege, Hilfe über `click.unstyle`, auch mit
+    `GITHUB_ACTIONS=true`). TDD: alle 16 rot am Verhalten (Zusicherungen, DID NOT RAISE, „No
+    such option: --stichtag“), keiner am Import. Mutationsprobe mit 19 Mutanten (u. a. ohne
+    Stichtag im Schnappschuss, ohne Maskierung von Werten, Grund, Freigebern und Perioden,
+    ohne Schwärzung, ohne Grenzen des Befehls, Zukunft erlaubt, Standards ohne Zeitgrenze,
+    Kopf verkehrt, Stichtag nicht im Journal): 19 von 19 rot; zwei der ersten 18 überlebten
+    zuerst (Schlüsselpfad nicht geprüft, Freigeber nicht maskiert) und führten zu schärferen
+    Tests, dabei kam der Mutant für die Perioden-Tabelle dazu.
 
 ### Schritt 16 — Sicherung und Aufbewahrung (A52) · P4b
 
@@ -2832,7 +2907,8 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 - [x] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
   Architektur, Betrieb, `config/accounti.example.yaml`), je PR der dort vermerkte Teil (D28).
-  `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c).
+  `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c). *P4c (3e93fff, 958dbca):*
+  siehe „Stand P4c“ unten.
 - [x] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
   `tests/test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll`. Über `setzen`,
   `uebernehmen`, `geheimnis setzen`, Antrag, `serve`-Start mit Abweichung und Fehlerwege prüft
@@ -2860,7 +2936,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `test_betrieb_protokoll`, `test_lader_umbau` über `schwer`: **1.520 passed, 22 skipped,
     0 failed**; `ruff check`, `ruff format --check`, `mypy src/` sauber. Der CI-Lauf folgt mit
     dem PR.
-  - [ ] *P4c:* in seinem PR.
+  - [ ] *P4c:* siehe „Stand P4c“ unten (Zahlen nach dem Lauf).
 - [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
@@ -2953,6 +3029,41 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   (Schutztests); Mutationsprobe: Werte per `logging` im Dienst bzw. beim Geheimnis → rot;
   `quelle`, `WERT` ohne `wert_aus_text`, `grund` in der CLI verändert → Gleichlauf rot. Die
   Fehlermeldungen der Fehlerwege enthalten keine Werte (auch per `logging` ausgegeben grün).
+
+  *Stand P4c:* Doku-Bausteine des P4c-Teils eingearbeitet (3e93fff) — README (Feature-Zeile
+  mit „Verfahrensdokumentation zu jedem Stichtag“ und „Rückweg“, USt-VA „wählbar mit zwei
+  Personen: `elster.vier_augen`“, `einstellungen export` im Abschnitt „Einstellungen“,
+  `verfahrensdoku --stichtag`, Absatz zu Vier-Augen im ELSTER-Abschnitt), CHANGELOG
+  („Hinzugefügt“: Vier-Augen für Steuermeldungen, `einstellungen export`, `verfahrensdoku
+  --stichtag`; „Geändert“: Verbrauchsregel D19 auch ohne Schalter samt `--von` nicht mehr
+  Typer-Pflicht, `ohne_passwort`, maskierte Namen in der Verfahrensdokumentation),
+  `docs/betrieb.md` (Export als Rückweg mit Grenze, Stichtag im Verlauf, Bestätigung mit
+  `elster.vier_augen`, Absatz „Vier-Augen für Steuermeldungen“ mit Grenze, Sicherung),
+  `docs/architektur.md` (`export.py`, `leser.zum_stichtag`, `verlauf` mit `bis`,
+  `elster/freigabe.py`, `pruefung/verfahrensdoku.py`; `einstellungen/` „vorhanden“),
+  `docs/bauplan.md` („P4 fertig“), Vorlage (`elster.vier_augen`, Hinweis an
+  `llm.auto_buchen_schwelle`). Spec Anhang A brauchte nichts (A125 und K2/K3 standen schon).
+  **Benutzerhandbuch** (958dbca): Kapitel 8 neuer Abschnitt „Vier-Augen-Prinzip für
+  Steuermeldungen“ mit Ausgaben aus der Probe, Kapitel 2 „Export — der Rückweg zur Datei“ und
+  Anträge zu `elster.vier_augen`, Kapitel 9 „Zum Stichtag“, Kapitel 11 und 12, Glossar,
+  Startseite. **Abweichungen:** Der Export-Satz in `docs/betrieb.md` steht als eigener Absatz
+  „Export — der Rückweg zur Datei“ (mit Grenze und Hinweis auf IBAN/Steuernummer) statt am
+  Ende des Absatzes zur Abweichung; die Grenze „eigene `--config` mit `quelle: datei`
+  übergeht den Schalter“ ist ergänzt (wie bei `zahlung.vier_augen`).
+  **Probe ohne Docker** (Scratch-Datenbank, eigene Konfiguration, Protokoll im Arbeitsordner
+  `s/p4c/c/probe/protokoll.txt`): `setzen` in `mandant` und `elster`, `export --ziel` (0600,
+  kein Überschreiben ohne Schalter), Rundlauf mit `einstellungen: {quelle: datei}` — gleiche
+  Werte je Abschnitt (`zeigen --json`), zweiter Export aus der Datei gleich; `verfahrensdoku
+  --stichtag` gestern (Datei-Stand, alter Firmenname, Anhang leer) und heute (Datenbank v2,
+  neuer Name, Anhang mit `name` alt → neu), morgen und „31.02.2026“ abgewiesen; Journal mit
+  `stichtag`; `ustva freigeben` mit `elster.vier_augen` (zweite Person ohne Benutzer über den
+  Anmeldenamen simuliert): erste Freigabe, dieselbe Person abgewiesen, `--von` abgewiesen,
+  Abgabe nach einer Freigabe verweigert, zweite Person → „anna und bob“, Prüflauf mit der
+  Attrappe, Abgabe über das ERiC-Doppel der Tests (sendet nichts), zweite Abgabe verweigert
+  (verbraucht); Ausschalten per Antrag, Bestätigung durch die zweite Person → Anhang „Antrag
+  1“. **Gefunden und behoben (58fc0c5):** `antraege bestaetigen` meldete nach dem Bestätigen
+  zusätzlich „Antrag N angelegt — bestätigen: …“ (seit P4b, auch für `zahlung.vier_augen`);
+  `test_cli_einstellungen.py::test_antrag_bestaetigen_zweite_person` war damit rot.
 
 ---
 
