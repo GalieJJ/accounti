@@ -3483,8 +3483,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Maskierung).
   - Einschalten von `elster.vier_augen` ohne zweite berechtigte Person ist ausgeschlossen (kein
     Aussperren vor einer Frist, R13).
-  - **`elster.vier_augen` kann eine Konfiguration nur einschalten** (nach der gegnerischen
-    Prüfung P4c, sicher-1 = verhalten-1 = fach-1): Freigabe, Abgabe (`ustva uebermitteln`,
+  - **Schaltet eine Datenbank-Version `elster.vier_augen` ein, kann ihn keine Konfiguration
+    abschalten** (nach der gegnerischen Prüfung P4c, sicher-1 = verhalten-1 = fach-1; die
+    Überschrift bis zur Nachprüfung der Nachbesserung, tests-doku-m1, unbedingt „kann eine
+    Konfiguration nur einschalten“): Freigabe, Abgabe (`ustva uebermitteln`,
     `ustva dauerfrist --freigeben|--uebermitteln`), Browser-Freigabe,
     Verfahrensdokumentation und die Stufen der Lockerungen (Schwelle senken, Prüfregeln
     abschalten; `stufen.NUR_EINSCHALTBAR`, Gegenprüfung der Behebung code-n2) nehmen den
@@ -3607,9 +3609,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   in `pruefe_befehlsrecht`. Wie bisher ist der Aufrufer der CLI Betreiber. ~~Mit Registry und
   Benutzern verhindert `_pruefe_registry` das.~~ **Berichtigt nach der gegnerischen Prüfung
   P4c** (sicher-1 = verhalten-1 = fach-1): Die Zusage trug für die Abgabe nicht. Ausnahme ist
-  `elster.vier_augen`: Eine Konfiguration kann den Schalter nur einschalten (Datenbank-Version
-  ODER geladener Stand, `wirksamer_schalter`), und eine erste Freigabe unter dem Schalter trägt
-  nie allein (Sicherheit). Das gilt, wenn eine Datenbank-Version ihn einschaltet: Steht
+  `elster.vier_augen`: Schaltet eine Datenbank-Version den Schalter ein, kann ihn keine
+  Konfiguration abschalten (Datenbank-Version ODER geladener Stand, `wirksamer_schalter`),
+  und eine erste Freigabe unter dem Schalter trägt nie allein (Sicherheit). Steht
   `vier_augen: true` nur in der Datei, übergeht ihn ohne Registry eine eigene `--config` (mit
   Registry und Benutzern weist `ustva freigeben` sie ab); verlässlich ist er als Version
   (`einstellungen setzen elster.vier_augen true`; Gegenprüfung der Behebung, tests-doku-n2,

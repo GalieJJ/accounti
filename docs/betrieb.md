@@ -264,7 +264,8 @@ vertraulich wie die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte 
 eine vorhandene ersetzt `--ueberschreiben` in einem Schritt. Eine Rechteprüfung gibt es nicht,
 wie bei `zeigen`. Der Kopf des Exports sagt, was danach für Abschnitte aus der Datei gilt:
 kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume, keine Meldepflicht; und dass
-die Datei `elster.vier_augen` nur einschalten kann. **Grenze:** Ein Geheimnis unter einem
+die Datei `elster.vier_augen` nicht abschalten kann, wenn eine Version der Datenbank ihn
+einschaltet. **Grenze:** Ein Geheimnis unter einem
 neutralen Feld ohne Adressform (etwa ein Kennwort im Host) oder unter einem neutralen
 Schlüssel (etwa `access_code`) erkennt der Export nicht.
 Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
@@ -347,8 +348,9 @@ Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gib
 Systemdatenbank nicht lesbar, sagt ein Hinweis „Systemdatenbank nicht lesbar —
 Vier-Augen-Empfehlung nicht geprüft“, Exit 0). Ausschalten ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
 verbraucht eine erfolgreiche Abgabe jede Freigabe derselben Werte bis zur genutzten — eine
-ältere, doppelte Freigabe trägt keine zweite Abgabe. **Die Konfiguration kann den Schalter nur
-einschalten:** Freigabe und Abgabe nehmen ihn an, wenn ihn der geladene Stand (Datei, Umgebung
+ältere, doppelte Freigabe trägt keine zweite Abgabe. **Schaltet eine Datenbank-Version den
+Schalter ein, kann ihn keine Konfiguration abschalten:** Freigabe und Abgabe nehmen ihn an,
+wenn ihn der geladene Stand (Datei, Umgebung
 bzw. Version) ODER die jüngste Datenbank-Version von `elster` einschaltet — auch wenn eine
 Datei den Abschnitt festlegt (`einstellungen.quelle: datei`, `festgelegt: [elster]`), ob über
 die Konfiguration der Gesellschaft oder eine eigene `--config`, mit oder ohne Registry. Die CLI
@@ -564,9 +566,9 @@ Zusatz „(ungeprüft)“, sobald die Datenbank zu einer Benutzerverwaltung geh�
   `--config` wird abgewiesen. Das prüft nur ein Befehl mit Rechteprüfung; die Abgabe
   (`ustva uebermitteln`, `ustva dauerfrist --uebermitteln`) und alle Anzeigen prüfen keine
   Rechte und damit auch `--config` nicht — wer sie aufrufen kann, handelt als Betreiber.
-  `elster.vier_augen` schützt dort, dass eine Konfiguration ihn nur einschalten kann
-  (Datenbank-Version oder Datei, siehe „Vier-Augen für Steuermeldungen“), die gemeldeten
-  Werte schützt die Freigabe. Jede Gesellschafts-Datenbank trägt einen Merker
+  `elster.vier_augen` schützt dort: Schaltet eine Datenbank-Version ihn ein, kann ihn keine
+  Konfiguration abschalten (Datenbank-Version oder Datei; steht er nur in der Datei, siehe
+  „Vier-Augen für Steuermeldungen“), die gemeldeten Werte schützt die Freigabe. Jede Gesellschafts-Datenbank trägt einen Merker
   (`auth_merker`, Schlüssel `benutzerverwaltung`), zu welcher Systemdatenbank und
   Gesellschaft sie gehört; `benutzer anlegen` setzt ihn für alle Gesellschaften der
   Registry, `benutzer rolle` und jede Prüfung für die gewählte. Zeigt
