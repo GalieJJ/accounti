@@ -26,11 +26,12 @@ und die Zuordnung der Konten zu Kennziffern mit dem Steuerberater abstimmen.
 | OSS-Meldung | `accounti marktplatz oss` | — |
 | Fristenkalender | `accounti fristen` | — |
 | Übermittlungsprotokoll, Zahllast nachholen, Zertifikats-PIN | `accounti elster protokoll`, `zahllast`, `pin` | — |
+| Vier-Augen-Prinzip für Steuermeldungen ein- oder ausschalten | `accounti einstellungen setzen elster.vier_augen true --grund …` | — (Einstellungsseiten **geplant**, P5); die zweite Freigabe geht auch auf **Freigaben** |
 
 **Geplant** (Baustein 10c, P2): Fristenliste im Browser (`/steuern/fristen`), Fristen-Karte in
 der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Zeitraumwahl aus dem
-Fristenkalender und Anzeige der Kennziffern vor der Freigabe. **Geplant** (P4c):
-Vier-Augen-Prinzip für Steuermeldungen (`elster.vier_augen`). Siehe [Bauplan](../bauplan.md).
+Fristenkalender und Anzeige der Kennziffern vor der Freigabe, dazu der Stand „1 von 2
+Freigaben“ beim Vier-Augen-Prinzip. Siehe [Bauplan](../bauplan.md).
 
 ## Grundlagen
 
@@ -62,7 +63,9 @@ Voranmeldungszeitraum und Dauerfristverlängerung eines Jahres mit freigegebener
 ([Kapitel 2 › Verlauf und Sperren](02-einrichtung.md#verlauf-und-sperren)). Finanzamt,
 Steuernummer, Bundesland und Voranmeldungszeitraum gehören zur Stufe mit Einmalcode (in der
 CLI braucht mit Benutzern ohnehin jede Änderung den Code); eine neue IBAN des Finanzamts ist
-meldepflichtig.
+meldepflichtig. `vier_augen` einschalten gehört ebenfalls zu dieser Stufe; ausschalten ist bei
+aktivem Schalter ein **Antrag**, den eine zweite Person bestätigt
+([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)).
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|
@@ -76,6 +79,7 @@ meldepflichtig.
 | `hersteller_id` | — | eigene Hersteller-ID (Kz 09); ohne sie nur Testmodus |
 | `produkt_name` | `accounti` | Produktname im Datensatz |
 | `uebermittler` | `eric` | `eric` oder `attrappe` (gibt nie ab, nur für `--test`/`--testfall`) |
+| `vier_augen` | `false` | `true`: USt-VA und Dauerfristantrag brauchen zwei Freigaben von zwei Personen ([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)) |
 | `eric.bibliothek`, `eric.plugins`, `eric.log` | — | Pfade der ERiC-Bibliothek, ihrer Plugins (Standard `plugins2` daneben) und des Protokollordners |
 | `eric.zertifikat`, `eric.pin_datei` | — | ELSTER-Zertifikat (`.pfx`) und verschlüsselte PIN-Datei (`accounti elster pin`); ohne PIN-Datei gilt das Geheimnis `elster.pin` |
 | `abweichung_prozent`, `abweichung_mindestens` | 50, 1000 | Hinweis, wenn Kz 83 so stark vom Vormonat/Vorjahresmonat abweicht |
@@ -147,7 +151,10 @@ Nummer nicht, bricht die Übermittlung mit dem Grund ab (siehe
    Mit eingerichteten Benutzern muss `--von` ein Benutzer mit Rolle `freigeber` sein, der
    seinen Einmalcode eingibt. Ändert sich danach eine Buchung im Zeitraum, passt die
    Freigabe nicht mehr; ein neuer Fehler-Befund sperrt die Abgabe auch mit Freigabe. Eine
-   Freigabe trägt genau eine erfolgreiche Abgabe.
+   erfolgreiche Abgabe verbraucht die genutzte Freigabe und jede ältere Freigabe derselben
+   Werte — eine doppelte Freigabe trägt keine zweite Abgabe; eine berichtigte Anmeldung
+   braucht eine neue Freigabe. Mit `elster.vier_augen: true` geben zwei Personen frei
+   ([unten](#vier-augen-prinzip-für-steuermeldungen)).
 
    **Im Browser:** **Freigaben** (`/freigaben`) → Abschnitt „Umsatzsteuer-Voranmeldung“:
    Zeitraum eingeben (`2026-09` oder `2026-Q3`), Einmalcode eingeben, **Werte freigeben**.
@@ -209,6 +216,82 @@ Die Attrappe gibt nichts ab — echte Abgabe nur über ERiC; Probeläufe mit --t
 | `--testfall` | mit Testmerker senden (schließt `--test` aus) |
 | `--ausgabe DATEI` | Datensatz zusätzlich in diese Datei schreiben |
 | `--archiv` | Belegarchiv für den übermittelten Datensatz (Standard `archiv/belege`) |
+
+### Vier-Augen-Prinzip für Steuermeldungen
+
+**Wo:** CLI (`ustva freigeben`, `ustva dauerfrist --freigeben`); die Freigabe der
+Voranmeldung auch im Browser. Einstellung `elster.vier_augen` (Standard `false`).
+
+Wozu: Eine Voranmeldung ist eine Steueranmeldung (§ 150 Abs. 1 Satz 3, § 168 AO) — wer allein
+freigibt, kann sich auch allein irren. Mit dem Schalter gibt accounti eine Voranmeldung oder
+einen Dauerfristantrag erst ab, wenn **zwei verschiedene Personen** genau dieselben Werte
+freigegeben haben (GoBD Rz. 100–102, internes Kontrollsystem).
+
+1. **Einschalten** — mit eingerichteten Benutzern nur, wenn es mindestens zwei aktive
+   Benutzer mit dem Recht „Steuermeldungen freigeben“ (Rolle `freigeber`) gibt, sonst bliebe
+   jede Meldung vor der Frist hängen:
+
+   ```bash
+   accounti einstellungen setzen elster.vier_augen true --grund "zwei Personen geben Steuermeldungen frei"
+   ```
+
+   ```
+   elster: Version 2 gespeichert
+   Meldepflichtige Änderung: elster.vier_augen
+   ```
+
+   Gibt es zwei solche Personen und ist der Schalter aus, empfiehlt ihn `accounti
+   einstellungen pruefen` als Hinweis.
+
+2. **Erste Freigabe** — wie gewohnt, ohne `--von` (ohne Benutzer zählt der Anmeldename am
+   Rechner):
+
+   ```bash
+   accounti ustva freigeben --period 2026-08
+   ```
+
+   ```
+   Erste Freigabe von anna — das Vier-Augen-Prinzip verlangt eine zweite Person.
+   Die zweite Person gibt frei mit: accounti ustva freigeben --period 2026-08
+   ```
+
+3. **Zweite Freigabe** — eine andere Person, angemeldet mit ihrem eigenen Konto am Rechner
+   bzw. mit ihrem eigenen Einmalcode:
+
+   ```bash
+   accounti ustva freigeben --period 2026-08
+   ```
+
+   ```
+   Freigegeben von anna und bob am 21.12.2026 12:35 — Kz 83 171,00 € (Werte-Hash 24d64cb1b2fd…)
+   Abgeben: accounti ustva uebermitteln --period 2026-08
+   ```
+
+4. **Abgeben** — `accounti ustva uebermitteln --period 2026-08` wie oben. Vorher endet die
+   Abgabe mit „UStVA 2026-08: erst eine Freigabe — eine zweite Person muss freigeben
+   (Vier-Augen-Prinzip, elster.vier_augen)“. Das Übermittlungsprotokoll nennt beide
+   („frei: anna und bob“).
+
+Wer als Person zählt:
+
+| Lage | Person | Regel |
+|------|--------|-------|
+| mit Benutzern (CLI) | der Benutzer, dessen Einmalcode bestätigt wurde (Rolle `freigeber`) | `--von` wählt nur, wessen Code gefragt wird; ohne `--von` der aktuelle Benutzer (`ACCOUNTI_BENUTZER` bzw. Anmeldename) |
+| mit Benutzern (Browser) | der angemeldete Benutzer mit Einmalcode | **Freigaben** → „Umsatzsteuer-Voranmeldung“; die erste Freigabe meldet „Erste Freigabe von … — das Vier-Augen-Prinzip verlangt eine zweite Person.“ |
+| ohne Benutzer | Anmeldename des **Betriebssystems** | `--von` und `ACCOUNTI_BENUTZER` zählen nicht; ein `--von` mit anderem Namen ist ein Fehler |
+
+Dieselbe Person ein zweites Mal wird abgewiesen („anna hat bereits freigegeben — eine zweite
+Person muss freigeben“). Eine Freigabe von **vor** dem Einschalten zählt nicht mit; ändern sich
+die Werte zwischen den beiden Freigaben, beginnt es von vorn. Der Dauerfristantrag geht genauso
+(`ustva dauerfrist --jahr 2027 … --freigeben` durch beide Personen, dann `--uebermitteln`).
+
+**Ausschalten** ist bei aktivem Schalter eine Lockerung: `einstellungen setzen
+elster.vier_augen false --grund …` legt einen **Antrag** an, den eine zweite Person mit dem
+Recht „Steuermeldungen freigeben“ innerhalb von 7 Tagen bestätigt (`accounti einstellungen
+antraege bestaetigen NR`). Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
+(`llm.auto_buchen_schwelle`) senken und Prüfregeln abschalten (`pruefung.abgeschaltet`) —
+beides ändert, was in der Voranmeldung landet
+([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)).
 
 ### Plausibilisierung
 
@@ -328,7 +411,7 @@ den Antrag ohne Sondervorauszahlung; er gilt fort.
 | `--jahr` | Jahr der Dauerfristverlängerung (Pflicht) |
 | `--summe-vorjahr` | Summe der Vorauszahlungen (Kz 83) im Vorjahr, z. B. `39000` oder `39.000,00` |
 | `--svz-vorjahr` | im Vorjahr abgezogene Sondervorauszahlung |
-| `--freigeben`, `--von` | Freigabe erteilen (mit Benutzern: Rolle `freigeber`, Einmalcode) |
+| `--freigeben`, `--von` | Freigabe erteilen (mit Benutzern: Rolle `freigeber`, Einmalcode; mit `elster.vier_augen` zwei Personen, ohne Benutzer zählt der Anmeldename statt `--von`) |
 | `--uebermitteln` | abgeben |
 | `--test`, `--testfall` | nur erzeugen und prüfen bzw. mit Testmerker senden |
 
@@ -545,8 +628,12 @@ und endet mit Fehler.
 - Den OSS-Beginn mitten im Quartal (Überschreiten der Lieferschwelle, § 3c Abs. 4 UStG) bildet
   accounti nicht ab ([Kapitel 2](02-einrichtung.md#steuerliche-grundwerte-und-periodenwerte)).
 - Im Browser nur die Freigabe der Voranmeldung, ohne vorherige Anzeige der Kennziffern;
-  Fristenliste und Freigaben mit Werten sind **geplant** (P2), das Vier-Augen-Prinzip für
-  Steuermeldungen (P4c).
+  Fristenliste und Freigaben mit Werten sind **geplant** (P2), ebenso die Anzeige „1 von 2
+  Freigaben“ bzw. „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip (P2, P5).
+- Das Vier-Augen-Prinzip ohne Benutzer ist so stark wie die Anmeldung am Rechner — wer zwei
+  Konten hat oder die Datenbank direkt ändert, umgeht es. Wer die CLI ohne Registry mit einer
+  eigenen Konfiguration und `einstellungen: {quelle: datei}` aufruft, übergeht den Schalter der
+  Datenbank; das Übermittlungsprotokoll zeigt dann, wer allein freigab.
 - Der Fristenkalender kennt nur die Umsatzsteuer-Meldungen (USt-VA, Sondervorauszahlung, ZM,
   OSS) und keine Fristverlängerung im Einzelfall; ob eine Meldung abgegeben ist, zeigt er
   nicht.
@@ -570,6 +657,12 @@ und endet mit Fehler.
 | `elster.voranmeldungszeitraum: gesperrt für 2026 – …` | Das Jahr hat schon eine freigegebene oder übermittelte Meldung; den Wechsel mit `--ab` für das nächste offene Jahr setzen ([Kapitel 2](02-einrichtung.md#verlauf-und-sperren)). |
 | `ERiC: ACCOUNTI_SCHLUESSEL fehlt — ohne ihn bleibt die PIN verschlossen` | Tresor-Schlüssel in der Umgebung setzen. |
 | `--test und --testfall schließen sich aus` | nur eine der beiden Optionen. |
+| `… hat bereits freigegeben — eine zweite Person muss freigeben` | Vier-Augen-Prinzip: Die zweite Freigabe gibt eine andere Person (eigene Anmeldung bzw. eigener Einmalcode). |
+| `… erst eine Freigabe — eine zweite Person muss freigeben (Vier-Augen-Prinzip, elster.vier_augen)` | Abgabe erst nach der zweiten Freigabe derselben Werte. |
+| `--von ist mit elster.vier_augen nicht erlaubt — es gibt frei, wer am Rechner angemeldet ist (…)` | Ohne Benutzer zählt der Anmeldename: `--von` weglassen; die zweite Person meldet sich selbst an. |
+| `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip und ohne Benutzer ist `--von` Pflicht. |
+| `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
+| `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |
 | `ZM-Meldezeitraum ist der Monat oder das Quartal` | `zm --period 2026-Q3` oder `2026-07`, nicht `2026`. |
 | Zahllast nicht gebucht nach Abgabe | `accounti elster zahllast`. |

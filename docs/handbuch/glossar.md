@@ -137,6 +137,12 @@ ist keine E-Rechnung.
 des Wirtschaftsjahrs; im ersten Jahr mit accounti von Hand (`abschluss eroeffnung`), danach
 über den [Saldovortrag](#s).
 
+**Export (Einstellungen)** — Der wirksame Stand aller Abschnitte als eine YAML
+(`accounti einstellungen export`), Rückweg von der Datenbank zur Datei: mit
+`einstellungen: {quelle: datei}` ergibt sie dieselben Werte. Geheimnisse stehen nur als
+`${…}` darin ([Kapitel 2](02-einrichtung.md#export--der-rückweg-zur-datei)). Nicht zu
+verwechseln mit dem DATEV-Export (`export datev`).
+
 ## F
 
 **Festlegung (Einstellungen)** — Ein Abschnitt, der in der Konfigurationsdatei unter
@@ -423,8 +429,10 @@ accounti ermittelt die Kennziffern, prüft, lässt freigeben und übermittelt pe
 
 **Verfahrensdokumentation** — Beschreibung, wie die Buchführung organisiert ist: Abläufe,
 Zuständigkeiten, Systeme, Kontrollen (GoBD Rz. 151 ff.). accounti erzeugt sie aus dem
-eingerichteten System (`verfahrensdoku`); organisatorische Teile ergänzt das Unternehmen
-selbst.
+eingerichteten System (`verfahrensdoku`), auch zu einem früheren Stichtag mit den Änderungen
+der Einstellungen bis dahin (`--stichtag`,
+[Kapitel 9](09-abschluss-und-gobd.md#zum-stichtag)); organisatorische Teile ergänzt das
+Unternehmen selbst.
 
 **Verwaltungsmodus** — **geplant** (P5): Nach einem Einmalcode darf eine Person zehn
 Minuten lang weitere sicherheitsrelevante Einstellungen ändern.
@@ -434,9 +442,10 @@ Minuten lang weitere sicherheitsrelevante Einstellungen ändern.
 zusätzlich eine Pauschale von 40 € (§ 288 Abs. 5 BGB).
 
 **Vier-Augen-Prinzip** — Eine Freigabe braucht zwei verschiedene Personen. In accounti
-für Zahlungsläufe schaltbar (`zahlung.vier_augen`; es lässt sich nur über einen
-[Antrag](#a) mit zweiter Person abschalten); für Steuermeldungen **geplant** (P4c,
-`elster.vier_augen`).
+für Zahlungsläufe (`zahlung.vier_augen`) und für Steuermeldungen — USt-VA und
+Dauerfristantrag, zwei Freigaben derselben Werte (`elster.vier_augen`,
+[Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)) — schaltbar; aktiv lässt es
+sich nur über einen [Antrag](#a) mit zweiter Person abschalten.
 
 **Vorschlag** — Kontierung, die accounti selbst gefunden hat, mit Sicherheit und
 Begründung (aus Beleg, Kontakt, Regel oder KI); wird erst mit der [Freigabe](#f) endgültig.

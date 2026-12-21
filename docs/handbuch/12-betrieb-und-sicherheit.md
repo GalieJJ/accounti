@@ -121,7 +121,9 @@ die maßgebliche Liste steht in der Verfahrensdokumentation.
   den Einmalcode der handelnden Person.
 - Funktionstrennung: Wer einen Zahlungslauf anlegt, gibt ihn nicht frei (im Browser für
   Ein-Personen-Betriebe abschaltbar, `zahlung.ersteller_darf_freigeben`); wer bucht, öffnet
-  keine Festschreibung.
+  keine Festschreibung. Zahlungsläufe (`zahlung.vier_augen`) und Steuermeldungen
+  (`elster.vier_augen`, [Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen))
+  lassen sich zusätzlich an zwei Personen binden.
 - Bankzugänge, TOTP-Geheimnisse, Postfach-Passwörter und die Geheimnisse der Einstellungen
   (SMTP-Passwort, LLM-API-Schlüssel, Webhook-Adresse, ELSTER-PIN) liegen verschlüsselt in
   der Datenbank (Tresor-Schlüssel `ACCOUNTI_SCHLUESSEL`); API-Token nur als Hash.
@@ -140,7 +142,10 @@ die maßgebliche Liste steht in der Verfahrensdokumentation.
 
 Eine Sicherung enthält Datenbank und Belegarchiv in **einer verschlüsselten Datei**
 (AES-256-GCM, Schlüssel aus `ACCOUNTI_SICHERUNG_SCHLUESSEL`) mit Manifest; sie läuft im
-laufenden Betrieb und ergibt einen stimmigen Stand.
+laufenden Betrieb und ergibt einen stimmigen Stand. Die Einstellungen der Datenbank laufen
+mit; die Konfigurationsdatei nicht — wer sie mitsichern will, legt `accounti einstellungen
+export --ziel …` daneben ([Kapitel 2](02-einrichtung.md#export--der-rückweg-zur-datei); die
+Datei enthält keine Geheimnisse, aber IBAN und Steuernummer).
 
 1. Einmal einen Schlüssel erzeugen und **getrennt von den Sicherungen** aufbewahren
    (Passwortmanager, Tresor) — ohne ihn ist keine Sicherung lesbar:

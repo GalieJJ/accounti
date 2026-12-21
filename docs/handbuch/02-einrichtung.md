@@ -66,7 +66,7 @@ Die Abschnitte und wo sie im Handbuch beschrieben sind:
 | `buchhaltung` | Kontenrahmen, Personenkontenkreise, Bank- und Standardkonten, Skonto, gelernte Regeln | 2, 4, 6 |
 | `datev` | Berater- und Mandantennummer, Beginn des Wirtschaftsjahrs | 2, 10 |
 | `abschluss`, `kasse`, `anlagen` | Gewinnermittlung, Ergebniskonto, Kassenkonto, AfA-Konten | 2, 9 |
-| `elster` | Voranmeldungszeitraum, Dauerfrist, Bundesland, Finanzamt, ERiC | 2, 8 |
+| `elster` | Voranmeldungszeitraum, Dauerfrist, Bundesland, Finanzamt, ERiC, Vier-Augen-Freigabe | 2, 8 |
 | `ustid_pruefung` | Bestätigung von USt-IdNrn. beim BZSt | 6 |
 | `llm` | KI-Anbieter, Modell, Schwellen für Buchen und Prüfen | 2, 4 |
 | `import`, `bank` | Standardformat, Dublettenprüfung, FinTS, Kreditkarten | 4 |
@@ -586,11 +586,12 @@ Tastenkürzel) stellt jede Person im Browser unter „Mein Konto“ (`/konto`) e
 
 ## Einstellungen in der Datenbank
 
-**Stand auf `main` nach Paket P4b:** Die Abschnitte der Konfiguration lassen sich mit
+**Stand nach Paket P4c:** Die Abschnitte der Konfiguration lassen sich mit
 `accounti einstellungen` in der Datenbank der Gesellschaft pflegen — mit Verlauf, Sperren für
-abgeschlossene Zeiträume, Bestätigung, Anträgen und verschlüsselten Geheimnissen.
-Einstellungsseiten im Browser sind **geplant** (P5), `accounti einstellungen export` und das
-Vier-Augen-Prinzip für Steuermeldungen ebenfalls (P4c). Solange ein Abschnitt keine
+abgeschlossene Zeiträume, Bestätigung, Anträgen, verschlüsselten Geheimnissen und dem
+[Export](#export--der-rückweg-zur-datei) als Rückweg zur Datei; die Verfahrensdokumentation
+beschreibt den Stand zu jedem Stichtag. Einstellungsseiten im Browser sind **geplant** (P5).
+Solange ein Abschnitt keine
 Datenbank-Version hat, gilt für ihn allein die Datei; für bestehende Installationen ändert
 sich mit dem Update nichts.
 
@@ -633,6 +634,7 @@ Befehls nicht lesbar, bricht er ab, statt still nur die Datei zu nehmen.
 | `uebernehmen [ABSCHNITT …] --aus-datei --grund "…" [--json]` | Stand der Datei als neue Version |
 | `geheimnis setzen NAME`, `geheimnis entfernen NAME --grund "…"`, `geheimnis liste` | [Geheimnisse](#geheimnisse-in-der-datenbank) |
 | `antraege [--alle] [--json]`, `antraege bestaetigen NR`, `antraege ablehnen NR --grund "…"` | [Anträge](#bestätigung-und-anträge) |
+| `export [--ziel DATEI] [--ueberschreiben]` | wirksamer Stand aller Abschnitte als eine YAML ([Export](#export--der-rückweg-zur-datei)) |
 
 So wird geändert:
 
@@ -672,7 +674,7 @@ Nach dem Speichern erscheinen bei Bedarf **Hinweise** (gelb, ohne Werte):
 
 | Hinweis | Bedeutung |
 |---------|-----------|
-| `Meldepflichtige Änderung: mandant.bank` | Bankverbindung, IBAN des Finanzamts, Auftraggeber oder eine Kontrolle des Zahlungsverkehrs (`zahlung.vier_augen`, Freigeber, Höchstbeträge) geändert. Dass alle Verwalter und Freigeber davon erfahren, ist **geplant** (P5). |
+| `Meldepflichtige Änderung: mandant.bank` | Bankverbindung, IBAN des Finanzamts, Auftraggeber, eine Kontrolle des Zahlungsverkehrs (`zahlung.vier_augen`, Freigeber, Höchstbeträge) oder `elster.vier_augen` geändert. Dass alle Verwalter und Freigeber davon erfahren, ist **geplant** (P5). |
 | `elster.voranmeldungszeitraum: gilt für alle Zeiträume; …` | Einzelwert ohne `--ab` ([Periodenwerte](#steuerliche-grundwerte-und-periodenwerte)) |
 | `zahlung.auftraggeber.iban: nach dieser Änderung an mandant.bank kein eigenes Bankkonto …` | Die Bank ist gewechselt, der Auftraggeber der Zahlungsläufe zeigt noch auf das alte Konto: ihn anpassen (`einstellungen setzen zahlung.auftraggeber …`), sonst scheitert jede Änderung an `zahlung`. |
 | `aufgaben.benachrichtigung.webhook.url: Kanal webhook ist an, aber weder eine Adresse noch das Geheimnis dazu ist gesetzt …` | Erinnerungen über den Webhook kommen nicht an ([Geheimnisse](#geheimnisse-in-der-datenbank)). |
@@ -747,6 +749,10 @@ mandant Version 2 vom 17.12.2026 23:24, root (cli) — AGB 2027
   rechnung.zahlungsziel_tage: 21 → 30
 ```
 
+Den Stand zu einem früheren Tag samt allen Änderungen bis dahin dokumentiert
+`accounti verfahrensdoku --stichtag JJJJ-MM-TT`
+([Kapitel 9](09-abschluss-und-gobd.md#verfahrensdokumentation)).
+
 Einige Werte wirkten schon auf abgeschlossene Zeiträume. Eine Änderung, die dort den
 wirksamen Wert ändern würde, weist accounti ab:
 
@@ -780,10 +786,17 @@ Steuernummer, IBAN, Kontenrahmen, Voranmeldungszeitraum, OSS, Finanzamt, Host un
 Verschlüsselung von Postfächern und SMTP, Connector-Adressen, KI-Anbieter). In der CLI
 verlangen beide den Code; im Browser wird der Unterschied mit P5 sichtbar (**geplant**).
 
-Ein **Antrag** (K3) entsteht, wenn jemand bei aktivem `zahlung.vier_augen` diese Kontrolle
-lockert: Vier-Augen aus, Freigeberliste erweitern oder leeren, Höchstbetrag anheben oder
-entfernen, `ersteller_darf_freigeben` an. Dann wird nichts gespeichert, bis eine zweite
-Person zustimmt (Probelauf):
+Ein **Antrag** (K3) entsteht, wenn jemand eine aktive Kontrolle lockert:
+
+| Kontrolle | Lockerung | bestätigt mit dem Recht |
+|-----------|-----------|-------------------------|
+| `zahlung.vier_augen` | Vier-Augen aus, Freigeberliste erweitern oder leeren, Höchstbetrag anheben oder entfernen, `ersteller_darf_freigeben` an | „Zahlungsläufe freigeben“ |
+| `elster.vier_augen` ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)) | Vier-Augen aus, `llm.auto_buchen_schwelle` senken, `pruefung.abgeschaltet` erweitern | „Steuermeldungen freigeben“ |
+
+Dann wird nichts gespeichert, bis eine zweite Person zustimmt. `elster.vier_augen`
+**einschalten** geht mit Benutzern nur, wenn es zwei aktive Personen mit dem Recht
+„Steuermeldungen freigeben“ gibt („Vier-Augen braucht eine zweite Person mit dem Recht
+‚Steuermeldungen freigeben‘ – zuerst einladen …“). Probelauf:
 
 ```bash
 accounti einstellungen setzen zahlung.vier_augen false --grund "Urlaub"
@@ -890,11 +903,62 @@ Anträge lesen nur die Datenbank und laufen weiter.
 Wer Zugänge über `${VAR}` bereitstellt und allein bestimmen will, wohin sie gehen, legt
 `versand`, `belegkanaele` und `llm` fest.
 
+### Export — der Rückweg zur Datei
+
+**Wo:** CLI. `accounti einstellungen export` schreibt den wirksamen Stand aller Abschnitte
+als eine YAML — für die Konfiguration als Code, als Beilage zur Sicherung oder vor einem
+Zurückgehen auf eine ältere Version von accounti.
+
+1. Exportieren (ohne `--ziel` geht die YAML auf die Standardausgabe):
+
+   ```bash
+   accounti einstellungen export --ziel accounti-stand.yaml
+   ```
+
+   ```
+   Einstellungen exportiert nach accounti-stand.yaml — Geheimnisse nur als ${…} (Hinweise in der Datei)
+   ```
+
+   Je Abschnitt steht die Herkunft als Kommentar darüber (Probelauf):
+
+   ```yaml
+   # mandant: Datenbank, Version 2 vom 21.12.2026, erika
+   mandant:
+     # … Anschrift, Bank, Kontakt …
+     name: Galerie Probe Neu GmbH
+     rechnung:
+       zahlungsziel_tage: 21
+   ```
+
+2. Soll nur noch die Datei gelten, darin festlegen und als Konfiguration verwenden:
+
+   ```yaml
+   einstellungen:
+     quelle: datei
+   ```
+
+   Damit ergeben sich dieselben Werte wie aus der Datenbank (die Versionen ruhen,
+   `zeigen --herkunft` nennt „dort festgelegt“).
+
+| Option | Bedeutung |
+|--------|-----------|
+| `--ziel DATEI` | neue Datei mit Rechten `0600`; eine vorhandene Datei bleibt unberührt (Exit 1) |
+| `--ueberschreiben` | eine vorhandene Datei `--ziel` in einem Schritt ersetzen |
+
+Was im Export steht und was nicht:
+
+- **Geheimnisse nie:** Ein `${VAR}` der Datei bleibt. Ein Geheimnis aus der Datenbank oder ein
+  Klartext in einem Geheimfeld wird `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis — die Variable vor
+  dem Start setzen. `elster.pin` steht nur als Kommentar (Weg über `elster.eric.pin_datei`).
+  Passwörter und Token in Adressen werden `***`; Werte unter Schlüsseln, die nach Geheimnis
+  klingen, werden ebenfalls Platzhalter.
+- **Fachwerte schon:** IBAN, Steuernummer und Anschrift stehen darin wie in
+  `einstellungen zeigen` — die Datei ist so vertraulich wie die Konfiguration.
+- Steuer- und Bidi-Zeichen in Werten und Kommentaren stehen nur als Escape.
+- Eine Rechteprüfung gibt es nicht (wie bei `zeigen`).
+
 ### Geplant
 
-- **P4c:** `accounti einstellungen export` (vollständige YAML aller wirksamen Abschnitte),
-  Vier-Augen-Prinzip für Steuermeldungen (`elster.vier_augen`, Anträge mit dem Recht
-  „Steuermeldungen freigeben“) und die Verfahrensdokumentation zu einem Stichtag.
 - **P5:** Einstellungsseiten im Browser mit Bestätigung nach Stufen (Einmalcode bzw.
   Verwaltungsmodus) und eine Benachrichtigung aller Verwalter und Freigeber bei
   meldepflichtigen Änderungen.
@@ -936,8 +1000,9 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
 ## Grenzen
 
 - Einrichtung nur über Datei und CLI (`accounti einstellungen`). Assistent,
-  Einstellungsseiten und Benutzerverwaltung im Browser sind **geplant** (P5–P7),
-  `accounti einstellungen export` und `elster.vier_augen` ebenfalls (P4c).
+  Einstellungsseiten und Benutzerverwaltung im Browser sind **geplant** (P5–P7).
+- Der Export erkennt ein Geheimnis nur an Geheimfeld, Schlüsselname oder Adressform; ein
+  Kennwort in einem neutralen Feld (etwa im Host) übernimmt er.
 - Hat ein Abschnitt eine Version in der Datenbank, wirkt eine spätere Änderung der Datei erst
   nach `einstellungen uebernehmen --aus-datei`; `pruefen` und der Start von `serve` zeigen die
   Abweichung.
@@ -966,6 +1031,8 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
 
 | Meldung oder Beobachtung | Ursache | Abhilfe |
 |--------------------------|---------|---------|
+| `… gibt es schon — ersetzen mit --ueberschreiben` | `einstellungen export --ziel` auf eine vorhandene Datei | anderes Ziel oder `--ueberschreiben` |
+| `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | `elster.vier_augen` einschalten mit weniger als zwei aktiven Freigebern | zweite Person mit Rolle `freigeber` einrichten ([Weitere Benutzer](#weitere-benutzer)) |
 | `Der erste Benutzer braucht die Rolle verwalter — sonst kann niemand Benutzer verwalten` | erster Benutzer ohne `--rolle verwalter` | mit `--rolle verwalter` (und ggf. weiteren Rollen) anlegen |
 | `Das Passwort braucht mindestens 12 Zeichen` | Passwort zu kurz | längeres Passwort, gern eine Passphrase |
 | `Das Passwort darf den Benutzernamen nicht enthalten` | z. B. „Eva-…“ für den Benutzer `eva` | anderes Passwort |
