@@ -71,6 +71,7 @@ from accounti.einstellungen.leser import (
     KonfigurationError,
     aktuelles_kuerzel,
     datei_abschnitt,
+    festlegung,
     gespeichert,
     herkunft_roh,
     lies_abschnitt,
@@ -1354,6 +1355,14 @@ NUR_AUS_DER_KONFIGURATION = (
 NUR_AUS_DER_KONFIGURATION_FESTGELEGT = (
     " (dafür elster vorübergehend aus einstellungen.festgelegt nehmen)"
 )
+NUR_AUS_DER_KONFIGURATION_QUELLE = (
+    " (dafür einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das "
+    "gibt alle Abschnitte frei)"
+)
+NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT = (
+    " (dafür einstellungen.quelle: datei und elster in einstellungen.festgelegt "
+    "vorübergehend aus der Datei nehmen — das gibt alle Abschnitte frei)"
+)
 
 
 def _befunde_schalter(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]:
@@ -1362,14 +1371,23 @@ def _befunde_schalter(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]
     Konfiguration — ohne Registry oder ohne eingerichtete Benutzer wählt, wer
     ``uebermitteln`` aufruft, mit ``--config`` eine andere. Eine Version hält ihn
     fest (``wirksamer_schalter``). Ist die Datenbank nicht lesbar, gilt er ohnehin
-    als an — kein Hinweis, kein Abbruch. Ohne Werte."""
+    als an — kein Hinweis, kein Abbruch. Ohne Werte. Legt die Datei ``elster`` fest,
+    nennt der Hinweis den Weg je Art der Festlegung (``setzen`` weist den Abschnitt
+    sonst ab; Runde 3, r3-n3): ``festgelegt: [elster]``, ``quelle: datei`` oder
+    beides."""
     from accounti.elster.freigabe import wirksamer_schalter
 
     if not _geladener_schalter(pfad) or wirksamer_schalter(False).an:
         return []
     text = NUR_AUS_DER_KONFIGURATION
     if arten["elster"].art == "festgelegt":  # setzen weist den Abschnitt sonst ab
-        text += NUR_AUS_DER_KONFIGURATION_FESTGELEGT
+        nur_datei, liste = festlegung(pfad)
+        if not nur_datei:
+            text += NUR_AUS_DER_KONFIGURATION_FESTGELEGT
+        elif "elster" in liste:
+            text += NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT
+        else:
+            text += NUR_AUS_DER_KONFIGURATION_QUELLE
     return [Befund("hinweis", "elster", text)]
 
 

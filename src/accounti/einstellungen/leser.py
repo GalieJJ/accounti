@@ -1132,11 +1132,17 @@ def datei_abschnitt(pfad: str | Path, name: str) -> dict[str, Any] | None:
     return copy.deepcopy(eigen)
 
 
+def festlegung(pfad: str | Path) -> tuple[bool, frozenset[str]]:
+    """(``einstellungen.quelle: datei``?, ``einstellungen.festgelegt``) der Datei, wie
+    der Stand sie sieht — ``KonfigurationError``, wenn der Abschnitt ungültig ist."""
+    pfad = Path(pfad)
+    return _festlegung(_datei(_STAND.get(), pfad), pfad)
+
+
 def festgelegt(pfad: str | Path, name: str) -> bool:
     """Ist der Abschnitt in der Datei festgelegt (``quelle: datei`` bzw.
     ``festgelegt``)?"""
-    pfad = Path(pfad)
-    nur_datei, liste = _festlegung(_datei(_STAND.get(), pfad), pfad)
+    nur_datei, liste = festlegung(pfad)
     return nur_datei or name in liste
 
 

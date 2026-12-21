@@ -1865,6 +1865,37 @@ def test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen(welt, monkeypatch):
     ) in " ".join(click.unstyle(r.output).split())
 
 
+def test_pruefen_nennt_bei_quelle_datei_den_passenden_weg(welt, monkeypatch):
+    """Nachprüfung der Nachbesserung (Runde 3), r3-n3: Legt ``einstellungen.quelle:
+    datei`` alles fest, gibt es keine Liste ``festgelegt`` — der Hinweis nennt
+    ``quelle`` als Weg, ``setzen`` scheitert vorher (Exit 1), danach nicht; mit der
+    Festlegung zurück ist der Hinweis weg."""
+    setze_schluessel(monkeypatch)
+    datei = MANDANT + "elster:\n  vier_augen: true\n"
+    welt.schreibe(datei + "einstellungen:\n  quelle: datei\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    ausgabe = " ".join(click.unstyle(r.output).split())
+    assert (
+        "true --grund … (dafür einstellungen.quelle: datei vorübergehend aus der "
+        "Datei nehmen — das gibt alle Abschnitte frei)"
+    ) in ausgabe
+    assert "einstellungen.festgelegt" not in ausgabe
+    r = welt.run(
+        "einstellungen", "setzen", "elster.vier_augen", "true", "--grund", "Probe"
+    )
+    assert r.exit_code == 1
+    assert "in der Datei festgelegt" in " ".join(click.unstyle(r.output).split())
+    welt.schreibe(datei)
+    r = welt.run(
+        "einstellungen", "setzen", "elster.vier_augen", "true", "--grund", "Probe"
+    )
+    assert r.exit_code == 0, r.output
+    welt.schreibe(datei + "einstellungen:\n  quelle: datei\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0 and "kommt nur aus der Konfiguration" not in r.output
+
+
 SYSTEM_NICHT_LESBAR = (
     "Hinweis elster: Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft"
 )
