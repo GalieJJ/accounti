@@ -1112,6 +1112,151 @@ def test_kein_aussperren_gilt_fuer_elster_vier_augen():
 
 
 # ---------------------------------------------------------------------------
+# Vier-Augen für Steuermeldungen (A125, AK100; Plan Schritt 11, P4c)
+# ---------------------------------------------------------------------------
+
+ELSTER_VIER_AUGEN = "elster:\n  vier_augen: true\n"
+STEUER = Bestaetigung(
+    k2=True, verfahren="einmalcode", rechte=frozenset({Recht.STEUER_FREIGEBEN})
+)
+AUFSICHT = (
+    "Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen "
+    "freigeben‘ – zuerst einladen (Einstellungen › Benutzer & Rollen)"
+)
+
+
+def elster(u: Umgebung, pfad: Path):
+    from accounti.elster.konfiguration import lade_elster
+
+    with mit_quelle(DatenbankQuelle(u.url)):
+        return lade_elster(pfad)
+
+
+def _antrag_der_steuer(u: Umgebung, ergebnis) -> None:  # noqa: ANN001
+    assert ergebnis.antrag is not None and ergebnis.versionen == {}
+    (antrag,) = u.antraege()
+    assert (antrag.kontrolle, antrag.recht) == (
+        "elster.vier_augen",
+        Recht.STEUER_FREIGEBEN.value,
+    )
+
+
+def test_auto_buchen_schwelle_senken_bei_elster_vier_augen(u):
+    """E6/AK100: Mit ``elster.vier_augen`` ist Senken der Schwelle eine Lockerung (K3),
+    bestätigt von einer zweiten Person mit ``STEUER_FREIGEBEN`` — ohne den Schalter
+    eine gewöhnliche Änderung."""
+    from accounti.klassifikation.einstellungen import lade_llm
+
+    llm = "llm:\n  auto_buchen_schwelle: 0.95\n"
+    pfad = u.konfig(MANDANT + ELSTER_VIER_AUGEN + llm)
+    ergebnis = setze(u, pfad, "llm.auto_buchen_schwelle", 0.8)
+    _antrag_der_steuer(u, ergebnis)
+    assert u.versionen() == []
+    # die Kontrolle der Zahlungen bestätigt sie nicht
+    with pytest.raises(AntragError):
+        bestaetige(u, pfad, ergebnis.antrag)
+    bestaetige(u, pfad, ergebnis.antrag, bestaetigung=STEUER)
+    with mit_quelle(DatenbankQuelle(u.url)):
+        assert lade_llm(pfad).auto_buchen_schwelle == 0.8
+    # anheben ist keine Lockerung
+    assert setze(u, pfad, "llm.auto_buchen_schwelle", 0.9).versionen == {"llm": 2}
+
+
+def test_pruefung_abgeschaltet_erweitern_bei_elster_vier_augen(u):
+    pfad = u.konfig(MANDANT + ELSTER_VIER_AUGEN)
+    ergebnis = setze(u, pfad, "pruefung.abgeschaltet", ["op_alter"])
+    _antrag_der_steuer(u, ergebnis)
+    (antrag,) = u.antraege()
+    assert antrag.felder == ["pruefung.abgeschaltet"]
+    bestaetige(u, pfad, ergebnis.antrag, bestaetigung=STEUER)
+    assert [v.version for v in u.versionen("pruefung")] == [1]
+    # wieder einschalten (die Liste wird kürzer) ist keine Lockerung
+    assert setze(u, pfad, "pruefung.abgeschaltet", []).antrag is None
+
+
+@pytest.mark.parametrize("vier_augen", [False, None])
+def test_ohne_elster_vier_augen_keine_antraege(u, vier_augen):
+    """Standard aus (A125): Schwelle senken und Prüfregeln abschalten sind ohne den
+    Schalter gewöhnliche Änderungen."""
+    elster_teil = "" if vier_augen is None else "elster:\n  vier_augen: false\n"
+    pfad = u.konfig(MANDANT + elster_teil + "llm:\n  auto_buchen_schwelle: 0.95\n")
+    assert setze(u, pfad, "llm.auto_buchen_schwelle", 0.8).versionen == {"llm": 1}
+    assert setze(u, pfad, "pruefung.abgeschaltet", ["op_alter"]).versionen == {
+        "pruefung": 1
+    }
+    assert u.antraege() == []
+
+
+def test_elster_vier_augen_aus_braucht_steuer_freigeben(u):
+    """Ausschalten bei aktivem Schalter ist K3 (A125): ein Antrag, den nur eine zweite
+    Person mit ``STEUER_FREIGEBEN`` und eigenem Code bestätigt."""
+    pfad = u.konfig(MANDANT + ELSTER_VIER_AUGEN)
+    ergebnis = setze(u, pfad, "elster.vier_augen", False)
+    _antrag_der_steuer(u, ergebnis)
+    (antrag,) = u.antraege()
+    assert antrag.felder == ["elster.vier_augen"]
+    assert elster(u, pfad).vier_augen is True  # gilt weiter
+    for falsch in (BERT, ANNA, OHNE, SITZUNG):
+        with pytest.raises(AntragError):
+            bestaetige(u, pfad, ergebnis.antrag, bestaetigung=falsch)
+    eigene = Bestaetigung(
+        k2=True,
+        verfahren="einmalcode",
+        rechte=frozenset({Recht.VERWALTEN, Recht.STEUER_FREIGEBEN}),
+    )
+    with pytest.raises(AntragError, match="zweite Person"):
+        bestaetige(u, pfad, ergebnis.antrag, person="anna", bestaetigung=eigene)
+    bestaetigt = bestaetige(u, pfad, ergebnis.antrag, bestaetigung=STEUER)
+    assert bestaetigt.versionen == {"elster": 1}
+    assert elster(u, pfad).vier_augen is False
+    (antrag,) = u.antraege()
+    assert antrag.status == "bestaetigt" and antrag.entschieden_von == "bert"
+
+
+def test_einschalten_mit_einem_berechtigten_fehler_mit_hinweis(u):
+    """Kein Aussperren (A125, R13): Mit eingerichteten Benutzern nur, wenn mindestens
+    zwei aktive Personen ``STEUER_FREIGEBEN`` haben — sonst ein Feldfehler mit dem
+    Hinweis auf die Einladung. Einschalten selbst ist K2."""
+    gefragt: list[Recht] = []
+
+    def einer(recht: Recht) -> int | None:
+        gefragt.append(recht)
+        return 1
+
+    pfad = u.konfig(MANDANT + ELSTER)
+    with pytest.raises(ValidierungError) as fehler:
+        setze(u, pfad, "elster.vier_augen", True, berechtigte=einer)
+    assert fehler.value.feld == "elster.vier_augen"
+    assert AUFSICHT in str(fehler.value)
+    assert Recht.STEUER_FREIGEBEN in gefragt and u.versionen() == []
+    assert elster(u, pfad).vier_augen is False
+    # mit zwei Berechtigten: K2 — ohne Code nicht, mit Code ja
+    with pytest.raises(BestaetigungNoetig) as noetig:
+        setze(u, pfad, "elster.vier_augen", True, bestaetigung=SITZUNG)
+    assert noetig.value.stufe == "K2"
+    assert noetig.value.felder == ["elster.vier_augen"]
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    assert elster(u, pfad).vier_augen is True
+    assert u.antraege() == []
+
+
+def test_einschalten_ohne_benutzer_erlaubt(u):
+    """Ohne Benutzer zählt der Anmeldename (D13) — Einschalten ist erlaubt."""
+    pfad = u.konfig(MANDANT + ELSTER)
+    ergebnis = setze(
+        u,
+        pfad,
+        "elster.vier_augen",
+        True,
+        bestaetigung=OHNE,
+        berechtigte=ohne_benutzer,
+    )
+    assert ergebnis.versionen == {"elster": 1} and ergebnis.antrag is None
+    assert elster(u, pfad).vier_augen is True
+    assert "elster.vier_augen" in ergebnis.meldepflichtig
+
+
+# ---------------------------------------------------------------------------
 # berechtigte aus der Systemdatenbank
 # ---------------------------------------------------------------------------
 

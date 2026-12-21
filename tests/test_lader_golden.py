@@ -40,6 +40,8 @@ from tests.werkzeuge.golden_lader import (
 # von mandant; alle Golden-Konfigurationen haben sachkonten_laenge 4 bzw. keine)
 NEUE_FELDER: dict[str, dict[str, Any]] = {
     "lade_firma": {"rechtsform": None, "kennfarbe": None, "sachkonten_laenge": 4},
+    "lade_elster": {"vier_augen": False},  # P4c, A125
+    "lade_elster_konten": {"vier_augen": False},
 }
 ERLAUBT = {
     "neue_felder": NEUE_FELDER,

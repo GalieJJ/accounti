@@ -24,8 +24,9 @@ Schlüssel einer Zuordnung. Ein geändertes, neues oder entferntes Element über
 K2-Feld (ein neues Postfach, ``mandant.bank`` neu) zählt wie das Feld.
 
 Die Lockerungen an ``elster.vier_augen`` (Schwelle senken, Prüfregeln abschalten,
-ausschalten) stehen schon hier; das Feld bringt erst P4c (Schritt 11) — bis dahin kennt
-das Modell es nicht, und die Kontrolle ist nie an (``kontrolle_an``).
+ausschalten) greifen seit P4c (Schritt 11, A125): Seitdem kennt das Modell das Feld.
+Eine Kontrolle, die das Modell (noch) nicht kennt, ist nie an (``kontrolle_an``,
+``NOCH_OHNE_FELD``).
 """
 
 from __future__ import annotations
@@ -129,10 +130,9 @@ NUR_MIT_ZWEITER_PERSON: dict[str, Recht] = {
     "elster.vier_augen": Recht.STEUER_FREIGEBEN,
 }
 
-# Felder dieser Tabellen, die das Modell noch nicht kennt — je mit Grund
-NOCH_OHNE_FELD: dict[str, str] = {
-    "elster.vier_augen": "Feld kommt mit P4c (Schritt 11, A125); bis dahin nie an",
-}
+# Felder dieser Tabellen, die das Modell noch nicht kennt — je mit Grund (bis P4c
+# stand hier ``elster.vier_augen``; heute keines)
+NOCH_OHNE_FELD: dict[str, str] = {}
 
 Vergleicher = Literal[
     "aus",
@@ -410,7 +410,7 @@ def _kanonisch(abschnitt: str, werte: Mapping[str, Any]) -> dict[str, Any]:
 
 def kontrolle_an(feld: str, werte: Mapping[str, Any], *, typisiert: bool) -> bool:
     """Ist die Kontrolle ``feld`` in ``werte`` (der wirksame Abschnitt) an? Kennt das
-    Modell das Feld nicht, ist sie aus (``elster.vier_augen`` vor P4c); ein Rohwert,
+    Modell das Feld nicht, ist sie aus (so ``elster.vier_augen`` vor P4c); ein Rohwert,
     der sich nicht deuten lässt, gilt als an (fail-closed)."""
     if _modellfeld(feld) is None:
         return False
