@@ -728,6 +728,25 @@ def test_cli_namen_maskiert(tmp_path, monkeypatch):
     assert "freigegeben von Eva\\u202eX" in text(r) and "‮" not in r.output
 
 
+def test_protokoll_namen_maskiert(tmp_path, monkeypatch):
+    """``elster protokoll`` setzt die Freigebenden („frei: …“) maskiert in die
+    Tabelle wie die übrigen Freitexte — Bidi- und Escape-Zeichen nur sichtbar (offener
+    Punkt aus dem Bau P4c)."""
+    url, konfig, _, _ = _cli_umgebung(tmp_path, monkeypatch, vier_augen=False)
+    name = "Eva‮X\x1b[2JY"
+    assert ustva(url, konfig, tmp_path, "freigeben", "--von", name).exit_code == 0
+    assert ustva(url, konfig, tmp_path, "uebermitteln", "--test").exit_code == 0
+    assert ustva(url, konfig, tmp_path, "uebermitteln").exit_code == 0
+    r = runner.invoke(
+        app,
+        ["elster", "protokoll", "--db", url, "--archiv", str(tmp_path / "archiv")],
+        env={"COLUMNS": "250"},
+    )
+    assert r.exit_code == 0, r.output
+    assert "frei: Eva\\u202eX\\x1b[2JY" in text(r)
+    assert "‮" not in r.output and "\x1b" not in r.output
+
+
 # ---------------------------------------------------------------------------
 # Verfahrensdokumentation
 # ---------------------------------------------------------------------------
