@@ -24,13 +24,17 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   wenn es zwei solche Personen gibt (ist die Systemdatenbank nicht lesbar, sagt es das als
   Hinweis und endet trotzdem mit Exit 0; eine fehlende SQLite-Systemdatenbank legt es nicht
   an). Eine Freigabe von vor dem Einschalten zählt nicht (sie trägt keinen Vermerk). Ohne
-  Schalter genügt eine Freigabe wie bisher. **Der Schalter lässt sich nur verschärfen:** Eine
-  Konfiguration kann ihn nur einschalten, nicht abschalten — auch nicht, wenn sie den Abschnitt
-  `elster` festlegt (`einstellungen.quelle: datei`, `einstellungen.festgelegt`) oder als
-  eigene `--config` übergeben wird. Schaltet ihn die Datenbank-Version ein, gilt er, auch wenn
-  die Konfiguration „aus“ sagt (dann mit dem Hinweis „Vier-Augen-Prinzip aus der
-  Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten“), und
-  Ausschalten geht nur per Antrag; ist die Datenbank nicht lesbar, gilt er als eingeschaltet. Eine erste Freigabe unter dem Schalter trägt nie allein eine
+  Schalter genügt eine Freigabe wie bisher. **Eine Version des Schalters lässt sich nur
+  verschärfen:** Schaltet ihn die Datenbank-Version ein, kann ihn keine Konfiguration abschalten
+  — auch nicht, wenn sie den Abschnitt `elster` festlegt (`einstellungen.quelle: datei`,
+  `einstellungen.festgelegt`) oder als eigene `--config` übergeben wird. Er gilt dann, auch wenn
+  die Konfiguration „aus“ sagt (mit dem Hinweis „Vier-Augen-Prinzip aus der
+  Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten“), für
+  Freigabe, Abgabe und die Lockerungen (KI-Schwelle senken und Prüfregeln abschalten bleiben
+  Anträge), und Ausschalten geht nur per Antrag; ist die Datenbank nicht lesbar, gilt er als
+  eingeschaltet. Steht er nur in der Datei (keine Version), gilt die Datei — ohne Registry
+  übergeht ihn eine eigene `--config`; verlässlich ist er als Version (`einstellungen setzen
+  elster.vier_augen true`). Eine erste Freigabe unter dem Schalter trägt nie allein eine
   Abgabe, auch nicht nach dem Abschalten („… erst eine Freigabe unter dem Vier-Augen-Prinzip —
   eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu
   freigeben“). `ustva dauerfrist --freigeben` prüft die Werte vor dem Einmalcode — ein

@@ -215,7 +215,9 @@ elster:
   # voranmeldungszeitraum und dauerfristverlaengerung ab einem Jahr:
   #   voranmeldungszeitraum: { 2026: monat, 2027: quartal }
   vier_augen: false                # true: USt-VA und Dauerfristantrag brauchen zwei Personen
-                                   # mit steuer_freigeben (einschalten nur mit zwei solchen)
+                                   # mit steuer_freigeben (einschalten nur mit zwei solchen);
+                                   # gegen eine eigene --config schützt erst eine Version:
+                                   # accounti einstellungen setzen elster.vier_augen true
   # sondervorauszahlung: {2026: 4000.00}  # festgesetzte SVZ je Jahr (Kz 39 im Dezember);
   #                                      # sonst die angemeldete aus dem Protokoll
   bundesland: BY                   # Feiertage (§ 108 Abs. 3 AO) und Steuernummer im ELSTER-Format

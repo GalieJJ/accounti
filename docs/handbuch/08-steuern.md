@@ -299,12 +299,16 @@ die Werte zwischen den beiden Freigaben, beginnt es von vorn. Der Dauerfristantr
 **Ausschalten** ist bei aktivem Schalter eine Lockerung: `einstellungen setzen
 elster.vier_augen false --grund …` legt einen **Antrag** an, den eine zweite Person mit dem
 Recht „Steuermeldungen freigeben“ innerhalb von 7 Tagen bestätigt (`accounti einstellungen
-antraege bestaetigen NR`). Nur so geht er aus: Eine Konfigurationsdatei kann den Schalter nur
-**einschalten** — schaltet ihn die jüngste Datenbank-Version ein, bleibt er an, auch wenn die
+antraege bestaetigen NR`). Schaltet ihn die jüngste Datenbank-Version ein, geht er nur so
+aus: Eine Konfigurationsdatei kann ihn dann nicht **abschalten** — er bleibt an, auch wenn die
 Datei `elster` festlegt (`einstellungen.quelle: datei`, `festgelegt`) oder jemand eine eigene
 `--config` übergibt; die CLI sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version
-(elster.vier_augen) — eine Konfiguration kann es nur einschalten“. Eine erste Freigabe, die
-noch mit Schalter entstand, trägt allein keine Abgabe; nach dem Abschalten neu freigeben.
+(elster.vier_augen) — eine Konfiguration kann es nur einschalten“. Steht `vier_augen: true`
+dagegen nur in der Datei (noch keine Version von `elster`), gilt die Datei: Wer sie ändert
+oder ohne Registry eine eigene `--config` übergibt, schaltet ihn ab. Wer sich auf den Schalter
+verlassen will, hält ihn als Version fest: `accounti einstellungen setzen elster.vier_augen
+true --grund "…"`. Eine erste Freigabe, die noch mit Schalter entstand, trägt allein keine
+Abgabe; nach dem Abschalten neu freigeben.
 Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
 (`llm.auto_buchen_schwelle`) senken und Prüfregeln abschalten (`pruefung.abgeschaltet`) —
 beides ändert, was in der Voranmeldung landet
@@ -655,11 +659,16 @@ und endet mit Fehler.
   Fristenliste und Freigaben mit Werten sind **geplant** (P2), ebenso die Anzeige „1 von 2
   Freigaben“ bzw. „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip (P2, P5).
 - Das Vier-Augen-Prinzip ohne Benutzer ist so stark wie die Anmeldung am Rechner — wer zwei
-  Konten hat oder die Datenbank direkt ändert, umgeht es. Eine eigene Konfiguration (auch mit
-  `einstellungen: {quelle: datei}`) kann den Schalter nur einschalten, nie abschalten; eine
-  erste Freigabe unter dem Schalter trägt nie allein eine Abgabe. Fehlt die zweite Person
-  dauerhaft, hilft keine Festlegung in der Datei: eine zweite Person mit „Steuermeldungen
-  freigeben“ einrichten (ohne Benutzer: ein zweites Konto am Rechner).
+  Konten hat oder die Datenbank direkt ändert, umgeht es. Schaltet die Datenbank-Version den
+  Schalter ein, kann ihn keine Konfiguration abschalten (auch nicht mit
+  `einstellungen: {quelle: datei}`), und eine erste Freigabe unter dem Schalter trägt nie
+  allein eine Abgabe. Steht er nur in der Datei (keine Version von `elster`), übergeht ihn ohne
+  Registry eine eigene `--config` — wer die CLI so aufruft, handelt als Betreiber; mit
+  Registry und Benutzern weist `ustva freigeben` eine abweichende `--config` ab. Wer sich auf
+  den Schalter verlassen will, speichert ihn als Version (`accounti einstellungen setzen
+  elster.vier_augen true --grund "…"`). Fehlt die zweite Person dauerhaft, hilft dann keine
+  Festlegung in der Datei: eine zweite Person mit „Steuermeldungen freigeben“ einrichten (ohne
+  Benutzer: ein zweites Konto am Rechner).
 - Der Fristenkalender kennt nur die Umsatzsteuer-Meldungen (USt-VA, Sondervorauszahlung, ZM,
   OSS) und keine Fristverlängerung im Einzelfall; ob eine Meldung abgegeben ist, zeigt er
   nicht.

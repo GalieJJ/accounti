@@ -196,8 +196,8 @@ mehr gelesen — mit drei Ausnahmen:
     # festgelegt: [elster, zahlung]   # oder nur diese
   ```
 
-  Ausnahme ist `elster.vier_augen`: Die Datei kann den Schalter nur einschalten. Schaltet ihn
-  die jüngste Datenbank-Version von `elster` ein, bleibt er auch bei Festlegung an (siehe
+  Ausnahme ist `elster.vier_augen`: Schaltet die jüngste Datenbank-Version von `elster` den
+  Schalter ein, kann ihn die Datei nicht abschalten — er bleibt auch bei Festlegung an (siehe
   „Vier-Augen für Steuermeldungen“ unten).
 
 ```bash
@@ -356,7 +356,10 @@ sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) �
 Konfiguration kann es nur einschalten“; ist die Datenbank-Version nicht lesbar, gilt der
 Schalter als an. Schaltet ihn die Datenbank-Version ein, geht Abschalten nur über eine neue
 Version, also den Antrag (K3) — bei festgelegtem Abschnitt die Festlegung dafür kurz
-aufheben. Gibt es keine Datenbank-Version von `elster`, gilt der Wert der Datei wie bisher. Zudem trägt eine erste Freigabe, die
+aufheben. Gibt es keine Datenbank-Version von `elster`, gilt der Wert der Datei wie bisher —
+ohne Registry übergeht ihn dann eine eigene `--config`; wer sich auf den Schalter verlassen
+will, hält ihn mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als
+Version fest. Zudem trägt eine erste Freigabe, die
 unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
 eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem
 Abschalten von elster.vier_augen neu freigeben“): Nach dem Abschalten trägt eine neue Freigabe.

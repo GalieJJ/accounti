@@ -1016,7 +1016,9 @@ def test_kopf_nennt_die_grenzen_der_datei(u):
     """Prüfung P4c fach-2: Der Kopf des Exports sagt, was mit ``quelle: datei``
     entfällt — kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume (A46),
     keine Meldepflicht; ein gesperrter Periodenwert in der Datei ändert sich
-    rückwirkend. ``elster.vier_augen`` kann die Datei nur einschalten."""
+    rückwirkend. Schaltet eine Version ``elster.vier_augen`` ein, kann die Datei es
+    nicht abschalten — nur dann (Gegenprüfung der Behebung, tests-doku-n2: ohne
+    Version gilt die Datei)."""
     u.schreibe(MANDANT)
     kopf = u.export().split("\n\n", 1)[0]
     assert all(z.startswith("#") for z in kopf.splitlines())
@@ -1026,7 +1028,11 @@ def test_kopf_nennt_die_grenzen_der_datei(u):
         "abgeschlossener Zeiträume (A46) und keine Meldepflicht — wer dort gesperrte "
         "Periodenwerte ändert, ändert sie rückwirkend."
     ) in text
-    assert "elster.vier_augen kann die Datei nur einschalten" in text
+    assert (
+        "Schaltet eine Version der Datenbank elster.vier_augen ein, kann die Datei es "
+        "nicht abschalten."
+    ) in text
+    assert "nur einschalten" not in text
 
 
 def test_herkunft_als_kommentar(u):

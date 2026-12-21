@@ -419,8 +419,8 @@ def _kopf(pfad: Path) -> list[str]:
         "#   einstellungen: {quelle: datei}",
         "# Für Abschnitte aus der Datei gibt es keinen Versionsverlauf, keine Sperren",
         "# abgeschlossener Zeiträume (A46) und keine Meldepflicht — wer dort gesperrte",
-        "# Periodenwerte ändert, ändert sie rückwirkend. elster.vier_augen kann die",
-        "# Datei nur einschalten.",
+        "# Periodenwerte ändert, ändert sie rückwirkend. Schaltet eine Version der",
+        "# Datenbank elster.vier_augen ein, kann die Datei es nicht abschalten.",
         "",
     ]
 

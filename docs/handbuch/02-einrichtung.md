@@ -606,8 +606,11 @@ Je Abschnitt (nicht je Feld) gilt die erste zutreffende Quelle:
 4. **Datei** als Startwert.
 5. **Standardwert** des Programms.
 
-Ausnahme `elster.vier_augen`: Eine Datei kann das Vier-Augen-Prinzip für Steuermeldungen nur
-einschalten. Schaltet es die neueste Datenbank-Version ein, bleibt es auch bei Festlegung an
+Ausnahme `elster.vier_augen`: Schaltet die neueste Datenbank-Version das Vier-Augen-Prinzip
+für Steuermeldungen ein, kann eine Datei es nicht abschalten — es bleibt auch bei Festlegung
+an. Steht es nur in der Datei (keine Version), gilt die Datei; ohne Registry übergeht es dann
+eine eigene `--config`. Als Version festhalten:
+`accounti einstellungen setzen elster.vier_augen true --grund "…"`
 ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
 
 Ab der **ersten Version** eines Abschnitts in der Datenbank liest accounti die Datei für
@@ -852,9 +855,9 @@ Antrag 1 · offen · von root am 17.12.2026 23:22 · gültig bis 24.12.2026 23:2
   Person (`antraege ablehnen NR --grund "…"`).
 - `antraege` zeigt die offenen Anträge, `--alle` auch die entschiedenen.
 - Gibt es keine zweite Person, bleibt nur die Festlegung in der Datei
-  ([Festlegen](#abschnitte-in-der-datei-festlegen)) — außer für `elster.vier_augen`, das die
-  Datei nicht abschalten kann: dort eine zweite Person mit „Steuermeldungen freigeben“
-  einrichten.
+  ([Festlegen](#abschnitte-in-der-datei-festlegen)) — außer für `elster.vier_augen`, wenn
+  es die Datenbank-Version einschaltet (die Datei kann es dann nicht abschalten): dort eine
+  zweite Person mit „Steuermeldungen freigeben“ einrichten.
 
 ### Geheimnisse in der Datenbank
 
@@ -963,7 +966,8 @@ Zurückgehen auf eine ältere Version von accounti.
    `zeigen --herkunft` nennt „dort festgelegt“). Ab dann gilt für diese Abschnitte, was für
    die Datei gilt: kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume, keine
    Meldepflicht — wer gesperrte Periodenwerte in der Datei ändert, ändert sie rückwirkend.
-   Das sagt auch der Kopf des Exports. `elster.vier_augen` kann die Datei nur einschalten.
+   Das sagt auch der Kopf des Exports. Schaltet eine Version `elster.vier_augen` ein, kann
+   die Datei es nicht abschalten.
 
 | Option | Bedeutung |
 |--------|-----------|
@@ -1044,8 +1048,9 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
   des Zahlungsverkehrs, `elster.vier_augen`) zeigt die CLI nur der handelnden Person an; eine
   Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 - Ohne zweite Person mit dem Recht der Kontrolle lässt sich eine Kontrolle nicht über einen
-  Antrag lockern; dann bleibt nur die Festlegung in der Datei — nicht für `elster.vier_augen`
-  (die Datei kann es nur einschalten; dort hilft nur eine zweite berechtigte Person).
+  Antrag lockern; dann bleibt nur die Festlegung in der Datei — nicht für `elster.vier_augen`,
+  wenn es die Datenbank-Version einschaltet (die Datei kann es dann nicht abschalten; dort
+  hilft nur eine zweite berechtigte Person).
 - Der zweite Faktor wird in der CLI über die `otpauth://`-Adresse bzw. den abgetippten
   Schlüssel eingerichtet; einen QR-Code zeigt accounti erst mit P6 (**geplant**).
 - Beim Kontenrahmen SKR04 stellt accounti die SKR03-Standardkonten nicht selbst um; ein

@@ -311,6 +311,49 @@ def test_eigene_config_lockert_unter_dem_schalter_nur_per_antrag(
     assert "steuerschluessel_konto" not in text(r)
 
 
+def test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest(
+    tmp_path, monkeypatch, leer
+):
+    """Grenze (Gegenprüfung der Behebung, tests-doku-n2; Handbuch Kapitel 8, Grenzen):
+    Steht ``vier_augen: true`` nur in der Datei der Gesellschaft (keine Version),
+    übergeht ihn ohne Registry eine eigene ``--config`` — der Aufrufer ist Betreiber.
+    Erst als Version (``einstellungen setzen elster.vier_augen true``) kann ihn keine
+    Konfiguration mehr abschalten."""
+    url, konfig, eric = leer
+    with open(konfig, "a", encoding="utf-8") as datei:
+        datei.write("  vier_augen: true\n")
+    jetzt = datetime.now()
+    engine, fabrik = session_factory(url)
+    with fabrik() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, Rolle.VERWALTER, jetzt=jetzt)
+        lege_person_an(s, "vize", Rolle.FREIGEBER, jetzt=jetzt)
+    engine.dispose()
+    monkeypatch.setenv("ACCOUNTI_BENUTZER", "chef")
+    eigen = _eigene(tmp_path, "festgelegt")
+    periode = ["--period", "2026-08", "--db", url]
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    r = run("ustva", "freigeben", *periode, "--config", eigen, "--von", "chef")
+    assert r.exit_code == 0, r.output
+    assert "Freigegeben von chef" in text(r) and "Erste Freigabe" not in text(r)
+    # als Version festgehalten: jetzt gilt der Schalter auch für die eigene Datei
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    r = run("einstellungen", "setzen", "elster.vier_augen", "true", "--grund",
+            "als Version festhalten", "--db", url, "--config", konfig)  # fmt: skip
+    assert r.exit_code == 0, r.output
+    assert "elster: Version 1 gespeichert" in text(r)
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    r = run("ustva", "freigeben", *periode, "--config", eigen, "--von", "chef")
+    assert r.exit_code == 0, r.output
+    assert "Erste Freigabe von chef" in text(r) and AUS_DB in text(r)
+    monkeypatch.delenv("ACCOUNTI_EINMALCODE")
+    archiv = ["--archiv", str(tmp_path / "archiv")]
+    aufruf = [*periode, "--config", eigen, *archiv]
+    assert run("ustva", "uebermitteln", *aufruf, "--test").exit_code == 0
+    r = run("ustva", "uebermitteln", *aufruf)
+    assert r.exit_code == 1 and ZWEITE in text(r)
+    assert eric.gesendet == []
+
+
 def test_datei_schaltet_ein_auch_wenn_die_datenbank_aus_sagt(
     tmp_path, monkeypatch, leer
 ):
