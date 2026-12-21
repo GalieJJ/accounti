@@ -985,8 +985,10 @@ def _anhang(d: _Doku) -> None:
                 v.quelle,
                 f"Antrag {v.antrag_id}" if v.antrag_id is not None else None,
             ]
+            # der Feldname ist Freitext: Schlüssel wie Rollennamen nimmt der Dienst
+            # frei an (Prüfung P4c verhalten-4)
             aenderungen = [
-                [a.feld, f"{_wert(a.alt, a.feld)} → {_wert(a.neu, a.feld)}"]
+                [maskiere(a.feld), f"{_wert(a.alt, a.feld)} → {_wert(a.neu, a.feld)}"]
                 for a in v.aenderungen
             ] or [["—", "keine Feldänderung (Geheimnisse stehen nicht hier)"]]
             for feld_und_wert in aenderungen:
@@ -1008,8 +1010,8 @@ def _anhang(d: _Doku) -> None:
                         e.zeitpunkt,
                         [
                             f"{e.zeitpunkt:%d.%m.%Y %H:%M}",
-                            e.objekt_id,
-                            feld,
+                            maskiere(e.objekt_id),
+                            maskiere(feld),
                             f"{_wert(vorher.get(feld), feld)} → {_wert(neu, feld)}",
                             maskiere(e.person),
                             maskiere(e.grund or ""),
@@ -1039,7 +1041,7 @@ def _anhang(d: _Doku) -> None:
             "Ausgangsstand der Standards festgehalten (Werte im Journal, Vorgang "
             "einstellung_standards): "
             + "; ".join(
-                f"{datum_de(tag)}: {', '.join(sorted(abschnitte))}"
+                f"{datum_de(tag)}: {', '.join(sorted(map(maskiere, abschnitte)))}"
                 for tag, abschnitte in sorted(ausgang.items())
             )
             + ".",

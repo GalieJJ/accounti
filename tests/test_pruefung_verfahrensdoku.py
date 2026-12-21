@@ -899,6 +899,49 @@ def test_anhang_maskiert_freitext(tmp_path):
     assert "zahlung: Datenbank v1 vom 01.03.2026 (eva\\u202eX)" in _zeile(text, QUELLEN)
 
 
+def test_anhang_maskiert_feldnamen(tmp_path, monkeypatch):
+    """Prüfung P4c verhalten-4: Auch der Feldname im Anhang ist Freitext — ein
+    Rollenname (Schlüssel, den der Dienst frei annimmt) mit Bidi- und Escape-Zeichen
+    steht als Escape da, wie in der Tabelle 2.4; ebenso die Felder der Standards."""
+    import accounti.einstellungen.dienst as dienst
+    from accounti.einstellungen.dienst import Bestaetigung, setze_feld
+    from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
+
+    def standards(wert: int) -> None:
+        monkeypatch.setattr(
+            dienst, "standards", lambda: {"llm": {"neu\u202eY\x1b[2J": wert}}
+        )
+
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    standards(1)  # Ausgangsstand, beim Setzen festgehalten
+    with mit_quelle(DatenbankQuelle(db_url(tmp_path))), fabrik() as s:
+        setze_feld(
+            s,
+            config,
+            "aufgaben.rollen",
+            {"chef\u202eX\x1b[2J": ["eva"]},
+            grund="Probe",
+            quelle="cli",
+            bestaetigung=Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+            berechtigte=lambda recht: None,
+            person="jan",
+        )
+        s.commit()
+    standards(2)  # ein Feld der Standards ändert sich
+    with fabrik() as s:
+        dienst.halte_standards_fest(s)
+        s.commit()
+    with fabrik() as s:
+        text = erzeuge(s, config)
+    engine.dispose()
+    assert "\u202e" not in text and "\x1b" not in text  # nirgends im Dokument
+    assert "| chef\\u202eX\\x1b[2J | eva |" in text  # Tabelle 2.4
+    anhang = _anhang(text)
+    assert '| aufgaben v1 | rollen.chef\\u202eX\\x1b[2J | — → ["eva"] | jan |' in anhang
+    assert "| llm | neu\\u202eY\\x1b[2J | 1 → 2 | accounti |" in anhang
+
+
 def test_anhang_nennt_standardaenderung(tmp_path, monkeypatch):
     """D6, G-M4: Geänderte Standards des Programms (``einstellung_standards``) stehen
     im Anhang als „Standard (Programmstand)“ — ein Eintrag vor dem Stichtag erscheint,
