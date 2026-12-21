@@ -1008,9 +1008,9 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
   Abweichung.
 - Die Sperre für abgeschlossene Zeiträume kennt keine Meldungen, die außerhalb von accounti
   abgegeben wurden ([Verlauf und Sperren](#verlauf-und-sperren)).
-- Meldepflichtige Änderungen (Bankverbindung, Kontrollen des Zahlungsverkehrs) zeigt die CLI
-  nur der handelnden Person an; eine Benachrichtigung aller Verwalter und Freigeber ist
-  **geplant** (P5).
+- Meldepflichtige Änderungen (Bankverbindung, IBAN des Finanzamts, Auftraggeber, Kontrollen
+  des Zahlungsverkehrs, `elster.vier_augen`) zeigt die CLI nur der handelnden Person an; eine
+  Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 - Ohne zweite Person mit dem Recht der Kontrolle lässt sich eine Kontrolle nicht über einen
   Antrag lockern; dann bleibt nur die Festlegung in der Datei.
 - Der zweite Faktor wird in der CLI über die `otpauth://`-Adresse bzw. den abgetippten

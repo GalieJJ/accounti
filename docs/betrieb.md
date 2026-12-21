@@ -331,13 +331,13 @@ mit einer eigenen `--config` und `einstellungen.quelle: datei` aufruft, übergeh
 der Datenbank wie jeden anderen Wert (der Aufrufer der CLI ist Betreiber; mit Registry und
 Benutzern verhindert accounti das); das Übermittlungsprotokoll zeigt dann, wer allein freigab.
 
-Änderungen an `mandant.bank`, `elster.finanzamt.iban`, `zahlung.auftraggeber` und den
-Kontrollen des Zahlungsverkehrs (`vier_augen`, `ersteller_darf_freigeben`, `freigeber`,
-Höchstbeträge) meldet die CLI als „Meldepflichtige Änderung: …“; die Benachrichtigung aller
-Verwalter und Freigeber kommt mit P5. Nach einem Wechsel von `mandant.bank` weist accounti
-darauf hin, wenn `zahlung.auftraggeber.iban` danach zu keinem eigenen Konto mehr gehört
-(„… — Auftraggeber anpassen (accounti einstellungen setzen zahlung.auftraggeber …), sonst
-scheitert jede Änderung an zahlung“).
+Änderungen an `mandant.bank`, `elster.finanzamt.iban`, `elster.vier_augen`,
+`zahlung.auftraggeber` und den Kontrollen des Zahlungsverkehrs (`vier_augen`,
+`ersteller_darf_freigeben`, `freigeber`, Höchstbeträge) meldet die CLI als „Meldepflichtige
+Änderung: …“; die Benachrichtigung aller Verwalter und Freigeber kommt mit P5. Nach einem
+Wechsel von `mandant.bank` weist accounti darauf hin, wenn `zahlung.auftraggeber.iban` danach
+zu keinem eigenen Konto mehr gehört („… — Auftraggeber anpassen (accounti einstellungen
+setzen zahlung.auftraggeber …), sonst scheitert jede Änderung an zahlung“).
 
 Felder, die bestimmen, wohin ein Zugang oder Geld geht — Host, Port und Verschlüsselung von
 SMTP (`versand.smtp`) und Postfächern (`belegkanaele.email[]`), `basis_url`, `erlaubte_hosts` und

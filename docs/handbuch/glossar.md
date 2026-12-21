@@ -281,8 +281,9 @@ stehen dessen Firmendaten im Abschnitt `mandant`; die DATEV-Mandantennummer in
 `datev.mandanten_nummer`.
 
 **Meldepflichtige Änderung** — Änderung an Bankverbindung, IBAN des Finanzamts,
-Auftraggeber oder einer Kontrolle des Zahlungsverkehrs; die CLI zeigt sie an („Meldepflichtige
-Änderung: …“), eine Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
+Auftraggeber, einer Kontrolle des Zahlungsverkehrs oder am [Vier-Augen-Prinzip](#v) für
+Steuermeldungen (`elster.vier_augen`); die CLI zeigt sie an („Meldepflichtige Änderung: …“),
+eine Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 
 **MT940** — älteres SWIFT-Format für Kontoauszüge, von vielen Banken noch angeboten;
 accounti liest es und erzeugt es für den DATEV-Export der Kontoauszüge.
