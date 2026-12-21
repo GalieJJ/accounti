@@ -117,6 +117,9 @@ class _Doku:
         # Versionen bis zu seinem Ende (Baustein 10c P4)
         self.heute = date.today()
         self.stand = self.heute
+        # Abschnitte, die die Datei heute festlegt, obwohl bis zum Stichtag Versionen
+        # vorlagen → letzte Version bis dahin (Prüfung P4c fach-3; ``_uebergangen``)
+        self.uebergangen: dict[str, int] = {}
 
     def __call__(self, *zeilen: str) -> None:
         self.zeilen.extend(zeilen)
@@ -222,9 +225,32 @@ def _allgemein(d: _Doku) -> None:
     )
 
 
+def _uebergangen(d: _Doku) -> dict[str, int]:
+    """Abschnitte, die die Datei heute festlegt (``einstellungen.quelle: datei`` bzw.
+    ``festgelegt``), obwohl bis zum Stichtag Versionen in der Datenbank vorlagen —
+    Abschnitt → letzte Version bis dahin. Das Dokument zeigt für sie den heutigen Stand
+    der Datei (seit wann sie festlegt, hält accounti nicht fest) und kennzeichnet sie
+    (Prüfung P4c fach-3)."""
+    from accounti.db.repo_einstellungen import lade_versionen
+    from accounti.einstellungen.inventar import ABSCHNITTE
+    from accounti.einstellungen.leser import herkunft_roh
+
+    if not sql_inspect(d.s.connection()).has_table("einstellungen"):
+        return {}
+    letzte: dict[str, int] = {}
+    for v in lade_versionen(d.s, bis=d.stichtag):
+        letzte[v.abschnitt] = max(letzte.get(v.abschnitt, 0), v.version)
+    return {
+        name: letzte[name]
+        for name in ABSCHNITTE  # in der Reihenfolge der Quelle je Abschnitt
+        if name in letzte and herkunft_roh(d.config, name).art == "festgelegt"
+    }
+
+
 def _quellen(d: _Doku) -> str:
     """Woher jeder Abschnitt der Einstellungen zum Stichtag kommt — Datenbank (Version,
-    Datum, Person), Datei, dort festgelegt, oder Standard; ohne Werte."""
+    Datum, Person), Datei, dort festgelegt (mit der Version, die zum Stichtag vorlag),
+    oder Standard; ohne Werte."""
     from accounti.einstellungen.inventar import ABSCHNITTE
     from accounti.einstellungen.leser import herkunft_roh
 
@@ -237,6 +263,11 @@ def _quellen(d: _Doku) -> str:
             am = f" vom {datum_de(roh.erstellt_am.date())}" if roh.erstellt_am else ""
             wer = f" ({_frei(roh.person)})" if roh.person else ""
             teile.append(f"{name}: Datenbank v{roh.version}{am}{wer}")
+        elif roh.art == "festgelegt" and name in d.uebergangen:
+            teile.append(
+                f"{name}: heute in der Datei festgelegt — zum Stichtag lag "
+                f"Datenbank-Version {d.uebergangen[name]} vor (siehe Anhang)"
+            )
         elif roh.art == "festgelegt":
             teile.append(f"{name}: Datei, festgelegt")
         elif roh.art == "datei":
@@ -969,7 +1000,12 @@ def _anhang(d: _Doku) -> None:
         "Version eines Abschnitts galt die Konfigurationsdatei bzw. der Standard — "
         "die Datei hat keinen eigenen Verlauf, ihre Änderungen stehen nicht hier; "
         "einen nachvollziehbaren Ausgangsstand hält accounti einstellungen uebernehmen "
-        '--aus-datei --grund "Ausgangsstand" fest.',
+        '--aus-datei --grund "Ausgangsstand" fest. Legt die Datei heute einen '
+        "Abschnitt fest (einstellungen.quelle: datei bzw. einstellungen.festgelegt), "
+        "zeigt dieses Dokument für ihn den heutigen Stand der Datei, auch wenn hier "
+        "Versionen bis zum Stichtag stehen — seit wann die Datei ihn festlegt, hält "
+        "accounti nicht fest; die Quelle je Abschnitt (Abschnitt 1) kennzeichnet "
+        "solche Abschnitte.",
         "",
     )
     zeilen: list[tuple[datetime, list[object]]] = []
@@ -1105,14 +1141,26 @@ def _erzeuge(d: _Doku, archiv: str | Path | None) -> str:
         "GoBD Rz. 151 ff.; Abschnitte ohne Angabe bitte vom Betrieb ergänzen.",
         "",
     )
+    d.uebergangen = _uebergangen(d)
     if d.stand < d.heute:
+        uebergangen = ", ".join(
+            f"{name} (Version {version})" for name, version in d.uebergangen.items()
+        )
         d(
             f"> **Stichtag {datum_de(d.stand)}, erzeugt am {datum_de(d.heute)}:** "
             "Einstellungen zum Stichtag; Benutzer, Rollen und Mengenangaben nach "
             "heutigem Stand der Datenbank — ebenso Bankkonten, gelernte Regeln, "
             "Festschreibungen und Journal; Abschnitte aus der Konfigurationsdatei und "
             "die Regeldatei zeigen deren heutigen Stand (sie haben keinen eigenen "
-            "Verlauf).",
+            "Verlauf)."
+            + (
+                " Das gilt auch für Abschnitte, die die Datei heute festlegt, obwohl "
+                f"zum Stichtag eine Datenbank-Version vorlag: {uebergangen} — seit "
+                "wann die Datei sie festlegt, hält accounti nicht fest (Versionen im "
+                "Anhang)."
+                if uebergangen
+                else ""
+            ),
             "",
         )
     _allgemein(d)

@@ -1062,22 +1062,79 @@ def test_anhang_nennt_standardaenderung(tmp_path, monkeypatch):
 
 def test_quelle_je_abschnitt(tmp_path):
     """Die Zeile „Einstellungen: Quelle je Abschnitt“ nennt zum Stichtag Datenbank
-    (Version, Datum, Person), Datei, Festlegung oder Standard."""
+    (Version, Datum, Person), Datei, Festlegung oder Standard — eine Festlegung trotz
+    Version bis zum Stichtag mit dieser Version (Prüfung P4c fach-3)."""
     engine, fabrik, config = _zwei_versionen(tmp_path)
     with config.open("a", encoding="utf-8") as datei:
-        datei.write("einstellungen:\n  festgelegt: [zahlung]\n")
+        datei.write("einstellungen:\n  festgelegt: [zahlung, pruefung]\n")
     _version(fabrik, "zahlung", {"vier_augen": False}, ALT)
     with fabrik() as s:
         nachher = _zeile(erzeuge(s, config, stand=date(2026, 7, 1)), QUELLEN)
-        vorher = _zeile(erzeuge(s, config, stand=date(2026, 4, 15)), QUELLEN)
+        text = erzeuge(s, config, stand=date(2026, 4, 15))
+        vorher = _zeile(text, QUELLEN)
     engine.dispose()
+    # der Kopf nennt nur festgelegte Abschnitte, nicht die aus der Datenbank
+    kopf = " ".join(text.split("## 1 ")[0].split())
+    assert (
+        "obwohl zum Stichtag eine Datenbank-Version vorlag: zahlung (Version 1) —"
+        in (kopf)
+    )
     assert "mandant: Datenbank v2 vom 01.06.2026 (erika)" in nachher
     assert "mandant: Datenbank v1 vom 01.03.2026 (jan)" in vorher
     for zeile in (vorher, nachher):
         assert "buchhaltung: Datei" in zeile
-        assert "zahlung: Datei, festgelegt" in zeile
+        assert "pruefung: Datei, festgelegt" in zeile
+        assert (
+            "zahlung: heute in der Datei festgelegt — zum Stichtag lag "
+            "Datenbank-Version 1 vor (siehe Anhang)"
+        ) in zeile
         assert "kasse: Standard" in zeile
         assert "database" not in zeile and "einrichtung" not in zeile
+
+
+def test_stichtag_kennzeichnet_heute_festgelegte_abschnitte(tmp_path):
+    """Prüfung P4c fach-3: Legt die Datei einen Abschnitt heute fest, zeigt die
+    Verfahrensdokumentation zum Stichtag deren heutigen Stand (seit wann festgelegt
+    ist, weiß accounti nicht) — lag zum Stichtag eine Version vor, sagt das die Quelle
+    je Abschnitt, und der Kopf nennt den Fall; der Anhang widerspricht nicht."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    config.write_text(
+        config.read_text("utf-8").replace("Galerie Muster GmbH", "Galerie Datei GmbH")
+        + "einstellungen:\n  quelle: datei\n",
+        encoding="utf-8",
+    )
+    _version(fabrik, "mandant", {"name": "Galerie Alt KG"}, ALT, grund="Umfirmierung")
+    _version(fabrik, "elster", {"voranmeldungszeitraum": "monat"}, NEU)
+    with fabrik() as s:
+        damals = erzeuge(s, config, stand=date(2026, 4, 15))
+        davor = erzeuge(s, config, stand=date(2026, 2, 1))
+    engine.dispose()
+    # Werte wie heute (die Datei), aber gekennzeichnet
+    assert "# Verfahrensdokumentation — Galerie Datei GmbH" in damals
+    quellen = _zeile(damals, QUELLEN)
+    assert (
+        "mandant: heute in der Datei festgelegt — zum Stichtag lag Datenbank-Version "
+        "1 vor (siehe Anhang)"
+    ) in quellen
+    assert "buchhaltung: Datei, festgelegt" in quellen  # ohne Version: wie bisher
+    assert "elster: Datei, festgelegt" in quellen  # Version erst nach dem Stichtag
+    kopf = " ".join(damals.split("## 1 ")[0].split())
+    assert GEMISCHT in kopf
+    assert (
+        "auch für Abschnitte, die die Datei heute festlegt, obwohl zum Stichtag eine "
+        "Datenbank-Version vorlag: mandant (Version 1)"
+    ) in kopf
+    anhang = " ".join(_anhang(damals).split())
+    assert '| 01.03.2026 10:00 | mandant v1 | name | — → "Galerie Alt KG" |' in anhang
+    assert (
+        "Legt die Datei heute einen Abschnitt fest (einstellungen.quelle: datei bzw. "
+        "einstellungen.festgelegt), zeigt dieses Dokument für ihn den heutigen Stand "
+        "der Datei"
+    ) in anhang
+    # vor der ersten Version: nichts übergangen, kein Hinweis
+    assert "mandant: Datei, festgelegt" in _zeile(davor, QUELLEN)
+    assert "obwohl zum Stichtag" not in " ".join(davor.split())
 
 
 def test_stichtag_ohne_db_url_aus_der_sitzung(tmp_path):

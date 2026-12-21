@@ -377,7 +377,11 @@ accounti verfahrensdoku --stichtag 2026-06-30 --ausgabe vd-2026-06-30.md
 ```
 
 - Die Einstellungen kommen aus den Versionen der Datenbank bis zum Stichtag; ein Abschnitt
-  ohne Version bis dahin steht so, wie ihn die Datei heute hat.
+  ohne Version bis dahin steht so, wie ihn die Datei heute hat. Ebenso ein Abschnitt, den die
+  Datei heute festlegt (`einstellungen.quelle: datei` bzw. `festgelegt`) — seit wann, hält
+  accounti nicht fest. Lag für ihn zum Stichtag eine Version vor, sagt das die Quelle je
+  Abschnitt („mandant: heute in der Datei festgelegt — zum Stichtag lag Datenbank-Version 1
+  vor (siehe Anhang)“), und der Kopf nennt ihn.
 - Der **Anhang „Änderungen der Einstellungen“** listet jede Änderung bis zum Stichtag: Datum,
   Abschnitt mit Version, Feld, alt → neu, Person, Grund, Quelle (`cli`, `antrag`, …) und
   Antrag. Geänderte Standards des Programms (nach einem Update) stehen als „Standard
@@ -679,7 +683,8 @@ Nur lesen bzw. nicht an eine Rolle gebunden: `anlagen tabelle|liste|plan|spiegel
   `main` nur in der CLI.
 - Die Verfahrensdokumentation zum Stichtag kennt den früheren Stand nur für Einstellungen in
   der Datenbank; Benutzer, Rollen, die Datei und die Regeldatei beschreibt sie nach heutigem
-  Stand (der Kopf des Dokuments sagt es).
+  Stand (der Kopf des Dokuments sagt es) — auch einen Abschnitt, den die Datei heute
+  festlegt, wenn zum Stichtag eine Version vorlag (gekennzeichnet).
 
 ## Häufige Fehler
 
