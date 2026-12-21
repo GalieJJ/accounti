@@ -34,11 +34,10 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Anträge), und Ausschalten geht nur per Antrag; ist die Datenbank nicht lesbar, gilt er als
   eingeschaltet. Steht er nur in der Datei (keine Version), gilt die Datei — ohne Registry
   oder ohne eingerichtete Benutzer übergeht ihn eine eigene `--config`; verlässlich ist er
-  als Version (`einstellungen setzen elster.vier_augen true`). Eine erste Freigabe unter dem
-  Schalter trägt nie allein eine
-  Abgabe, auch nicht nach dem Abschalten („… erst eine Freigabe unter dem Vier-Augen-Prinzip —
-  eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu
-  freigeben“). `ustva dauerfrist --freigeben` prüft die Werte vor dem Einmalcode — ein
+  als Version (`einstellungen setzen elster.vier_augen true --grund "…"`). Eine erste
+  Freigabe unter dem Schalter trägt nie allein eine Abgabe, auch nicht nach dem Abschalten
+  („… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben,
+  oder nach dem Abschalten von elster.vier_augen neu freigeben“). `ustva dauerfrist --freigeben` prüft die Werte vor dem Einmalcode — ein
   zweiter Versuch derselben Person kostet keinen Code mehr.
 - **`accounti einstellungen export [--ziel DATEI] [--ueberschreiben]`** (P4c): die wirksamen
   Einstellungen als eine YAML, Rückweg zur Datei — mit `einstellungen: {quelle: datei}`
