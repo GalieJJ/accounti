@@ -16,6 +16,7 @@ from accounti.models import Bankkonto
 from accounti.pruefung.journal import lade_journal
 from accounti.pruefung.perioden import schliesse
 from accounti.pruefung.verfahrensdoku import als_pdf, erzeuge, fassung, vermerke
+from tests.pg_hilfe import mit_postgresql
 from tests.pruefung_hilfe import db_url
 
 KONFIG = """
@@ -1314,6 +1315,33 @@ def test_datenbanksystem_aus_der_sitzung(tmp_path, angabe):
     assert "ORM-Sperre, SQLite-Trigger" in _zeile(text, "- **Journal:**")
     for geheim in ("Db-Geheim", "db.example", "jan:", "postgresql"):
         assert geheim not in text, geheim
+
+
+@mit_postgresql
+def test_datenbanksystem_postgresql(tmp_path, pg_datenbank):
+    """Nachprüfung P4c: dasselbe unter PostgreSQL — „Datenbank postgresql“, im Journal
+    kein SQLite-Trigger (nur die ORM-Sperre), mit und ohne Angabe der Adresse; nie
+    Adresse, Benutzer oder Passwort."""
+    from sqlalchemy import make_url
+
+    url = pg_datenbank()
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    config = _konfig(tmp_path / "accounti.yaml")
+    teile = make_url(url)
+    for angabe in (None, url):
+        with fabrik() as s:
+            text = erzeuge(s, config, db_url=angabe)
+        software = _zeile(text, "- **Software:**")
+        assert software.endswith("Datenbank postgresql"), software
+        journal = _zeile(text, "- **Journal:**")
+        assert "(ORM-Sperre)" in journal and "SQLite" not in journal, journal
+        geheim = [url, f"{teile.host}:", str(teile.database), f"{teile.username}:"]
+        if teile.password:
+            geheim += [f":{teile.password}@", str(teile.password)]
+        for wert in geheim:
+            assert wert not in text, "Adresse oder Zugangsdaten im Dokument"
+    engine.dispose()
 
 
 def test_stichtag_gilt_auch_unter_dem_stand_des_befehls(tmp_path):
