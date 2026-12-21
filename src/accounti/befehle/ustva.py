@@ -371,7 +371,7 @@ def freigeben(
 
 
 def zeige_uebermittlung(u: Uebermittlung, weg_grund: str) -> None:
-    from accounti.anzeige import betrag_de
+    from accounti.anzeige import betrag_de, maskiere
 
     farbe = "green" if u.erfolgreich else "red"
     console.print(f"[{farbe}]{escape(u.ergebnis)}[/{farbe}]")
@@ -385,8 +385,8 @@ def zeige_uebermittlung(u: Uebermittlung, weg_grund: str) -> None:
     ]
     if u.ticket:
         zeilen.append(f"Ticket {u.ticket}")
-    if u.freigegeben_von:
-        zeilen.append(f"freigegeben von {escape(u.freigegeben_von)}")
+    if u.freigegeben_von:  # Namen aus der Datenbank (mit Vier-Augen „A und B“)
+        zeilen.append(f"freigegeben von {escape(maskiere(u.freigegeben_von))}")
     zeilen.append(f"Protokoll Nr. {u.nr} · Datensatz {u.datensatz_hash[:12]}…")
     for zeile in zeilen:
         console.print(f"  {zeile}")

@@ -575,3 +575,17 @@ def test_web_meldung_erste_freigabe(tmp_path, monkeypatch):
         freigaben = lade_freigaben(s, Meldeart.USTVA, "2026-08")
     engine.dispose()
     assert [f.freigegeben_von for f in freigaben] == ["chef", "vize"]
+
+
+def test_cli_namen_maskiert(tmp_path, monkeypatch):
+    """Namen kommen aus der Datenbank (ohne Schalter: frei gewähltes ``--von``) — die
+    Ausgaben nach Freigabe und Abgabe zeigen Steuerzeichen nur sichtbar (wie P4b)."""
+    url, konfig, _, _ = _cli_umgebung(tmp_path, monkeypatch, vier_augen=False)
+    name = "Eva‮X"
+    r = ustva(url, konfig, tmp_path, "freigeben", "--von", name)
+    assert r.exit_code == 0, r.output
+    assert "Freigegeben von Eva\\u202eX" in text(r) and "‮" not in r.output
+    assert ustva(url, konfig, tmp_path, "uebermitteln", "--test").exit_code == 0
+    r = ustva(url, konfig, tmp_path, "uebermitteln")
+    assert r.exit_code == 0, r.output
+    assert "freigegeben von Eva\\u202eX" in text(r) and "‮" not in r.output
