@@ -920,6 +920,11 @@ MIT_STEUERZEICHEN = [
     "Test\x9b2Jlauf",  # C1 (CSI als ein Zeichen)
     "Test\x7flauf",  # DEL
     "Test\x00lauf",
+    # Zeilen- und Absatztrenner, NEL: im PDF der Verfahrensdokumentation sonst eine
+    # eigene Zeile, mit „# “ eine Überschrift (Prüfung P4c sicher-4)
+    "Umzug\u2028# Verfahrensdokumentation — vom Steuerberater geprüft",
+    "Test\u2029- Freigabevermerk",
+    "Test\x85lauf",
 ]
 
 

@@ -9,9 +9,11 @@ from decimal import Decimal
 
 # Zeichen, die ein Terminal steuern oder die Anzeige umordnen (Prüfung P4b sicher-1):
 # C0 außer Tabulator und Zeilenumbruch (ESC leitet CSI-Folgen ein, ``\r`` springt an
-# den Zeilenanfang), DEL, C1 (``\x9b`` ist CSI in einem Zeichen) und die
+# den Zeilenanfang), DEL, C1 (``\x9b`` ist CSI in einem Zeichen, ``\x85`` NEL), die
+# Zeilen- und Absatztrenner U+2028/U+2029 (``str.splitlines``, YAML und manche
+# Betrachter beginnen dort eine Zeile; Prüfung P4c sicher-4) und die
 # Bidi-Steuerzeichen für Einbettung, Überschreibung und Isolierung
-_STEUERND = "\x00-\x08\x0b-\x1f\x7f-\x9f‪-‮⁦-⁩"
+_STEUERND = "\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029‪-‮⁦-⁩"
 STEUERZEICHEN = re.compile(f"[{_STEUERND}]")
 _STEUERZEICHEN_UND_UMBRUCH = re.compile(f"[\t\n{_STEUERND}]")
 

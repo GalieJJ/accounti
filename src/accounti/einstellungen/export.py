@@ -128,7 +128,8 @@ _GEHEIME_ABFRAGE = frozenset(
     }
 )
 # Zeichen, die in einem Kommentar eine Zeile beenden oder die YAML nicht liest —
-# was ``maskiere`` nicht schon sichtbar macht
+# Surrogate und Nicht-Zeichen macht ``maskiere`` nicht sichtbar (U+2028/U+2029 seit
+# P4c sicher-4 schon; hier bleiben sie als zweite Sicherung)
 _NICHT_IM_KOMMENTAR = re.compile("[\u2028\u2029\ud800-\udfff\ufffe\uffff]")
 # Zeichen, die ein Wert nur als Escape in doppelten Anführungszeichen trägt
 _NUR_ALS_ESCAPE = re.compile(f"{STEUERZEICHEN.pattern}|[\x85\u2028\u2029\ufeff]")
