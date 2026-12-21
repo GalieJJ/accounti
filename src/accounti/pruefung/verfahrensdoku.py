@@ -1165,7 +1165,11 @@ def vermerke(
 
 
 def als_pdf(markdown: str, ziel: str | Path) -> Path:
-    """Einfache PDF-Fassung (fpdf2, Liberation Sans wie E-Rechnung und Mahnung)."""
+    """Einfache PDF-Fassung (fpdf2, Liberation Sans wie E-Rechnung und Mahnung).
+
+    Zeilen nur an ``\\n`` getrennt — wie das Markdown, dessen SHA-256 im Journal steht;
+    ``str.splitlines`` trennte auch an U+2028, NEL oder ``\\r`` in einem Wert, und
+    „# …“ dahinter würde eine Überschrift (Prüfung P4c sicher-4)."""
     from fpdf import FPDF
 
     schriften = Path(__file__).resolve().parent.parent / "erechnung" / "schriften"
@@ -1175,7 +1179,7 @@ def als_pdf(markdown: str, ziel: str | Path) -> Path:
     pdf.add_font("Sans", "B", str(schriften / "LiberationSans-Bold.ttf"))
     pdf.add_page()
     breite = pdf.w - pdf.l_margin - pdf.r_margin
-    for zeile in markdown.splitlines():
+    for zeile in markdown.removesuffix("\n").split("\n"):
         text = zeile.replace("**", "").replace("_(keine)_", "(keine)")
         if zeile.startswith("# "):
             pdf.set_font("Sans", "B", 15)

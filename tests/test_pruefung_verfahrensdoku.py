@@ -252,6 +252,65 @@ def test_pdf(tmp_path):
     engine.dispose()
 
 
+def _pdf_stuecke(pdf: Path) -> list[tuple[str, float]]:
+    """(Text, Schriftgröße) je Textstück des PDF — Überschriften haben 10 bis 15 pt,
+    Text 9 pt, Tabellen 8 pt."""
+    stuecke: list[tuple[str, float]] = []
+
+    def merke(text, _cm, _tm, _schrift, groesse):
+        if text.strip():
+            stuecke.append((text, groesse))
+
+    for seite in PdfReader(pdf).pages:
+        seite.extract_text(visitor_text=merke)
+    return stuecke
+
+
+# Zeichen, an denen ``str.splitlines`` trennt, ``\n`` ausgenommen
+TRENNER_AUSSER_ZEILENUMBRUCH = "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+@pytest.mark.parametrize("trenner", TRENNER_AUSSER_ZEILENUMBRUCH)
+def test_pdf_trennt_zeilen_nur_am_zeilenumbruch(tmp_path, trenner):
+    """Prüfung P4c sicher-4: Das PDF hat den Aufbau des Markdowns (dessen SHA-256 im
+    Journal steht) — ein Trenner wie U+2028 in einer Zeile beginnt keine eigene
+    Zeile, „# …“ dahinter wird keine Überschrift, „- …“ keine Aufzählung."""
+    zeile = (
+        f"| 01.03.2026 | mandant v1 | name | x | root | Umzug{trenner}# Geprüft "
+        f"vom Steuerberater{trenner}- Freigabevermerk | cli | — |"
+    )
+    markdown = f"# Verfahrensdokumentation — Galerie\n\n{zeile}\n"
+    pdf = als_pdf(markdown, tmp_path / "doku.pdf")
+    stuecke = _pdf_stuecke(pdf)
+    gross = [text for text, groesse in stuecke if groesse > 9]
+    assert gross == ["Verfahrensdokumentation — Galerie"]
+    tabelle = " ".join(text for text, groesse in stuecke if groesse == 8)
+    assert "Geprüft vom Steuerberater" in tabelle and "Freigabevermerk" in tabelle
+    assert "•" not in tabelle
+
+
+def test_grund_mit_zeilentrenner_bleibt_eine_zeile(tmp_path):
+    """Prüfung P4c sicher-4 (Szenario der Prüfer): Ein Grund mit U+2028 aus einer
+    alten bzw. roh eingefügten Version steht als Escape im Markdown und im PDF in
+    seiner Tabellenzeile — keine eingeschleuste Überschrift, keine Aufzählung."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    grund = (
+        "Umzug\u2028# Verfahrensdokumentation — vom Steuerberater geprüft und "
+        "freigegeben\u2028- Freigabevermerk: ok"
+    )
+    _version(fabrik, "mandant", {"name": "Probe AG"}, ALT, person="root", grund=grund)
+    with fabrik() as s:
+        text = erzeuge(s, config)
+    engine.dispose()
+    assert "\u2028" not in text
+    assert "Umzug\\u2028# Verfahrensdokumentation — vom Steuerberater" in text
+    stuecke = _pdf_stuecke(als_pdf(text, tmp_path / "doku.pdf"))
+    for teil, groesse in stuecke:
+        assert "Steuerberater" not in teil or groesse == 8, (teil, groesse)
+        assert not teil.startswith("• Freigabevermerk"), teil
+
+
 def test_cli(tmp_path):
     engine, fabrik = _fabrik(tmp_path)
     config = _konfig(tmp_path / "accounti.yaml")
