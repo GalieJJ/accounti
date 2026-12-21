@@ -311,6 +311,53 @@ def test_eigene_config_lockert_unter_dem_schalter_nur_per_antrag(
     assert "steuerschluessel_konto" not in text(r)
 
 
+def test_eigene_config_ohne_festlegung_lockert_nur_per_antrag(
+    tmp_path, monkeypatch, leer
+):
+    """Nachprüfung P4c, code-m1: Eine eigene ``--config`` ohne Festlegung, die die
+    gesenkte Schwelle bzw. die abgeschaltete Prüfregel schon enthält — ``llm`` und
+    ``pruefung`` ohne Version. Der alte Wert kam aus dieser Datei, und ``setzen``
+    speicherte die Lockerung ohne Antrag; danach galt sie auch mit der Konfiguration
+    der Gesellschaft. Jetzt ein Antrag wie mit der Datei der Gesellschaft."""
+    url, konfig, _ = leer
+    jetzt = datetime.now()
+    engine, fabrik = session_factory(url)
+    with fabrik() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, Rolle.VERWALTER, jetzt=jetzt)
+        lege_person_an(s, "vize", Rolle.FREIGEBER, jetzt=jetzt)
+    engine.dispose()
+    monkeypatch.setenv("ACCOUNTI_BENUTZER", "chef")
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    r = run("einstellungen", "setzen", "elster.vier_augen", "true", "--grund",
+            "Kontrolle", "--db", url, "--config", konfig)  # fmt: skip
+    assert r.exit_code == 0, r.output
+    eigen = tmp_path / "eigen.yaml"
+    eigen.write_text(
+        KONFIG + ATTRAPPE + "llm:\n  auto_buchen_schwelle: 0.8\n"
+        "pruefung:\n  abgeschaltet: [steuerschluessel_konto]\n",
+        encoding="utf-8",
+    )
+    teil = tmp_path / "pruefung.yaml"
+    teil.write_text("abgeschaltet: [steuerschluessel_konto]\n", encoding="utf-8")
+    for nr, aenderung in enumerate(
+        (
+            ["llm.auto_buchen_schwelle", "0.8"],
+            ["pruefung", "--datei", str(teil)],
+        ),
+        start=1,
+    ):
+        monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+        r = run("einstellungen", "setzen", *aenderung, "--grund", "lockern",
+                "--db", url, "--config", str(eigen))  # fmt: skip
+        assert r.exit_code == 0, r.output
+        assert f"Antrag {nr} angelegt" in text(r)
+        assert "gespeichert" not in text(r)
+    r = run("einstellungen", "zeigen", "llm", "--db", url, "--config", konfig)
+    assert "0.8" not in text(r)
+    r = run("einstellungen", "zeigen", "pruefung", "--db", url, "--config", konfig)
+    assert "steuerschluessel_konto" not in text(r)
+
+
 def test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest(
     tmp_path, monkeypatch, leer
 ):

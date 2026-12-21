@@ -615,6 +615,10 @@ class _Vergleich:
         typisiert, roh = self._lies(abschnitt, False)
         return (typisiert, True) if typisiert is not None else (roh, False)
 
+    def nachher(self, abschnitt: str) -> tuple[dict[str, Any], bool]:
+        typisiert, roh = self._lies(abschnitt, True)
+        return (typisiert, True) if typisiert is not None else (roh, False)
+
 
 def _in_der_version_an(kontrolle: str) -> bool:
     """Schaltet die jüngste Datenbank-Version die Kontrolle ein — auch wenn die Datei
@@ -627,6 +631,15 @@ def _in_der_version_an(kontrolle: str) -> bool:
     )
 
 
+def _basis(abschnitt: str) -> dict[str, Any]:
+    """Die Basis, die die Datei nicht wählen kann (Nachprüfung P4c, code-m1): die
+    jüngste Datenbank-Version des Abschnitts — auch wenn die Datei ihn festlegt —,
+    ohne Version ``{}`` (je Feld der Standard des Modells). Ist die Datenbank nicht
+    lesbar, scheitert die Änderung (``EinstellungenNichtLesbar``, fail-closed wie
+    ``_in_der_version_an``)."""
+    return datenbank_version(abschnitt) or {}
+
+
 def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     """Die höchste Stufe über alle geänderten Abschnitte (E6, Anhang A). Ob eine
     Kontrolle an ist, entscheidet der **alte** wirksame Stand (``stufen``); eine
@@ -634,8 +647,12 @@ def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     sie nur die Datenbank-Version einschaltet — wie für Freigabe und Abgabe
     (``elster.freigabe.wirksamer_schalter``; Prüfung P4c, Gegenprüfung code-n2: eine
     eigene Konfiguration, die ``elster`` mit ``vier_augen: false`` festlegt, machte
-    sonst die Lockerungen zu K2). Wird ein Abschnitt gültig bzw. ungültig, ist die
-    Änderung mindestens K2 (``gemischt``)."""
+    sonst die Lockerungen zu K2). Ist eine solche Kontrolle an, zählen ihre
+    Lockerungen auch gegenüber ``_basis`` (``stufen.gegen_basis``; Nachprüfung P4c,
+    code-m1: ohne Version des Abschnitts kam der alte Wert sonst aus der Datei des
+    Aufrufers, und eine eigene Konfiguration mit dem gelockerten Wert speicherte ihn
+    ohne Antrag). Wird ein Abschnitt gültig bzw. ungültig, ist die Änderung
+    mindestens K2 (``gemischt``)."""
     kontrollen: dict[str, bool] = {}
     for regel in stufen.LOCKERUNGEN:
         if _kopf(regel.feld) not in vergleich.neu or regel.kontrolle in kontrollen:
@@ -651,6 +668,11 @@ def _bewerte(vergleich: _Vergleich) -> stufen.Bewertung:
     for abschnitt in vergleich.neu:
         alt, neu, typisiert = vergleich.paar(abschnitt)
         bewertung |= stufen.stufe(abschnitt, alt, neu, kontrollen, typisiert=typisiert)
+        if any(kontrollen.get(k, False) for k in stufen.NUR_EINSCHALTBAR):
+            nachher, typ = vergleich.nachher(abschnitt)
+            bewertung |= stufen.gegen_basis(
+                abschnitt, _basis(abschnitt), nachher, kontrollen, typisiert=typ
+            )
         if vergleich.gemischt(abschnitt):
             # vorher gültig, nachher nicht (oder umgekehrt): fail-closed mindestens
             # K2 für den ganzen Abschnitt — sonst ginge ein K2-Feld über einen

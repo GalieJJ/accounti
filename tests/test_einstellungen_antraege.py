@@ -1295,6 +1295,102 @@ def test_festgelegte_datei_und_version_aus_keine_antraege(u, ziel, wert):
     assert u.antraege() == []
 
 
+# eine selbst geschriebene Konfiguration ohne Festlegung, die die Lockerungen der
+# Steuer schon enthält (Nachprüfung P4c, code-m1)
+EIGENE_GELOCKERT = (
+    "llm:\n  auto_buchen_schwelle: 0.8\npruefung:\n  abgeschaltet: [op_alter]\n"
+)
+
+
+def _eigene(u: Umgebung, text: str) -> Path:
+    """Eine eigene ``--config`` neben der Konfiguration der Gesellschaft."""
+    pfad = u.ordner / "eigen.yaml"
+    pfad.write_text(MANDANT + text, encoding="utf-8")
+    return pfad
+
+
+@pytest.mark.parametrize(("ziel", "wert"), LOCKERUNGEN_DER_STEUER)
+def test_eigene_datei_ohne_version_lockert_nur_mit_antrag(u, ziel, wert):
+    """Nachprüfung P4c, code-m1: Hat ``llm`` bzw. ``pruefung`` keine Version, kam der
+    alte Wert aus der Datei des Aufrufers — eine eigene ``--config``, die den
+    gelockerten Wert schon enthält, speicherte die Lockerung ohne Antrag, und die
+    Version galt danach für alle. Verglichen wird auch mit einer Basis, die die Datei
+    nicht wählen kann (Version des Abschnitts, sonst Standard): ein Antrag (K3)."""
+    pfad = u.konfig(MANDANT + LLM)
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    ergebnis = setze(u, _eigene(u, EIGENE_GELOCKERT), ziel, wert)
+    _antrag_der_steuer(u, ergebnis)
+    (antrag,) = u.antraege()
+    assert antrag.felder == [ziel]
+    assert [v.abschnitt for v in u.versionen()] == ["elster"]
+
+
+@pytest.mark.parametrize("name", ["llm", "pruefung"])
+def test_eigene_datei_uebernehmen_lockert_nur_mit_antrag(u, name):
+    """code-m1 für ``uebernehmen --aus-datei``: derselbe Vergleich mit der Basis."""
+    pfad = u.konfig(MANDANT + LLM)
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:
+        ergebnis = uebernehme_aus_datei(
+            s,
+            _eigene(u, EIGENE_GELOCKERT),
+            [name],
+            person="anna",
+            grund="Ausgangsstand",
+            bestaetigung=ANNA,
+            berechtigte=mit_benutzern,
+        )
+        s.commit()
+    _antrag_der_steuer(u, ergebnis)
+    assert [v.abschnitt for v in u.versionen()] == ["elster"]
+
+
+def test_eigene_datei_ohne_schalter_wie_bisher(u):
+    """Gegenprobe zu code-m1: Ohne ``elster.vier_augen`` speichert auch eine eigene
+    Datei mit gesenkter Schwelle und abgeschalteter Prüfregel wie bisher."""
+    eigen = _eigene(u, EIGENE_GELOCKERT)
+    assert setze(u, eigen, "llm.auto_buchen_schwelle", 0.8).versionen == {"llm": 1}
+    assert setze(u, eigen, "pruefung.abgeschaltet", ["op_alter"]).versionen == {
+        "pruefung": 1
+    }
+    assert u.antraege() == []
+
+
+def test_ohne_lockerung_gegen_beide_basen_kein_antrag(u):
+    """Gegenprobe zu code-m1: Mit dem Schalter ist eine Änderung, die weder gegenüber
+    dem bisherigen Stand noch gegenüber der Basis lockert, kein Antrag — strenger als
+    der Standard aus einer eigenen Datei, und nach einer bestätigten Lockerung eine
+    andere Änderung im Abschnitt (die Basis ist dann dessen Version, nicht der
+    Standard)."""
+    pfad = u.konfig(MANDANT + LLM)
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    eigen = _eigene(u, "llm:\n  auto_buchen_schwelle: 0.97\n")
+    assert setze(u, eigen, "llm.auto_buchen_schwelle", 0.97).versionen == {"llm": 1}
+    assert setze(u, eigen, "pruefung.abgeschaltet", []).versionen == {"pruefung": 1}
+    assert u.antraege() == []
+    ergebnis = setze(u, pfad, "llm.auto_buchen_schwelle", 0.8)
+    _antrag_der_steuer(u, ergebnis)
+    bestaetige(u, pfad, ergebnis.antrag, bestaetigung=STEUER)
+    assert setze(u, pfad, "llm.pruefung_schwelle", 0.5).versionen == {"llm": 3}
+    assert len(u.antraege()) == 1
+
+
+def test_basis_nicht_lesbar_scheitert():
+    """code-m1: Ist die Datenbank nicht lesbar, scheitert die Basis — wie der Schalter
+    der Stufen (``_in_der_version_an``), fail-closed."""
+    from accounti.einstellungen.leser import (
+        EinstellungenNichtLesbar,
+        Schnappschuss,
+        mit_schnappschuss,
+    )
+
+    with (
+        mit_schnappschuss(Schnappschuss(fehler="OperationalError")),
+        pytest.raises(EinstellungenNichtLesbar),
+    ):
+        dienst._basis("llm")
+
+
 def test_elster_vier_augen_aus_braucht_steuer_freigeben(u):
     """Ausschalten bei aktivem Schalter ist K3 (A125): ein Antrag, den nur eine zweite
     Person mit ``STEUER_FREIGEBEN`` und eigenem Code bestätigt."""
