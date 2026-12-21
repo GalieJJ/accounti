@@ -1336,6 +1336,43 @@ def _befunde_geheimnisse(s: Session, kuerzel: str) -> list[Befund]:
     return befunde
 
 
+def _geladener_schalter(pfad: Path) -> bool | None:
+    """``elster.vier_augen`` im geladenen Stand (Version, Datei bzw. Umgebung) —
+    ``None``, wenn der Abschnitt ungültig ist (das meldet die Gültigkeitsprüfung)."""
+    try:
+        with pruefmodus():
+            return bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
+    except KonfigurationError:
+        return None
+
+
+NUR_AUS_DER_KONFIGURATION = (
+    "elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne "
+    "eingerichtete Benutzer kann eine eigene --config ihn übergehen; festhalten mit "
+    "accounti einstellungen setzen elster.vier_augen true --grund …"
+)
+NUR_AUS_DER_KONFIGURATION_FESTGELEGT = (
+    " (dafür elster vorübergehend aus einstellungen.festgelegt nehmen)"
+)
+
+
+def _befunde_schalter(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]:
+    """Hinweis (Nachprüfung P4c, Einordnung b): Schaltet nur der geladene Stand
+    ``elster.vier_augen`` ein und keine Datenbank-Version, gilt er nur für diese
+    Konfiguration — ohne Registry oder ohne eingerichtete Benutzer wählt, wer
+    ``uebermitteln`` aufruft, mit ``--config`` eine andere. Eine Version hält ihn
+    fest (``wirksamer_schalter``). Ist die Datenbank nicht lesbar, gilt er ohnehin
+    als an — kein Hinweis, kein Abbruch. Ohne Werte."""
+    from accounti.elster.freigabe import wirksamer_schalter
+
+    if not _geladener_schalter(pfad) or wirksamer_schalter(False).an:
+        return []
+    text = NUR_AUS_DER_KONFIGURATION
+    if arten["elster"].art == "festgelegt":  # setzen weist den Abschnitt sonst ab
+        text += NUR_AUS_DER_KONFIGURATION_FESTGELEGT
+    return [Befund("hinweis", "elster", text)]
+
+
 def _befunde_empfehlung(
     pfad: Path, berechtigte: Callable[[Recht], int | None] | None
 ) -> list[Befund]:
@@ -1353,12 +1390,8 @@ def _befunde_empfehlung(
     anzahl = berechtigte(Recht.STEUER_FREIGEBEN)
     if anzahl is None or anzahl < 2:
         return []
-    try:
-        with pruefmodus():
-            geladen = bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
-    except KonfigurationError:
-        return []  # einen ungültigen Abschnitt meldet die Gültigkeitsprüfung
-    if wirksamer_schalter(geladen).an:
+    geladen = _geladener_schalter(pfad)
+    if geladen is None or wirksamer_schalter(geladen).an:
         return []
     return [
         Befund(
@@ -1407,6 +1440,7 @@ def pruefe_alles(
         *_befunde_standards(s),
         *_befunde_geheimnisse(s, kuerzel or aktuelles_kuerzel()),
         *_befunde_empfehlung(pfad, berechtigte),
+        *_befunde_schalter(pfad, arten),
     ]
     return sorted(befunde, key=lambda b: _REIHENFOLGE[b.stufe])
 

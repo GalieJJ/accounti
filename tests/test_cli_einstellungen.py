@@ -1856,6 +1856,13 @@ def test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen(welt, monkeypatch):
     welt.schreibe(MANDANT + "elster:\n  vier_augen: true\n")
     r = welt.run("einstellungen", "pruefen")
     assert r.exit_code == 0 and "Vier-Augen" not in r.output
+    # Nachprüfung P4c, Einordnung b): nur aus der Datei — ein Hinweis, kein Fehler
+    assert (
+        "Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — ohne "
+        "Registry oder ohne eingerichtete Benutzer kann eine eigene --config ihn "
+        "übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen "
+        "true --grund …"
+    ) in " ".join(click.unstyle(r.output).split())
 
 
 SYSTEM_NICHT_LESBAR = (
