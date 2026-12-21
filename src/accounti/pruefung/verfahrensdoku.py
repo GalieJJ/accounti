@@ -523,6 +523,7 @@ def _kontierung(d: _Doku) -> None:
 
 def _freigabe(d: _Doku) -> None:
     from accounti.aufgaben.einstellungen import lade_aufgaben_einstellungen
+    from accounti.elster.freigabe import wirksamer_schalter
     from accounti.elster.konfiguration import lade_elster
     from accounti.models.auth import RECHT_TEXT, Recht
     from accounti.zahlung.konfiguration import lade_zahlung
@@ -573,15 +574,17 @@ def _freigabe(d: _Doku) -> None:
     elster = d.lade(lade_elster, "elster")
     if elster is not None:
         recht = RECHT_TEXT[Recht.STEUER_FREIGEBEN]
+        # wie Freigabe und Abgabe: die Konfiguration kann ihn nur einschalten
+        vier_augen = wirksamer_schalter(elster.vier_augen).an
         d(
             "Steuermeldungen (Umsatzsteuer-Voranmeldung, Dauerfristantrag): "
-            f"Vier-Augen-Prinzip {_ja(elster.vier_augen)} — "
+            f"Vier-Augen-Prinzip {_ja(vier_augen)} — "
             + (
                 "eine Abgabe braucht zwei Freigaben derselben Werte von zwei Personen "
                 f"(mit Benutzern je mit dem Recht „{recht}“, per Einmalcode "
                 "bestätigt; ohne Benutzer der Anmeldename am Rechner; --von zählt "
                 "nicht als Person)"
-                if elster.vier_augen
+                if vier_augen
                 else "eine Freigabe durch einen Menschen genügt"
             )
             + "; eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte "

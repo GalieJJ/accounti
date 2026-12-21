@@ -406,3 +406,21 @@ def test_web_festlegung_schaltet_nicht_ab(tmp_path, monkeypatch):
         (f,) = lade_freigaben(s, Meldeart.USTVA, "2026-08")
     engine.dispose()
     assert "vier_augen: erste Freigabe" in f.hinweise
+
+
+def test_verfahrensdoku_nennt_den_wirksamen_schalter(tmp_path, monkeypatch, leer):
+    """Die Verfahrensdokumentation beschreibt, was gilt: Legt die Konfiguration
+    ``elster`` mit ``vier_augen: false`` fest, gilt trotzdem die Datenbank-Version."""
+    url, konfig, _ = leer
+    r = run("einstellungen", "setzen", "elster.vier_augen", "true", "--grund",
+            "Kontrolle", "--db", url, "--config", konfig)  # fmt: skip
+    assert r.exit_code == 0, r.output
+    with open(konfig, "a", encoding="utf-8") as datei:
+        datei.write("  vier_augen: false\n" + FESTLEGUNG["festgelegt"])
+    ausgabe = tmp_path / "vd.md"
+    r = run(
+        "verfahrensdoku", "--db", url, "--config", konfig, "--ausgabe", str(ausgabe)
+    )
+    assert r.exit_code == 0, r.output
+    doku = " ".join(ausgabe.read_text(encoding="utf-8").split())
+    assert "Dauerfristantrag): Vier-Augen-Prinzip ja" in doku
