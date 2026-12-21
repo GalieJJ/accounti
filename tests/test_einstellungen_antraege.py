@@ -1375,6 +1375,24 @@ def test_ohne_lockerung_gegen_beide_basen_kein_antrag(u):
     assert len(u.antraege()) == 1
 
 
+@pytest.mark.parametrize(
+    ("ziel", "wert"),
+    [("llm.auto_buchen_schwelle", 0.97), ("pruefung.abgeschaltet", [])],
+)
+def test_reparatur_der_eigenen_datei_ohne_antrag(u, ziel, wert):
+    """Nachprüfung der Nachbesserung (Runde 3), r3-n4: Gegen die Basis zählt der
+    **neue** Stand. Hat eine eigene Konfiguration ohne Version des Abschnitts den Wert
+    schon gelockert, ist das Verschärfen bis über die Basis (Standard 0,95 bzw. keine
+    abgeschaltete Regel) kein Antrag — der alte Stand lockert gegenüber der Basis, der
+    neue nicht."""
+    pfad = u.konfig(MANDANT + LLM)
+    assert setze(u, pfad, "elster.vier_augen", True).versionen == {"elster": 1}
+    ergebnis = setze(u, _eigene(u, EIGENE_GELOCKERT), ziel, wert)
+    assert ergebnis.antrag is None
+    assert ergebnis.versionen == {ziel.split(".")[0]: 1}
+    assert u.antraege() == []
+
+
 def test_basis_nicht_lesbar_scheitert():
     """code-m1: Ist die Datenbank nicht lesbar, scheitert die Basis — wie der Schalter
     der Stufen (``_in_der_version_an``), fail-closed."""
