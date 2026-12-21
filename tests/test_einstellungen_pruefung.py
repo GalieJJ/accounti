@@ -385,6 +385,43 @@ def test_zwei_steuernummern_warnung(u):
     assert not any("steuernummer" in b.text for b in u.befunde())
 
 
+@pytest.mark.parametrize(
+    ("anzahl", "elster", "empfohlen"),
+    [
+        (2, "", True),  # Standard aus
+        (3, "elster: {vier_augen: false}\n", True),
+        (2, "elster: {vier_augen: true}\n", False),
+        (1, "", False),  # Vier-Augen bliebe hängen (A125: kein Aussperren)
+        (0, "", False),
+        (None, "", False),  # keine Benutzer eingerichtet
+    ],
+)
+def test_empfehlung_vier_augen(u, anzahl, elster, empfohlen):
+    """A125 (Empfehlen, nicht erzwingen): Haben mindestens zwei aktive Benutzer
+    ``STEUER_FREIGEBEN`` und ist ``elster.vier_augen`` aus, schlägt ``pruefen`` den
+    Schalter vor — als Hinweis; accounti schaltet nie selbst ein."""
+    from accounti.models.auth import Recht
+
+    gefragt: list[Recht] = []
+
+    def berechtigte(recht):  # noqa: ANN001, ANN202
+        gefragt.append(recht)
+        return anzahl
+
+    u.konfig(MANDANT + elster)
+    treffer = [b for b in u.befunde(berechtigte=berechtigte) if "Vier-Augen" in b.text]
+    if not empfohlen:
+        assert treffer == []
+        return
+    (befund,) = treffer
+    assert (befund.stufe, befund.abschnitt) == ("hinweis", "elster")
+    assert befund.text.startswith("Vier-Augen für Steuermeldungen einschalten?")
+    assert "elster.vier_augen" in befund.text
+    assert gefragt == [Recht.STEUER_FREIGEBEN]
+    # ohne Zählung (z. B. ohne Benutzerverwaltung) keine Empfehlung
+    assert not any("Vier-Augen" in b.text for b in u.befunde())
+
+
 def test_vollstaendig_false_nennt_felder(u):
     u.konfig("")
     with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:

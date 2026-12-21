@@ -128,24 +128,31 @@ class _Handelnd:
     geprueft: str | None
 
 
-def _berechtigte(db: str) -> Berechtigte:
+def _zaehle_berechtigte(db: str) -> Berechtigte:
     """Aktive Benutzer je Recht in der Gesellschaft (``None``: keine eingerichtet) —
     vorab gezählt; die Systemsitzung ist zu, bevor der Dienst die Schreibsperre holt
-    (ohne Registry ist sie dieselbe SQLite-Datei)."""
+    (ohne Registry ist sie dieselbe SQLite-Datei). ``AuthError`` bzw.
+    ``KonfigurationError``, wenn die Benutzerverwaltung nicht lesbar ist."""
     from accounti.auth.cli import gesellschaft_fuer_rechte, systemsitzung
     from accounti.auth.dienst import berechtigte
-    from accounti.auth.fehler import AuthError
-    from accounti.konfiguration import KonfigurationError
     from accounti.models.auth import Recht
 
+    kuerzel = gesellschaft_fuer_rechte()
+    with systemsitzung(db) as s:
+        zaehle = berechtigte(s, kuerzel)
+        zahlen = {r: zaehle(r) for r in Recht}
+    return zahlen.__getitem__
+
+
+def _berechtigte(db: str) -> Berechtigte:
+    """``_zaehle_berechtigte`` — scheitert sie, endet der Befehl mit der Meldung."""
+    from accounti.auth.fehler import AuthError
+    from accounti.konfiguration import KonfigurationError
+
     try:
-        kuerzel = gesellschaft_fuer_rechte()
-        with systemsitzung(db) as s:
-            zaehle = berechtigte(s, kuerzel)
-            zahlen = {r: zaehle(r) for r in Recht}
+        return _zaehle_berechtigte(db)
     except (AuthError, KonfigurationError) as fehler:
         raise _fehler(str(fehler)) from fehler
-    return zahlen.__getitem__
 
 
 def _handelnd(
@@ -416,14 +423,24 @@ def pruefen(
     ohne Werte."""
     import dataclasses
 
+    from accounti.auth.fehler import AuthError
     from accounti.betrieb.kontext import aktueller_kontext
     from accounti.einstellungen.pruefung import pruefe_alles
+    from accounti.konfiguration import KonfigurationError
 
     kontext = aktueller_kontext()
     registry = kontext.gesellschaft.name if kontext.gesellschaft else None
+    try:  # nur für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125)
+        berechtigte: Berechtigte | None = _zaehle_berechtigte(db)
+    except (AuthError, KonfigurationError):
+        berechtigte = None  # die Benutzerverwaltung prüft pruefen nicht
     with _sitzung(db) as s:
         befunde = pruefe_alles(
-            s, config, name_der_registry=registry, kuerzel=kontext.kuerzel
+            s,
+            config,
+            name_der_registry=registry,
+            kuerzel=kontext.kuerzel,
+            berechtigte=berechtigte,
         )
     fehler = sum(b.stufe == "fehler" for b in befunde)
     if json_ausgabe:

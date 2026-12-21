@@ -1741,6 +1741,23 @@ def test_pruefen_exit_code(welt):
         assert wert not in r.output
 
 
+def test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen(welt, monkeypatch):
+    """A125: Mit zwei aktiven Freigebern und ohne ``elster.vier_augen`` schlägt
+    ``pruefen`` den Schalter vor (Hinweis, Exit 0) — nicht mit nur einem."""
+    setze_schluessel(monkeypatch)
+    welt.person("anna", Rolle.FREIGEBER)
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Vier-Augen" not in r.output
+    welt.person("bert", Rolle.FREIGEBER)
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Hinweis elster: Vier-Augen für Steuermeldungen einschalten?" in text(r)
+    welt.schreibe(MANDANT + "elster:\n  vier_augen: true\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0 and "Vier-Augen" not in r.output
+
+
 def test_pruefen_geheimnis_nicht_entschluesselbar(welt, monkeypatch):
     from accounti.bank.tresor import neuer_schluessel
 

@@ -88,6 +88,8 @@ from accounti.einstellungen.leser import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from accounti.models.auth import Recht
+
 # ---------------------------------------------------------------------------
 # Auflösen und Serialisieren
 # ---------------------------------------------------------------------------
@@ -1334,6 +1336,38 @@ def _befunde_geheimnisse(s: Session, kuerzel: str) -> list[Befund]:
     return befunde
 
 
+def _befunde_empfehlung(
+    pfad: Path, berechtigte: Callable[[Recht], int | None] | None
+) -> list[Befund]:
+    """Empfehlung „Vier-Augen für Steuermeldungen“ (A125): Haben mindestens zwei
+    aktive Benutzer ``STEUER_FREIGEBEN`` und ist der Schalter aus — ein Hinweis.
+    accounti schaltet nie selbst ein; ohne Zählung keine Empfehlung."""
+    from accounti.models.auth import Recht
+
+    if berechtigte is None:
+        return []
+    anzahl = berechtigte(Recht.STEUER_FREIGEBEN)
+    if anzahl is None or anzahl < 2:
+        return []
+    try:
+        with pruefmodus():
+            an = bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
+    except KonfigurationError:
+        return []  # einen ungültigen Abschnitt meldet die Gültigkeitsprüfung
+    if an:
+        return []
+    return [
+        Befund(
+            "hinweis",
+            "elster",
+            "Vier-Augen für Steuermeldungen einschalten? Mindestens zwei Benutzer "
+            "dürfen Steuermeldungen freigeben — mit elster.vier_augen geben zwei "
+            "Personen jede USt-VA und jeden Dauerfristantrag frei (accounti "
+            "einstellungen setzen elster.vier_augen true --grund …)",
+        )
+    ]
+
+
 _REIHENFOLGE = {"fehler": 0, "warnung": 1, "hinweis": 2}
 
 
@@ -1343,11 +1377,13 @@ def pruefe_alles(
     *,
     name_der_registry: str | None = None,
     kuerzel: str | None = None,
+    berechtigte: Callable[[Recht], int | None] | None = None,
 ) -> list[Befund]:
     """Alle Befunde zu Datei, Datenbank und Standards (Plan Schritt 13), Fehler zuerst.
     ``name_der_registry``: der Name der Gesellschaft in der Registry (D21);
-    ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22). Die Empfehlung
-    „Vier-Augen für Steuermeldungen“ kommt mit dem Feld in P4c."""
+    ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22);
+    ``berechtigte``: aktive Benutzer je Recht (``None`` als Ergebnis: keine
+    eingerichtet) — für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125, P4c)."""
     pfad = Path(pfad)
     try:
         arten = {
@@ -1366,6 +1402,7 @@ def pruefe_alles(
         *_befunde_fachlich(pfad, arten, name_der_registry),
         *_befunde_standards(s),
         *_befunde_geheimnisse(s, kuerzel or aktuelles_kuerzel()),
+        *_befunde_empfehlung(pfad, berechtigte),
     ]
     return sorted(befunde, key=lambda b: _REIHENFOLGE[b.stufe])
 
