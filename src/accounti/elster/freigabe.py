@@ -14,6 +14,10 @@ eingerichtete Benutzer der Anmeldename am Rechner (``person_fuer_freigabe``) —
 (vor dem Einschalten, ``--von`` frei gewählt) zählen dann nicht. Dieselbe Person gibt
 dieselben Werte nicht zweimal frei. Keine Migration: Der Vermerk steht in den
 Hinweisen der Freigabe.
+
+Den Schalter kann eine Konfiguration nur einschalten (``wirksamer_schalter``: geladener
+Stand ODER Datenbank-Version); eine Freigabe mit Vermerk trägt auch nach dem Abschalten
+nur mit einer zweiten Person (``offene_freigabe``) — Prüfung P4c sicher-1.
 """
 
 from __future__ import annotations
@@ -57,6 +61,10 @@ VIER_AUGEN = "vier_augen: "
 ERSTE_FREIGABE = f"{VIER_AUGEN}erste Freigabe – eine zweite Person muss freigeben"
 ZWEITE_PERSON = f"{VIER_AUGEN}zweite Person – Vier-Augen-Prinzip erfüllt"
 ZWEITE_FEHLT = "eine zweite Person muss freigeben"
+NUR_ERSTE = (
+    f"erst eine Freigabe unter dem Vier-Augen-Prinzip — {ZWEITE_FEHLT}, oder nach dem "
+    "Abschalten von elster.vier_augen neu freigeben"
+)
 _SPALTE = 100  # freigegeben_von: String(100)
 
 
@@ -316,11 +324,21 @@ def offene_freigabe(
 ) -> Freigabe:
     """Unverbrauchte Freigabe genau dieser Werte — sonst ein klarer Fehler. Mit
     Vier-Augen-Prinzip die letzte von mindestens zwei Personen; ``freigegeben_von``
-    nennt dann beide („A und B“)."""
+    nennt dann beide („A und B“).
+
+    Zweite Linie (Prüfung P4c sicher-1): Ist die jüngste Freigabe unter dem
+    Vier-Augen-Prinzip entstanden (Vermerk), trägt sie auch ohne Schalter nur mit
+    einer zweiten Person — sonst schaltete ihn ab, wer abgibt. Nach dem Abschalten
+    trägt eine neue Freigabe (ohne Vermerk, dann die jüngste)."""
     stand = stand_der_freigaben(session, art, zeitraum, daten, vier_augen=vier_augen)
+    if stand.freigegeben and not vier_augen and _mit_vermerk(stand.freigaben[-1]):
+        stand = stand_der_freigaben(session, art, zeitraum, daten, vier_augen=True)
+        if not stand.freigegeben:
+            # ohne Namen: die Meldung kann im Protokoll landen
+            raise FreigabeError(f"{art.value} {zeitraum}: {NUR_ERSTE}")
     if stand.freigegeben:
         letzte = stand.freigaben[-1]
-        if not vier_augen:
+        if not stand.vier_augen:
             return letzte
         return letzte.model_copy(update={"freigegeben_von": stand.von})
     if stand.fehlt_zweite:

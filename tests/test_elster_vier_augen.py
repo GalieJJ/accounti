@@ -250,6 +250,87 @@ def test_ausschalten_belebt_keine_alte_freigabe(db):
         assert len(echte(s)) == 2
 
 
+NUR_ERSTE = (
+    "UStVA 2026-08: erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite "
+    "Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu "
+    "freigeben"
+)
+
+
+def test_erste_freigabe_unter_dem_schalter_traegt_nie_allein(db):
+    """Zweite Linie (Prüfung P4c sicher-1): Die jüngste unverbrauchte Freigabe mit dem
+    Vermerk der ersten Freigabe trägt allein keine Abgabe — auch wenn der Schalter
+    inzwischen aus ist (sonst schaltete ihn ab, wer abgibt). Ausweg nach dem
+    Abschalten: neu freigeben; die neue Freigabe ohne Vermerk ist die jüngste und
+    trägt, die Abgabe verbraucht beide (D19)."""
+    from accounti.elster.freigabe import offene_freigabe, unverbrauchte
+
+    make_session, einstellungen, archiv = db
+    eric = EricDoppel()
+    with make_session() as s:
+        frei(s, einstellungen, "anna")
+        inhalt = ustva_inhalt(vorbereiten(s, einstellungen))
+        with pytest.raises(FreigabeError) as fehler:
+            offene_freigabe(s, Meldeart.USTVA, "2026-08", inhalt, vier_augen=False)
+        assert str(fehler.value) == NUR_ERSTE  # ohne Namen (kann ins Protokoll)
+        with pytest.raises(UebermittlungError, match=NUR_ERSTE):
+            abgabe(s, einstellungen, archiv, eric, vier_augen=False)
+        assert echte(s) == [] and eric.gesendet == []
+        neu = frei(s, einstellungen, "anna", vier_augen=False, minute=1)
+        u = abgabe(s, einstellungen, archiv, eric, vier_augen=False)
+        assert u.erfolgreich and u.freigabe_id == neu.id
+        assert u.freigegeben_von == "anna"
+        assert unverbrauchte(s, Meldeart.USTVA, "2026-08") == []
+    assert eric.gesendet == [u.datensatz]
+
+
+def test_zwei_personen_unter_dem_schalter_tragen_auch_ausgeschaltet(db):
+    """Haben zwei Personen unter dem Schalter freigegeben, trägt die Freigabe auch
+    nach dem Abschalten — das Protokoll nennt beide."""
+    make_session, einstellungen, archiv = db
+    eric = EricDoppel()
+    with make_session() as s:
+        frei(s, einstellungen, "anna")
+        zweite = frei(s, einstellungen, "bert", minute=1)
+        u = abgabe(s, einstellungen, archiv, eric, vier_augen=False)
+    assert u.erfolgreich and u.freigabe_id == zweite.id
+    assert u.freigegeben_von == "anna und bert"
+
+
+def test_dauerfrist_erste_freigabe_traegt_nie_allein(tmp_path):
+    engine, make_session = session_factory(f"sqlite:///{tmp_path / 'd.db'}")
+    from accounti.db import init_db
+
+    init_db(engine)
+    eric = EricDoppel()
+    zeit = datetime(2026, 2, 2, 9, 0)
+    try:
+        with make_session() as s:
+            vorjahr(s, svz="5000.00")
+            svz = berechne_svz(s, 2026, MONATLICH)
+            gib_dauerfrist_frei(s, svz, "anna", jetzt=zeit, vier_augen=True)
+            s.commit()
+
+            def lauf(modus):
+                u = uebermittle_dauerfrist(
+                    s, svz, modus=modus, kontext=KONTEXT, uebermittler=eric,
+                    archiv=BelegArchiv(tmp_path / "archiv"), vier_augen=False,
+                    jetzt=zeit,
+                )  # fmt: skip
+                s.commit()
+                return u
+
+            assert lauf(Modus.PRUEFUNG).erfolgreich
+            with pytest.raises(UebermittlungError) as fehler:
+                lauf(Modus.ECHT)
+            assert "erst eine Freigabe unter dem Vier-Augen-Prinzip" in str(
+                fehler.value
+            )
+    finally:
+        engine.dispose()
+    assert eric.gesendet == []
+
+
 def test_ohne_schalter_doppelte_freigabe_mit_verbraucht(db):
     """N15 ohne Schalter: Wer dieselben Werte zweimal freigibt, gibt eine Abgabe frei,
     nicht zwei (CHANGELOG „Geändert“)."""
