@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import typing
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,6 +23,7 @@ from typing import Any
 import click
 import pytest
 import yaml
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 from typer.testing import CliRunner
 
@@ -38,8 +40,13 @@ from accounti.einstellungen.dienst import (
     setze_geheimnis,
     setze_periodenwert,
 )
-from accounti.einstellungen.export import REIHENFOLGE, exportiere
-from accounti.einstellungen.inventar import ABSCHNITTE, LADER
+from accounti.einstellungen.export import (
+    _GEHEIMER_NAME,
+    _KEIN_GEHEIMNIS,
+    REIHENFOLGE,
+    exportiere,
+)
+from accounti.einstellungen.inventar import ABSCHNITTE, LADER, MODELL
 from accounti.einstellungen.leser import (
     DatenbankQuelle,
     KonfigurationError,
@@ -396,6 +403,46 @@ def test_klartext_der_datei_nie_im_export(u):
         "ALTSYSTEM_API_TOKEN",
     ):
         assert "Umgebungsvariable" in zeile_mit(export, f"ACCOUNTI_GEHEIMNIS_{name}")
+
+
+def _modelle(typ: Any, gesehen: set[type]) -> Iterator[type[BaseModel]]:
+    """``typ`` und jedes Modell darin (auch in ``list[…]``, ``X | None``)."""
+    if typing.get_origin(typ) is not None:
+        for arg in typing.get_args(typ):
+            yield from _modelle(arg, gesehen)
+    elif isinstance(typ, type) and issubclass(typ, BaseModel) and typ not in gesehen:
+        gesehen.add(typ)
+        yield typ
+        for feld in typ.model_fields.values():
+            yield from _modelle(feld.annotation, gesehen)
+
+
+def test_geheim_klingende_modellfelder_sind_geheimnisse():
+    """Strukturtest: Jedes Feld eines Abschnittsmodells, dessen Name nach Geheimnis
+    klingt, ist eines (der Export macht es zum Platzhalter) oder steht in
+    ``_KEIN_GEHEIMNIS`` — ein neues Feld wie ``session_minuten`` fiele sonst im
+    Rundlauf als Platzhalter aus."""
+    treffer = set()
+    for punktname in MODELL.values():
+        for modell in _modelle(objekt(punktname), set()):
+            for name, feld in modell.model_fields.items():
+                for n in {name, feld.alias or name}:
+                    if _GEHEIMER_NAME.search(n):
+                        treffer.add(f"{modell.__name__}.{n}")
+    ausgenommen = {
+        "AuthEinstellungen.passwort_mindestlaenge",
+        "ServerEinstellungen.cookie_sicher",
+    }
+    assert (
+        treffer
+        == {
+            "EmailPostfach.passwort",
+            "LlmEinstellungen.api_key",
+            "SmtpKonfiguration.passwort",
+        }
+        | ausgenommen
+    )
+    assert {t.rpartition(".")[2] for t in ausgenommen} == _KEIN_GEHEIMNIS
 
 
 ADRESSEN = """database:
