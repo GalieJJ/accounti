@@ -204,10 +204,11 @@ def _ganze_adresse(kern: str) -> int | None:
     Adresse. Mit Leerraum (Gegenprüfung der Behebung P4c, code-n1/code-n3) eine
     Adresse, wenn ihre Zugangsdaten ein Passwort haben — Leerraum in Benutzer und
     Passwort nimmt SQLAlchemy an —, außer sie lesen sich wie ein Satz (``_SATZ``) und
-    der erste Doppelpunkt hat selbst Leerraum daneben („https://pay.example — Fragen:
+    vor dem ersten Doppelpunkt stehen mehrere Wörter („https://pay.example — Fragen:
     a@firma.example“) oder davor stehen Zugangsdaten ohne Leerraum
     („https://u:pw@rechner — Fragen: a@firma.example“). Im Zweifel die Adresse: dann
-    wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen."""
+    wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen
+    („u: geheim@rechner“ ist eine Adresse)."""
     schema = _SCHEMA.match(kern)
     if schema is None:
         return None
@@ -220,9 +221,7 @@ def _ganze_adresse(kern: str) -> int | None:
     if not (doppelpunkt and passwort):
         return None  # kein Passwort: ein Text, auch die Abfrage dort bleibt
     if _SATZ.search(zugang) is not None and (
-        benutzer[-1:].isspace()
-        or passwort[:1].isspace()
-        or _ZUGANG_IM_TEXT.match(kern) is not None
+        any(z.isspace() for z in benutzer) or _ZUGANG_IM_TEXT.match(kern) is not None
     ):
         return None
     return schema.end()

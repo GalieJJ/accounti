@@ -774,6 +774,7 @@ GESCHWAERZT = (
     ("postgresql://mein user:Geheim1@h/db", "postgresql://mein user:***@h/db"),
     ("postgresql://u:Ge@heim1@h/db\n", "postgresql://u:***@h/db\n"),
     ("postgresql://u:Ge@heim 1@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u: geheim@h/db", "postgresql://u:***@h/db"),
     (" postgresql://u:Ge heim1@h/db", " postgresql://u:***@h/db"),
     (
         "postgresql+psycopg://buchhaltung:Mein Sicheres Kennwort@db.example:5432/a",
