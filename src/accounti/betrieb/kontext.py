@@ -257,11 +257,13 @@ def ohne_passwort(
     - Ist der ganze Wert eine Adresse (``_ganze_adresse``: Schema am Anfang, Leerraum
       höchstens an den Enden oder in Benutzer und Passwort), enden die Zugangsdaten
       wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder Doppelpunkt vor einem
-      „@“ in Pfad, Abfrage oder Fragment hinter einem Pfad ist kein Passwort; ohne Pfad
-      ist „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ (wie
-      ``rechner_der_adresse``, fail-closed). Hinter den Zugangsdaten gilt zusätzlich
-      die Regel für Text — jede weitere Adresse dort wird geschwärzt (Nachprüfung P4c,
-      code-m2).
+      „@“ hinter dem ersten Pfadabschnitt bzw. in Abfrage oder Fragment hinter einem
+      Pfad ist kein Passwort; ohne Pfad ist „rechner:port?…@“ bzw. „…#…@“ ein Passwort
+      mit „?“ bzw. „#“, und mit einem „@“ im ersten Pfadabschnitt
+      („rechner:8443/user@example.com/cal“) eines mit „/“ (wie
+      ``rechner_der_adresse``, fail-closed; Nachprüfung P4c, tests-doku-m2). Hinter
+      den Zugangsdaten gilt zusätzlich die Regel für Text — jede weitere Adresse dort
+      wird geschwärzt (Nachprüfung P4c, code-m2).
     - In einem Text nur „schema://benutzer:passwort@“ — der Benutzer ohne Leerraum,
       „/“, „?“, „#“, „@“, das Passwort ohne Leerraum, „/“, „@“; die Abfrage dort
       bleibt. Grenze: Leerraum im Passwort einer Adresse mitten im Text („Bitte

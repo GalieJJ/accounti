@@ -531,10 +531,11 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   zeigen das Passwort der Zugangsdaten als `***` auch dann, wenn es ein unkodiertes „@“, „#“,
   „?“ oder „/“ enthält, dazu Passwort-Parameter der Abfrage (`password`, `passwort`,
   `passwd`, `pwd`, `sslpassword`, auch %-kodiert oder in anderer Schreibung), ebenso mit
-  Leerzeichen in Benutzer oder Passwort; ein Port vor einem „@“ in Pfad, Abfrage oder
-  Fragment hinter einem Pfad gilt nicht mehr als Passwort (P4c) — ohne Pfad
-  („rechner:8443?an=a@b“) weiter, wie beim Rechner einer Adresse (ein Passwort mit „?“
-  sähe genauso aus).
+  Leerzeichen in Benutzer oder Passwort; ein Port vor einem „@“ hinter dem ersten
+  Pfadabschnitt bzw. in Abfrage oder Fragment hinter einem Pfad gilt nicht mehr als
+  Passwort (P4c) — ohne Pfad („rechner:8443?an=a@b“) und mit dem „@“ im ersten
+  Pfadabschnitt („https://dav.example:8443/user@example.com/cal“) weiter, wie beim Rechner
+  einer Adresse (ein Passwort mit „?“ bzw. „/“ sähe genauso aus).
 - `einstellungen verlauf` und `einstellungen antraege` (auch `--json`) zeigen Passwörter in
   Adressen und Werte unter Schlüsseln, die nach Geheimnis klingen, als `***` — wie der Anhang
   der Verfahrensdokumentation (P4c).

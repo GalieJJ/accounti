@@ -705,8 +705,9 @@ def test_datenbank_passwort_geschwaerzt(u):
 
 
 # Prüfung P4c verhalten-2/sicher-3: Texte und Adressen ohne Passwort bleiben, wie sie
-# sind — ein Port oder Doppelpunkt vor einem „@“ hinter einem Pfad (in Pfad, Abfrage
-# oder Fragment) ist kein Passwort; ohne Pfad siehe ``GESCHWAERZT``
+# sind — ein Port oder Doppelpunkt vor einem „@“ hinter dem ersten Pfadabschnitt bzw.
+# in Abfrage oder Fragment hinter einem Pfad ist kein Passwort; ohne Pfad und mit „@“
+# im ersten Pfadabschnitt siehe ``GESCHWAERZT`` (Grenzen, tests-doku-n1/-m2)
 UNVERAENDERT = (
     "Bitte zahlen Sie {summe} bis {frist}. Fragen (siehe https://firma.example): "
     "buchhaltung@firma.example",
@@ -718,6 +719,7 @@ UNVERAENDERT = (
     "https://firma.example/zahlen Kontakt: info@firma.example",
     "https://pay.firma.example/?code=4711 — der Zahlcode steht auf der Rechnung",
     "https://chat.example:8443/hooks/abc?user=me@example.com",
+    "https://dav.example:8443/cal/user@example.com",
     "imap://h.example:993/INBOX#a@b",
     "Portal https://firma.example:8443 — Kontakt: info@firma.example",
     "postgresql://host:5432/db?application_name=a@b",
@@ -820,6 +822,17 @@ GESCHWAERZT = (
         "postgresql://db.example:5432?application_name=a@b",
         "postgresql://db.example:***@b",
     ),
+    # Grenze (Nachprüfung der Nachbesserung, tests-doku-m2): ein „@“ mit Text davor
+    # im ersten Pfadabschnitt beendet Zugangsdaten — „rechner:8443/user@…“ ist nicht
+    # von „benutzer:8443/pw@rechner“ (Passwort mit „/“) zu unterscheiden; eine
+    # DAV-Adresse ohne Passwort wird so geschwärzt (fail-closed, wie
+    # ``rechner_der_adresse``). Ab dem zweiten Pfadabschnitt bleibt sie
+    # (``UNVERAENDERT``)
+    (
+        "https://dav.example:8443/user@example.com/cal",
+        "https://dav.example:***@example.com/cal",
+    ),
+    ("https://rechner:8443/a@b", "https://rechner:***@b"),
 )
 
 
@@ -834,10 +847,11 @@ GESCHWAERZT = (
 )
 def test_ohne_passwort_laesst_texte_ohne_passwort(adresse):
     """Prüfung P4c verhalten-2/sicher-3: Ein Port oder Doppelpunkt vor einem späteren
-    „@“ (Freitext mit Adresse und E-Mail; „@“ in Pfad, Abfrage oder Fragment hinter
-    einem Pfad) ist kein Passwort — der Wert bleibt, wie er ist (vorher bis zum letzten
-    „@“ geschwärzt: anderer Rechner, verstümmelter Mahntext). Ohne Pfad gilt
-    „rechner:port?…@“ als Passwort (``GESCHWAERZT``, Grenze)."""
+    „@“ (Freitext mit Adresse und E-Mail; „@“ hinter dem ersten Pfadabschnitt bzw. in
+    Abfrage oder Fragment hinter einem Pfad) ist kein Passwort — der Wert bleibt, wie
+    er ist (vorher bis zum letzten „@“ geschwärzt: anderer Rechner, verstümmelter
+    Mahntext). Ohne Pfad gilt „rechner:port?…@“ als Passwort, ebenso „rechner:port/…@“
+    mit dem „@“ im ersten Pfadabschnitt (``GESCHWAERZT``, Grenzen)."""
     assert ohne_passwort(adresse) == adresse
     assert ohne_passwort(adresse, platzhalter=True) == adresse
     assert ohne_zugang(adresse) == adresse

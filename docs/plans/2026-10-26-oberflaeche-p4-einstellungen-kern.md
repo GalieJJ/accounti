@@ -2952,7 +2952,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
       Feldern, deren Wert sich ändert. Preis (fail-closed): Hat eine Adresse ein Passwort
       und ein „@“ im ersten Pfadabschnitt, wird bis zu diesem „@“ geschwärzt; ohne Pfad ist
       „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ (Lesart von
-      `rechner_der_adresse`; Gegenprüfung der Behebung, tests-doku-n1, fa09e75). Tests
+      `rechner_der_adresse`; Gegenprüfung der Behebung, tests-doku-n1, fa09e75), und ein
+      „@“ mit Text davor im ersten Pfadabschnitt beendet auch ohne Passwort Zugangsdaten
+      („https://dav.example:8443/user@example.com/cal“ →
+      „https://dav.example:***@example.com/cal“; Nachprüfung der Nachbesserung,
+      tests-doku-m2: Docstrings, CHANGELOG und Testkommentar sagten vorher „hinter einem
+      Pfad“ ohne diese Einschränkung; der Fall steht jetzt in `GESCHWAERZT`, die Adresse
+      mit dem „@“ im zweiten Pfadabschnitt in `UNVERAENDERT`). Tests
       `::test_ohne_passwort_laesst_texte_ohne_passwort`,
       `::test_rundlauf_texte_und_adressen_ohne_passwort`, `::test_ohne_passwort_platzhalter`
       und die Tabellen `UNVERAENDERT`/`GESCHWAERZT`.
@@ -3677,7 +3683,13 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Geheimnis ist, ebenso (sicher-2). Hat eine Adresse ein Passwort und ein „@“ im ersten
   Pfadabschnitt, wird bis zu diesem „@“ geschwärzt (fail-closed, verhalten-2). Ohne Pfad ist
   „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ — wie in `rechner_der_adresse`
-  nicht von „benutzer:4711?…@rechner“ zu unterscheiden (tests-doku-n1, `GESCHWAERZT`). Ob ein
+  nicht von „benutzer:4711?…@rechner“ zu unterscheiden (tests-doku-n1, `GESCHWAERZT`).
+  Ebenso ohne Passwort: Ein „@“ mit Text davor im ersten Pfadabschnitt hinter
+  „rechner:port/“ beendet Zugangsdaten — „https://dav.example:8443/user@example.com/cal“
+  wird zu „https://dav.example:***@example.com/cal“ (nicht von „benutzer:8443/pw@rechner“
+  mit „/“ im Passwort zu unterscheiden, fail-closed; Nachprüfung der Nachbesserung,
+  tests-doku-m2, `GESCHWAERZT`); ab dem zweiten Pfadabschnitt bleibt die Adresse
+  (`UNVERAENDERT`). Ob ein
   Wert mit Leerraum eine Adresse oder ein Text ist, entscheidet `kontext._ganze_adresse`
   (code-n1/code-n3): Leerraum in Benutzer oder Passwort heißt Adresse; ein Doppelpunkt mit
   Leerraum daneben und mehrere Wörter davor („https://pay.example — Fragen: a@b.example“)
