@@ -321,7 +321,21 @@ Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c528
     (P2/P5, Daten über `stand_der_freigaben`).
 - **Schritt 13 — Vier-Augen-Empfehlung** in `einstellungen pruefen` (a54776e): wie geplant,
   `pruefe_alles` bekommt die Zählung der Berechtigten.
-- **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`.
+- **Schritt 14 — Export und Rundlauf** (abe84aa, 6b1fbf1, f3a52c5, bcf83ee; Einzelheiten
+  unter Schritt 14 „Umgesetzt (P4c)“):
+  - `gesellschaften` ist auf `main` `systemdatenbank` + `eintraege` (Zuordnung), keine Liste;
+    beide Adressen gehen durch `ohne_passwort`.
+  - **Ergänzungen (fail-closed):** `ohne_passwort` schwärzt bis zum letzten „@“ und
+    `password=` der Abfrage (gilt überall, wo es angezeigt wird); der Export macht auch Werte
+    unter Schlüsseln, die nach Geheimnis klingen, und Token-Parameter jeder Adresse zu
+    Platzhaltern bzw. `***`; Klartext in einem Geheimfeld der Datei wird Platzhalter;
+    `elster.pin` und `einrichtung` stehen nur als Kommentar da.
+  - `--ziel` schreibt `0600` (neu mit `O_EXCL`, ersetzt atomar); Meldungen auf stderr.
+  - G-N5: Downgrade-Meldung nennt `accounti einstellungen export --ziel DATEI`.
+  - **Offen:** Doku-Bausteine zu `export` (Schritt 17).
+- **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`;
+  `export` (6b1fbf1) im `test_einstellungen_ohne_werte_im_protokoll` (stdout, `--ziel`,
+  abgewiesenes Ziel).
 
 ---
 
@@ -2460,7 +2474,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - **`pruefen`:** kommt mit Schritt 13 (braucht `pruefe_alles`, Prüfbefund M9). Befunde nach
     Stufe. Exit 1 bei mindestens einem Fehler (Validierung, gebrochene Hash-Kette, Version ohne
     Journaleintrag, Platzhalter in der Datenbank), Exit 0 bei Warnungen und Hinweisen.
-  - **`export`:** kommt mit Schritt 14 (P4c).
+  - **`export`:** kommt mit Schritt 14 (P4c; umgesetzt, siehe dort).
   - **`antraege`:** zeigt je Antrag die Änderung (Feld alt → neu) und den Anfang von
     `inhalt_hash`. `bestaetigen` zeigt beides vor der Code-Abfrage (N14). `ablehnen` bestimmt das
     Recht aus Antrag und Person (D12, N7).
@@ -2667,7 +2681,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 14 — Export und Rundlauf (A50) · P4c
 
-- [ ] **`einstellungen/export.py`**: vollständige YAML aller wirksamen Abschnitte in der
+- [x] **`einstellungen/export.py`**: vollständige YAML aller wirksamen Abschnitte in der
   Reihenfolge der Beispielkonfiguration. Unbekannte Datei-Abschnitte werden übernommen, die
   Betriebsabschnitte aus der Datei ebenfalls, damit die Ausgabe eine vollständige Datei ist.
   - Je Abschnitt steht ein Kommentar mit der Herkunft („# elster: Datenbank, Version 4 vom
@@ -2692,6 +2706,70 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_export_ist_gueltiges_yaml_ohne_anker`
   - `::test_herkunft_als_kommentar`
   - `::test_ziel_wird_nicht_ueberschrieben`
+
+  **Umgesetzt (P4c, abe84aa · 6b1fbf1 · f3a52c5 · bcf83ee)** — Abweichungen und Ergänzungen
+  (der Code gilt):
+  - **Schnittstelle** wie geplant: `exportiere(s, pfad) -> str`, dazu `REIHENFOLGE` (die
+    Abschnitte der Beispielkonfiguration samt der dort auskommentierten `einstellungen` und
+    `gesellschaften`; Strukturtest gegen `config/accounti.example.yaml`). Danach weitere
+    Abschnitte des Inventars (`bwa`), dann unbekannte der Datei in ihrer Reihenfolge.
+    `exportiere` steht in `test_lader_umbau.KEIN_LADER` (liest `lies_abschnitt`, ist kein
+    Lader).
+  - **Welche Abschnitte:** Version der Datenbank immer; Datei, festgelegt und Betrieb nur, wenn
+    die Datei den Abschnitt hat (ein leerer wäre für die Lader ein anderer als ein fehlender);
+    `einrichtung` (nur Datenbank) bleibt dort, nur eine Kommentarzeile „… nur in der Datenbank
+    (Einrichtung der Oberfläche), nicht exportiert“.
+  - **Herkunft** als Text von `pruefung.Herkunft` (Skizze 7) ohne `abweichend` (das lädt die
+    Modelle; der Export zeigt ohnehin den wirksamen Stand). Unbekannte: „… Datei P
+    (unbekannter Abschnitt, übernommen)“. Hinweise (je Feld eine Zeile „# pfad: …“) stehen
+    unter der Herkunftszeile, über dem Abschnitt. Jede Kommentarzeile ist maskiert
+    (`anzeige.maskiere`, dazu U+2028/U+2029, Surrogate, U+FFFE/FFFF).
+  - **Geheimfelder** (`inventar.GEHEIMFELDER`): ein Wert mit `${VAR}` der Datei bleibt (er geht
+    dem Geheimnis vor). Sonst — Geheimnis der Datenbank gesetzt oder Klartext in der Datei —
+    `${ACCOUNTI_GEHEIMNIS_<PFAD>}` mit „Wert als Umgebungsvariable … bereitstellen“ (bei einem
+    Geheimnis der Datenbank: „oder die Zeile löschen: dann gilt das Geheimnis der Datenbank“);
+    fehlende Ebenen werden angelegt, eine andere Ebene bleibt unberührt (dann nur der Hinweis).
+    Ohne gesetztes Geheimnis kein Platzhalter (der Lader nähme eine fehlende Variable sonst
+    als Fehler). `elster.pin` steht nie da (ein Schlüssel `pin` fällt weg), nur der Hinweis auf
+    `elster.eric.pin_datei` + `accounti elster pin` bzw. `einstellungen geheimnis setzen`.
+  - **Ergänzung (fail-closed):** Auch unter Schlüsseln, die nach Geheimnis klingen (Muster wie
+    `json_http._GEHEIM`, dazu „kennwort“, „geheim“; außer `passwort_mindestlaenge`,
+    `cookie_sicher`) und in allem darunter wird ein Wert zum Platzhalter — auch in unbekannten
+    Abschnitten; Platzhalter (`${VAR}`, `{zugang}`, mit festem Präfix wie „Bearer “) und
+    Wahrheitswerte bleiben. Jede Adresse mit `://` (nicht nur `database` und Registry) geht
+    durch `ohne_passwort(…, platzhalter=True)`, dazu `***` für Token-Parameter der Abfrage
+    (`token`, `api_key`, `secret`, `sig`, …), Hinweis „Passwort ergänzen oder ${VAR}“.
+  - **Registry:** `gesellschaften` hat auf `main` `systemdatenbank` und `eintraege: {kürzel:
+    {datenbank, …}}` (keine Liste wie im Plan, „`gesellschaften[].datenbank`“); beide gehen
+    durch `ohne_passwort`.
+  - **`ohne_passwort` gehärtet** (`betrieb/kontext.py`): schwärzt bis zum letzten „@“ (ein
+    unkodiertes @, ?, # oder / im Passwort ließ mit `[^@]*` dessen Rest stehen) und
+    `password=` der Abfrage; `platzhalter=True` lässt ein Passwort stehen, das nur `${VAR}`
+    ist. Wirkt auch in `gesellschaft zeigen`, `sicherung` und `db upgrade` (dort nur sicherer).
+  - **YAML:** `SafeDumper` ohne Aliase (geteilte Objekte der Datei ausgeschrieben); Texte mit
+    Steuer-, Bidi- oder Umbruchzeichen in doppelten Anführungszeichen, Bidi als `\uXXXX`
+    (PyYAML schreibt sie mit `allow_unicode` sonst roh, U+2028 sogar in einfachen
+    Anführungszeichen); bleibt doch eins stehen, bricht der Export ab. Ein Anker der Datei,
+    der auf sich selbst verweist, ist eine Meldung ohne Werte, ebenso zu tiefe Verschachtelung.
+  - **CLI:** ohne Rechteprüfung wie `zeigen` (D12). `--ziel` legt die Datei mit `O_EXCL` und
+    `0600` an (folgt keinem Link); `--ueberschreiben` schreibt über `tempfile.mkstemp`
+    daneben und `os.replace`; `--ueberschreiben` ohne `--ziel` ist ein Fehler. Meldungen gehen
+    nach stderr (`_fehler(…, err=True)`, `_sitzung(…, err=True)`), stdout trägt nur das YAML;
+    jeder Fehler Exit 1 ohne Traceback.
+  - **G-N5:** Die Downgrade-Meldung der Migration nennt jetzt auch „accounti einstellungen
+    export --ziel DATEI“ (`test_migration_einstellungen.py`, beide Downgrade-Tests).
+  - **Tests** (`tests/test_einstellungen_export.py`, 24): die sechs des Plans; der Rundlauf
+    setzt Versionen in `mandant`, `elster` (Periodenwert und `vier_augen` aus Schritt 11) und
+    `zahlung` sowie Geheimnisse (SMTP, LLM, PIN), lädt alle `inventar.LADER` vor und nach dem
+    Export (gegen dieselbe und eine leere Datenbank) und vergleicht die Modelle ohne
+    Geheimfelder, die wirksamen Geheimnisse (`Modell or geheimnis()`) mit gesetzter
+    Umgebungsvariable. Dazu Klartext, Steuerzeichen, Reihenfolge, Festlegung, Anker auf sich
+    selbst, Zwischendatei, CLI (stdout, `--ziel`, Fehlerwege, Hilfe, Registry mit `-g`),
+    `ohne_passwort` (7 Fälle). TDD: rot gegen einen Stummel (`exportiere` → `""`, CLI „No
+    such command“), die nach dem Code ergänzten Fälle mit Mutationsprobe (25 Mutanten, alle
+    rot; zwei überlebten zuerst und führten zu schärferen Tests: Bidi ohne weiteres
+    Steuerzeichen, Klartext in `webhook.url`).
+  - **Offen (Schritt 17):** die Doku-Bausteine zu `export` (README, CHANGELOG, `docs/betrieb.md`).
 
 ### Schritt 15 — Verfahrensdokumentation zum Stichtag (A51) · P4c
 
@@ -2760,7 +2838,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Protokollausgabe stehen. *P4c (2bf0fee):*
   `::test_vier_augen_steuer_ohne_werte_im_protokoll` — erste Freigabe, abgewiesene zweite
   derselben Person, `--von` mit anderem Namen, verweigerte und gelungene Abgabe (USt-VA und
-  Dauerfristantrag): keine Steuernummer, IBAN, Beträge, Namen der Freigebenden.
+  Dauerfristantrag): keine Steuernummer, IBAN, Beträge, Namen der Freigebenden. *P4c
+  (6b1fbf1):* `einstellungen export` auf stdout, mit `--ziel` und abgewiesen (Datei gibt es)
+  im selben Test — die Werte stehen im Export, nicht im Protokoll.
 - [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
