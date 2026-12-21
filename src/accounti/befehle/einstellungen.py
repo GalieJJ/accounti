@@ -844,7 +844,8 @@ def bestaetigen(
 
     ergebnis = _schreibe(db, config, recht, aktion)
     _zeile(f"[green]Antrag {nr} bestätigt[/green]")
-    _gib_aus(ergebnis, False, db)
+    # die Versionen tragen den Antrag; ein neuer ist er nicht (Probe P4c)
+    _gib_aus(ergebnis.model_copy(update={"antrag": None}), False, db)
 
 
 @antraege_befehl.command("ablehnen")

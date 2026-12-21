@@ -1001,6 +1001,9 @@ def test_antrag_bestaetigen_zweite_person(welt, monkeypatch):
     assert "zahlung.vier_augen: true → false" in vor_dem_code
     assert f"Hash: {antrag.inhalt_hash[:12]}" in vor_dem_code
     assert "Antrag 1 bestätigt" in text(r) and "zahlung: Version 1" in text(r)
+    # der bestätigte Antrag ist kein neuer (Probe P4c: „Antrag 1 angelegt — …“)
+    nach_dem_code = r.output.split("Einmalcode für bert")[1]
+    assert "angelegt" not in nach_dem_code and "bestätigen:" not in nach_dem_code
     (v,) = welt.versionen("zahlung")
     assert v.daten["vier_augen"] is False
     assert (v.person, v.quelle, v.antrag_id) == ("anna", "antrag", 1)
