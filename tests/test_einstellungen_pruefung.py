@@ -422,6 +422,20 @@ def test_empfehlung_vier_augen(u, anzahl, elster, empfohlen):
     assert not any("Vier-Augen" in b.text for b in u.befunde())
 
 
+ELSTER_FESTGELEGT = "einstellungen: {festgelegt: [elster]}\n"
+
+
+def test_keine_empfehlung_wenn_die_version_einschaltet(u):
+    """Nachprüfung P4c, Einordnung a): Die Empfehlung liest den Schalter wie Freigabe
+    und Abgabe (``wirksamer_schalter``). Legt die Datei ``elster`` mit ``vier_augen:
+    false`` fest, schaltet die Datenbank-Version ihn trotzdem ein — keine Empfehlung
+    „einschalten“."""
+    u.setze("elster.vier_augen", True)
+    u.konfig(MANDANT + "elster: {vier_augen: false}\n" + ELSTER_FESTGELEGT)
+    befunde = u.befunde(berechtigte=lambda recht: 2)
+    assert not [b for b in befunde if "Vier-Augen" in b.text]
+
+
 def test_vollstaendig_false_nennt_felder(u):
     u.konfig("")
     with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:

@@ -1341,7 +1341,11 @@ def _befunde_empfehlung(
 ) -> list[Befund]:
     """Empfehlung „Vier-Augen für Steuermeldungen“ (A125): Haben mindestens zwei
     aktive Benutzer ``STEUER_FREIGEBEN`` und ist der Schalter aus — ein Hinweis.
-    accounti schaltet nie selbst ein; ohne Zählung keine Empfehlung."""
+    accounti schaltet nie selbst ein; ohne Zählung keine Empfehlung. Der Schalter wie
+    für Freigabe und Abgabe (``wirksamer_schalter``; Nachprüfung P4c, Einordnung a):
+    Legt die Datei ``elster`` mit ``vier_augen: false`` fest und schaltet ihn eine
+    Datenbank-Version ein, ist er an."""
+    from accounti.elster.freigabe import wirksamer_schalter
     from accounti.models.auth import Recht
 
     if berechtigte is None:
@@ -1351,10 +1355,10 @@ def _befunde_empfehlung(
         return []
     try:
         with pruefmodus():
-            an = bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
+            geladen = bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
     except KonfigurationError:
         return []  # einen ungültigen Abschnitt meldet die Gültigkeitsprüfung
-    if an:
+    if wirksamer_schalter(geladen).an:
         return []
     return [
         Befund(
