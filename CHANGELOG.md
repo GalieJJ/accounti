@@ -28,8 +28,10 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Konfiguration, weist `pruefen` darauf hin („elster.vier_augen kommt nur aus der
   Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config ihn
   übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true --grund …“,
-  bei festgelegtem `elster` dazu „(dafür elster vorübergehend aus einstellungen.festgelegt
-  nehmen)“; Exit 0). Eine Freigabe von vor dem Einschalten zählt nicht (sie trägt keinen
+  bei festgelegtem `elster` dazu der Weg je Art der Festlegung: „(dafür elster vorübergehend
+  aus einstellungen.festgelegt nehmen)“ bzw. bei `einstellungen.quelle: datei` „(dafür
+  einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+  frei)“, bei beidem beide Stellen; Exit 0). Eine Freigabe von vor dem Einschalten zählt nicht (sie trägt keinen
   Vermerk). Ohne Schalter genügt eine Freigabe wie bisher. **Eine Version des Schalters lässt
   sich nur verschärfen:** Schaltet ihn die Datenbank-Version ein, kann ihn keine
   Konfiguration abschalten — auch nicht, wenn sie den Abschnitt `elster` festlegt
@@ -553,7 +555,11 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   schwärzt accounti darin nur „schema://benutzer:passwort@“ ohne Leerraum; so bleiben zwei
   Formen stehen, die es vorher schwärzte: Leerraum im Benutzer und am Doppelpunkt
   („postgresql://mein user: geheim@h/db“) und Leerraum in Benutzer oder Passwort einer
-  Adresse mitten im Text („DB postgresql://mein user:geheim@h/db“) (P4c).
+  Adresse mitten im Text („DB postgresql://mein user:geheim@h/db“) (P4c). Ein Satz ist auch
+  ein Mahntext, dessen erster Doppelpunkt in einer Uhrzeit oder Nummer steht und hinter dem
+  ein „Wort: “ folgt („https://pay.firma.example — Hotline 08:00–18:00, Fragen:
+  a@firma.example“ bleibt, wie er ist); ohne „Wort: “ dahinter („… Tel. 089:1234, Mail
+  a@b.example“) wird wie bisher bis zum „@“ geschwärzt (P4c).
 - `einstellungen verlauf` und `einstellungen antraege` (auch `--json`) zeigen Passwörter in
   Adressen und Werte unter Schlüsseln, die nach Geheimnis klingen, als `***` — wie der Anhang
   der Verfahrensdokumentation (P4c).

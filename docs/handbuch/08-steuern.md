@@ -256,8 +256,10 @@ freigegeben haben (GoBD Rz. 100–102, internes Kontrollsystem).
    schaltet ihn ein), sagt `pruefen` „Hinweis elster: elster.vier_augen kommt nur aus der
    Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config
    ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true
-   --grund …“ (bei festgelegtem `elster` mit „(dafür elster vorübergehend aus
-   einstellungen.festgelegt nehmen)“) — dann wie in diesem Schritt als Version festhalten.
+   --grund …“ (bei festgelegtem `elster` mit dem Weg: „(dafür elster vorübergehend aus
+   einstellungen.festgelegt nehmen)“ bzw. bei `einstellungen.quelle: datei` „(dafür
+   einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+   frei)“) — dann wie in diesem Schritt als Version festhalten.
 
 2. **Erste Freigabe** — wie gewohnt, ohne `--von` (ohne Benutzer zählt der Anmeldename am
    Rechner):
@@ -709,7 +711,7 @@ und endet mit Fehler.
 | `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip ist `--von` Pflicht (mit Benutzern dazu der Einmalcode); nur mit `elster.vier_augen` zählt ohne `--von` die eigene Anmeldung. |
 | `… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben` | Die jüngste Freigabe entstand mit Schalter, er ist inzwischen aus: eine zweite Person gibt frei, oder neu freigeben (die neue Freigabe trägt). |
 | `Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten` | Hinweis: Die Konfiguration sagt `vier_augen: false` (festgelegt oder eigene `--config`), die Datenbank-Version an — es gilt an. Ausschalten nur per Antrag. |
-| `Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — …` (`einstellungen pruefen`) | Der Schalter steht nur in der Datei, keine Datenbank-Version schaltet ihn ein: mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als Version festhalten; legt die Datei `elster` fest, die Festlegung dafür vorübergehend aufheben. |
+| `Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — …` (`einstellungen pruefen`) | Der Schalter steht nur in der Datei, keine Datenbank-Version schaltet ihn ein: mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als Version festhalten; legt die Datei `elster` fest, die Festlegung dafür vorübergehend aufheben (`elster` aus `einstellungen.festgelegt` bzw. `einstellungen.quelle: datei` heraus — der Hinweis nennt die Stelle). |
 | `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
 | `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |

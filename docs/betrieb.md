@@ -272,6 +272,11 @@ bleiben Zugangsdaten mit Leerraum in Benutzer oder Passwort stehen („DB
 postgresql://mein user:geheim@h/db“). Umgekehrt gilt ein Port vor einem „@“ ohne Pfad oder
 im ersten Pfadabschnitt als Passwort („https://dav.example:8443/user@example.com/cal“ wird
 „https://dav.example:***@example.com/cal“) — ein Passwort mit „?“ oder „/“ sähe genauso aus.
+Ein Text, der mit einer Adresse beginnt, bleibt, wenn er sich als Satz liest — auch mit einer
+Uhrzeit oder Nummer vor dem ersten Doppelpunkt, solange danach ein „Wort: “ folgt
+(„https://pay.firma.example — Hotline 08:00–18:00, Fragen: a@firma.example“); ohne das
+(„https://firma.example — Tel. 089:1234, Mail a@b.example“) wird bis zum „@“ geschwärzt, mit
+Hinweis im Export.
 Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
 Version, ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst
 nicht lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`),
@@ -375,8 +380,10 @@ Schalter verlassen will, hält ihn mit `accounti einstellungen setzen elster.vie
 --grund "…"` als Version fest. Diesen Fall meldet `einstellungen pruefen` als Hinweis
 („elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne eingerichtete
 Benutzer kann eine eigene --config ihn übergehen; festhalten mit accounti einstellungen setzen
-elster.vier_augen true --grund …“; legt die Datei `elster` fest, mit „(dafür elster
-vorübergehend aus einstellungen.festgelegt nehmen)“; Exit 0). Zudem trägt eine erste
+elster.vier_augen true --grund …“; legt die Datei `elster` fest, mit dem Weg dorthin: „(dafür
+elster vorübergehend aus einstellungen.festgelegt nehmen)“, bei `einstellungen.quelle: datei`
+„(dafür einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle
+Abschnitte frei)“, bei beidem beide Stellen; Exit 0). Zudem trägt eine erste
 Freigabe, die
 unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
 eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem

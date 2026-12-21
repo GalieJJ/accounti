@@ -613,8 +613,10 @@ eingerichtete Benutzer übergeht es dann eine eigene `--config`. Als Version fes
 `accounti einstellungen setzen elster.vier_augen true --grund "…"`
 ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)). `einstellungen pruefen`
 weist auf diesen Fall hin („elster.vier_augen kommt nur aus der Konfiguration — …“); legt die
-Datei `elster` fest, nimmt man `elster` dafür vorübergehend aus `einstellungen.festgelegt`
-(sonst weist `setzen` ab: „in der Datei festgelegt (…) — dort ändern“).
+Datei `elster` fest, hebt man die Festlegung dafür vorübergehend auf — `elster` aus
+`einstellungen.festgelegt` nehmen bzw. `einstellungen.quelle: datei` herausnehmen (das gibt
+solange alle Abschnitte frei); sonst weist `setzen` ab: „in der Datei festgelegt (…) — dort
+ändern“. Danach die Festlegung wieder eintragen; die Version hält den Schalter.
 
 Ab der **ersten Version** eines Abschnitts in der Datenbank liest accounti die Datei für
 diesen Abschnitt nicht mehr — auch nicht für Felder, die erst später in die Datei kommen.
@@ -734,8 +736,12 @@ Hinweis mandant: die Datei weicht ab — es gilt Version 1 der Datenbank; übern
   Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true --grund …
   ```
 
-  Legt die Datei `elster` fest, steht dahinter „(dafür elster vorübergehend aus
-  einstellungen.festgelegt nehmen)“. Die Empfehlung kommt nur, wenn der Schalter für Freigabe
+  Legt die Datei `elster` fest, steht dahinter der Weg je Art der Festlegung: „(dafür elster
+  vorübergehend aus einstellungen.festgelegt nehmen)“, bei `einstellungen.quelle: datei`
+  „(dafür einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle
+  Abschnitte frei)“, bei beidem „(dafür einstellungen.quelle: datei und elster in
+  einstellungen.festgelegt vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+  frei)“. Die Empfehlung kommt nur, wenn der Schalter für Freigabe
   und Abgabe aus ist — schaltet ihn eine Datenbank-Version ein, empfiehlt `pruefen` nichts,
   auch wenn die Datei `vier_augen: false` festlegt.
 
@@ -1067,7 +1073,10 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
   postgresql://mein user:geheim@h/db“). Umgekehrt schwärzt er einen Port vor einem „@“ ohne
   Pfad oder im ersten Pfadabschnitt wie ein Passwort
   („https://dav.example:8443/user@example.com/cal“ wird
-  „https://dav.example:***@example.com/cal“).
+  „https://dav.example:***@example.com/cal“), ebenso einen Text, der mit einer Adresse
+  beginnt und dessen erster Doppelpunkt in einer Nummer steht, wenn danach kein „Wort: “
+  folgt („https://firma.example — Tel. 089:1234, Mail a@b.example“ wird
+  „https://firma.example — Tel. 089:***@b.example“; mit „…, Fragen: a@b.example“ bleibt er).
 - Hat ein Abschnitt eine Version in der Datenbank, wirkt eine spätere Änderung der Datei erst
   nach `einstellungen uebernehmen --aus-datei`; `pruefen` und der Start von `serve` zeigen die
   Abweichung.
