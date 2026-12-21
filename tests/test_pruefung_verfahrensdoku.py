@@ -911,6 +911,72 @@ def test_anhang_maskiert_freitext(tmp_path):
     assert "zahlung: Datenbank v1 vom 01.03.2026 (eva\\u202eX)" in _zeile(text, QUELLEN)
 
 
+def test_maskiert_freitext_an_allen_stellen(tmp_path, monkeypatch):
+    """Prüfung P4c tests-2: Jede Stelle mit Freitext zeigt Bidi-Zeichen als Escape —
+    Titel (Name aus einer Version), Rollen und Personen (2.4), gelernte Regel (wer
+    angelegt bzw. deaktiviert hat, Grund), Grund und Person einer wieder geöffneten
+    Periode (2.6), Person der Änderungshistorie (4) und Person und Grund einer
+    Änderung der Standards (Anhang)."""
+    from accounti.einstellungen.dienst import VORGANG_STANDARDS
+    from accounti.klassifikation.lernen import deaktiviere, lerne_regex
+    from accounti.pruefung.journal import schreibe
+    from accounti.pruefung.perioden import oeffne
+
+    monkeypatch.chdir(tmp_path)
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    config.write_text(
+        config.read_text("utf-8").replace(
+            "buchhaltung: [jan, erika]", '"buch\u202ehaltung": ["j\u202ean", erika]'
+        ),
+        encoding="utf-8",
+    )
+    _version(fabrik, "mandant", {"name": "Galerie\u202eDB"}, ALT)
+    with fabrik() as s:
+        lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "jan\u202eR")
+        alt = lerne_regex(s, "aral", "aral", "4530", "1200", 9, "eva")
+        deaktiviere(s, alt.id, "chef\u202eD", "Privat\u202eG")
+        schliesse(s, "2026-08", "erika")
+        s.commit()
+        oeffne(s, "2026-08", "erika\u202eO", "Grund\u202eP")
+        historie = schreibe(
+            s,
+            "verfahrensdoku_erstellt",
+            "verfahrensdoku",
+            "0123456789abcdef",
+            nachher={"datei": "vd.md"},
+            bezug="0123456789abcdef" * 4,
+            person="pruef\u202eH",
+        )
+        for vorher, nachher in ((None, 0.95), (0.95, 0.9)):  # Ausgang, Änderung
+            schreibe(
+                s,
+                VORGANG_STANDARDS,
+                "einstellungsstandard",
+                "llm",
+                vorher={"auto_buchen_schwelle": vorher},
+                nachher={"auto_buchen_schwelle": nachher},
+                grund="Programm\u202eS",
+                person="accounti\u202eS",
+            )
+        s.commit()
+        text = erzeuge(s, config)
+    engine.dispose()
+    assert historie is not None
+    assert "\u202e" not in text  # nirgends im Dokument
+    assert "# Verfahrensdokumentation — Galerie\\u202eDB" in text
+    assert "| buch\\u202ehaltung | j\\u202ean, erika |" in text
+    assert "| telekom | /telekom/ | beide | 4920 | 1200 | 9 | jan\\u202eR, " in text
+    assert "deaktiviert (chef\\u202eD: Privat\\u202eG)" in text
+    periode = _zeile(text, "| 2026-08 |")
+    assert "erika\\u202eO" in periode and periode.endswith("| Grund\\u202eP |")
+    assert "pruef\\u202eH" in _zeile(text, f"| {historie.nr} |")
+    assert (
+        "| llm | auto_buchen_schwelle | 0.95 → 0.9 | accounti\\u202eS | "
+        "Programm\\u202eS | Standard (Programmstand) | — |"
+    ) in _anhang(text)
+
+
 def test_anhang_maskiert_feldnamen(tmp_path, monkeypatch):
     """Prüfung P4c verhalten-4: Auch der Feldname im Anhang ist Freitext — ein
     Rollenname (Schlüssel, den der Dienst frei annimmt) mit Bidi- und Escape-Zeichen
