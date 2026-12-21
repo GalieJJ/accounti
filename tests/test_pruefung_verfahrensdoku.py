@@ -873,9 +873,17 @@ def test_anhang_schwaerzt_deutsche_namen_und_code(tmp_path):
 
 def test_anhang_maskiert_freitext(tmp_path):
     """Person, Grund und Werte stehen ohne Steuer- und Bidi-Zeichen im Dokument
-    (sichtbar als Escape, wie die CLI seit P4b); ``|`` bricht die Tabelle nicht."""
+    (sichtbar als Escape, wie die CLI seit P4b); ``|`` bricht die Tabelle nicht.
+    Auch die Kopfdaten des Unternehmens aus der Datei (Prüfung P4c tests-3)."""
     engine, fabrik = _fabrik(tmp_path)
     config = _konfig(tmp_path / "accounti.yaml")
+    kopf = (
+        'mandant:\n  name: "Galerie\u202eKG"\n  ust_id: "DE\u202e999"\n'
+        '  steuernummer: "12/\u202e345"\n'
+        '  anschrift: {strasse: "Weg\u202e3", plz: "24\u202e103", ort: "Ki\u202eel"}\n'
+    )
+    rest = config.read_text("utf-8").split("\nbuchhaltung:", 1)[1]
+    config.write_text(f"{kopf}buchhaltung:{rest}", encoding="utf-8")
     _version(
         fabrik,
         "zahlung",
@@ -890,6 +898,10 @@ def test_anhang_maskiert_freitext(tmp_path):
         text = erzeuge(s, config)
     engine.dispose()
     assert "\u202e" not in text and "\x1b" not in text  # nirgends im Dokument
+    assert "# Verfahrensdokumentation — Galerie\\u202eKG" in text
+    assert "- **Unternehmen:** Galerie\\u202eKG" in text
+    assert "- **Anschrift:** Weg\\u202e3, 24\\u202e103 Ki\\u202eel" in text
+    assert "- **USt-IdNr.:** DE\\u202e999 · **Steuernummer:** 12/\\u202e345" in text
     assert "freigeben dürfen chef\\u202eX" in text
     assert "erika\\u202eX" in _zeile(text, "| 2026-08 |")
     anhang = _anhang(text)

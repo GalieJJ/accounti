@@ -60,8 +60,8 @@ def _zelle(wert: object) -> str:
 def _frei(wert: object) -> str:
     """Freitext aus Datenbank oder Datei (Person, Grund, Name, Wert) für das Dokument:
     Steuer- und Bidi-Zeichen sichtbar als Escape (``anzeige.maskiere``, wie die CLI seit
-    P4b), ``|`` maskiert."""
-    return _zelle(maskiere(str(wert)))
+    P4b), ``|`` maskiert; ohne Wert ``—`` (wie ``_zelle``)."""
+    return _zelle(None if wert is None else maskiere(str(wert)))
 
 
 def _zellen(zeile: str) -> list[str]:
@@ -167,12 +167,13 @@ def _allgemein(d: _Doku) -> None:
     mandant = d.abschnitt("mandant")
     anschrift = mandant.get("anschrift") or {}
     d("## 1 Allgemeine Beschreibung", "")
+    # Freitext aus Datei oder Version — wie der Titel über _frei (Prüfung P4c tests-3)
     d(
-        f"- **Unternehmen:** {_zelle(mandant.get('name') or 'nicht eingerichtet')}",
-        f"- **Anschrift:** {_zelle(anschrift.get('strasse'))}, "
-        f"{_zelle(anschrift.get('plz'))} {_zelle(anschrift.get('ort'))}",
-        f"- **USt-IdNr.:** {_zelle(mandant.get('ust_id'))} · **Steuernummer:** "
-        f"{_zelle(mandant.get('steuernummer'))}",
+        f"- **Unternehmen:** {_frei(mandant.get('name') or 'nicht eingerichtet')}",
+        f"- **Anschrift:** {_frei(anschrift.get('strasse'))}, "
+        f"{_frei(anschrift.get('plz'))} {_frei(anschrift.get('ort'))}",
+        f"- **USt-IdNr.:** {_frei(mandant.get('ust_id'))} · "
+        f"**Steuernummer:** {_frei(mandant.get('steuernummer'))}",
     )
     buchhaltung = d.lade(lade_buchhaltung, "buchhaltung")
     if buchhaltung is not None:
