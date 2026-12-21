@@ -198,8 +198,10 @@ _NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 # Leerraum neben einem Doppelpunkt („Fragen: …“) — so schreibt man Sätze, keine
 # Zugangsdaten
 _SATZ = re.compile(r"\s:|:\s")
-# eine weitere Adresse nach Leerraum („https://a.example und https://b.example: …“)
-_WEITERE_ADRESSE = re.compile(r"\s[A-Za-z][A-Za-z0-9+.\-]*://")
+# eine weitere Adresse, die im Benutzer beginnt: ihr Schema am Ende des Benutzers
+# („https://a.example und https“ + „//b.example: …“, auch „—https“) — der Doppelpunkt
+# nach dem Benutzer ist ihr eigener
+_SCHEMA_AM_ENDE = re.compile(r"(?<![\w+.\-])[A-Za-z][A-Za-z0-9+.\-]*\Z")
 # ein Satz-Doppelpunkt nach einem weiteren Wort („08:00–18:00, Fragen: …“) — nicht
 # direkt hinter dem ersten Wort wie in „Kennwort: Sommer“
 _SATZ_NACH_EINEM_WORT = re.compile(r"\s[^\s:]+(?:\s:|:\s)")
@@ -217,8 +219,10 @@ def _ganze_adresse(kern: str) -> int | None:
     - Leerraum im Benutzer und Leerraum direkt am Doppelpunkt zwischen Benutzer und
       Passwort („https://pay.example — Fragen: a@firma.example“; Grenze: so liest
       sich auch „mein user: geheim@rechner“);
-    - in den Zugangsdaten steht nach Leerraum eine weitere Adresse („https://a.example
-      und https://b.example: Fragen an x@y.example“);
+    - Leerraum im Benutzer, und der Doppelpunkt nach dem Benutzer beendet das Schema
+      einer weiteren Adresse („https://a.example und https://b.example: Fragen an
+      x@y.example“; „ schema://“ erst im Passwort macht keinen Satz — Nachprüfung der
+      Nachbesserung P4c, r3-n2: „u:Gx71 https://x@rechner“ ist eine Adresse);
     - Leerraum im Benutzer, der Doppelpunkt nach dem Benutzer steht in einer Zahl
       (Ziffer dahinter: Uhrzeit, Telefon, „Ref:4711“), und im Passwort ohne „@“ folgt
       nach einem weiteren Wort ein Satz-Doppelpunkt („https://pay.example — Hotline
@@ -255,7 +259,11 @@ def _ganze_adresse(kern: str) -> int | None:
     if (
         satz_dahinter
         or (am_trenner and leer_im_benutzer)
-        or _WEITERE_ADRESSE.search(zugang) is not None
+        or (
+            leer_im_benutzer
+            and passwort.startswith("//")
+            and _SCHEMA_AM_ENDE.search(benutzer) is not None
+        )
         or (leer_im_benutzer and satz_hinter_zahl)
     ):
         return None

@@ -736,6 +736,9 @@ UNVERAENDERT = (
     "https://firma.example — Öffnungszeiten 08:00–16:00 — Kontakt: info@firma.example",
     "https://firma.example — Tel. 089:1234, Fragen: info@firma.example",
     "https://firma.example Ref:4711, Fragen: info@firma.example",
+    # r3-n2: die weitere Adresse beginnt im Benutzer — der Doppelpunkt nach dem
+    # Benutzer beendet ihr Schema, auch ohne Leerraum direkt davor
+    "https://a.example —https://b.example: Fragen an x@y.example",
 )
 # (Adresse, geschwärzt) — das Passwort der Zugangsdaten und Abfrageparameter mit
 # Passwort-Bedeutung (Schlüssel %-dekodiert, ohne Groß-/Kleinschreibung)
@@ -814,6 +817,15 @@ GESCHWAERZT = (
         "Text mit https://u:***@h.example/x drin",
     ),
     ("Bitte https://u:pw?x@h.example/x", "Bitte https://u:***@h.example/x"),
+    # Nachprüfung der Nachbesserung (Runde 3), r3-n2: „ schema://“ im Passwort macht
+    # keinen Satz — eine weitere Adresse nur, wenn der Doppelpunkt nach dem Benutzer
+    # ihr Schema beendet
+    ("postgresql://u:Gx71 https://x@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u://Ge heim@h/db", "postgresql://u:***@h/db"),
+    (
+        "postgresql://mein user:Ge heim imap://x@h/db",
+        "postgresql://mein user:***@h/db",
+    ),
     # im Zweifel die Adresse (fail-closed): eher zu viel geschwärzt als ein Teil
     # des Passworts stehen gelassen
     ("https://u:p w@h.example/x — Fragen: a@b.example", "https://u:***@b.example"),
