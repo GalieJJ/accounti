@@ -741,7 +741,9 @@ endet es mit Exit 1 („Konfigurationsdatei … nicht gefunden — nichts zu üb
 Jede Änderung ist eine neue Version mit Person, Zeitpunkt, Quelle und Grund; nichts wird
 überschrieben oder gelöscht. Die Versionen eines Abschnitts bilden eine Hash-Kette, und jede
 steht zusätzlich im [Journal](09-abschluss-und-gobd.md#journal) (`einstellung_geaendert`, nur
-die geänderten Felder, Geheimnisse nie). Sie laufen in der Sicherung mit und gelten als
+die geänderten Felder, Geheimfelder nie — ein Passwort in einer Adresse oder ein Wert unter
+einer Kopfzeile wie `X-Zugang` steht dort, wie er gespeichert wurde; `verlauf` zeigt ihn als
+`***`). Sie laufen in der Sicherung mit und gelten als
 Organisationsunterlagen (10 Jahre, § 147 Abs. 1 Nr. 1 AO).
 
 ```bash
@@ -1036,7 +1038,8 @@ Alles Weitere — Docker, Versionsvermerk, Sonderfälle — in
   nach `einstellungen uebernehmen --aus-datei`; `pruefen` und der Start von `serve` zeigen die
   Abweichung.
 - Die Sperre für abgeschlossene Zeiträume kennt keine Meldungen, die außerhalb von accounti
-  abgegeben wurden ([Verlauf und Sperren](#verlauf-und-sperren)).
+  abgegeben wurden, und gilt nur für Datenbank-Versionen, nicht für Abschnitte aus der Datei
+  ([Verlauf und Sperren](#verlauf-und-sperren)).
 - Meldepflichtige Änderungen (Bankverbindung, IBAN des Finanzamts, Auftraggeber, Kontrollen
   des Zahlungsverkehrs, `elster.vier_augen`) zeigt die CLI nur der handelnden Person an; eine
   Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).

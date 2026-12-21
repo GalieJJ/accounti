@@ -448,6 +448,9 @@ attrappe`) prüft und testet nur, sie gibt nie ab. Mit `elster.vier_augen: true`
 Voranmeldung und Dauerfristantrag zwei Freigaben derselben Werte von zwei Personen (mit Benutzern
 je mit Einmalcode, ohne Benutzer der Anmeldename am Rechner — `--von` zählt dann nicht);
 einschalten lässt sich der Schalter mit Benutzern nur, wenn es zwei Personen mit dem Recht gibt.
+Schaltet ihn die Datenbank-Version ein, kann ihn keine Konfiguration abschalten (auch keine
+eigene `--config`), nur ein bestätigter Antrag; eine erste Freigabe unter dem Schalter trägt nie
+allein eine Abgabe.
 
 ### Marktplätze und DATEV-Übergabe
 

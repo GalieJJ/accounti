@@ -291,7 +291,8 @@ Wer als Person zählt:
 | ohne Benutzer | Anmeldename des **Betriebssystems** | `--von` und `ACCOUNTI_BENUTZER` zählen nicht; ein `--von` mit anderem Namen ist ein Fehler |
 
 Dieselbe Person ein zweites Mal wird abgewiesen („anna hat bereits freigegeben — eine zweite
-Person muss freigeben“). Eine Freigabe von **vor** dem Einschalten zählt nicht mit; ändern sich
+Person muss freigeben“) — vor der Abfrage des Einmalcodes, der Code bleibt unverbraucht (auch
+beim Dauerfristantrag). Eine Freigabe von **vor** dem Einschalten zählt nicht mit; ändern sich
 die Werte zwischen den beiden Freigaben, beginnt es von vorn. Der Dauerfristantrag geht genauso
 (`ustva dauerfrist --jahr 2027 … --freigeben` durch beide Personen, dann `--uebermitteln`).
 

@@ -140,8 +140,9 @@ des Wirtschaftsjahrs; im ersten Jahr mit accounti von Hand (`abschluss eroeffnun
 **Export (Einstellungen)** — Der wirksame Stand aller Abschnitte als eine YAML
 (`accounti einstellungen export`), Rückweg von der Datenbank zur Datei: mit
 `einstellungen: {quelle: datei}` ergibt sie dieselben Werte. Geheimnisse stehen nur als
-`${…}` darin ([Kapitel 2](02-einrichtung.md#export--der-rückweg-zur-datei)). Nicht zu
-verwechseln mit dem DATEV-Export (`export datev`).
+`${…}` darin ([Kapitel 2](02-einrichtung.md#export--der-rückweg-zur-datei)). Für Abschnitte
+aus der Datei gibt es danach keinen Versionsverlauf und keine Sperren abgeschlossener
+Zeiträume. Nicht zu verwechseln mit dem DATEV-Export (`export datev`).
 
 ## F
 
@@ -446,7 +447,8 @@ zusätzlich eine Pauschale von 40 € (§ 288 Abs. 5 BGB).
 für Zahlungsläufe (`zahlung.vier_augen`) und für Steuermeldungen — USt-VA und
 Dauerfristantrag, zwei Freigaben derselben Werte (`elster.vier_augen`,
 [Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)) — schaltbar; aktiv lässt es
-sich nur über einen [Antrag](#a) mit zweiter Person abschalten.
+sich über einen [Antrag](#a) mit zweiter Person abschalten. Schaltet die Datenbank-Version
+den Schalter für Steuermeldungen ein, kann eine Konfigurationsdatei ihn nicht abschalten.
 
 **Vorschlag** — Kontierung, die accounti selbst gefunden hat, mit Sicherheit und
 Begründung (aus Beleg, Kontakt, Regel oder KI); wird erst mit der [Freigabe](#f) endgültig.

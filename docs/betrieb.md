@@ -262,8 +262,11 @@ wie `password`, `sslpassword` oder `token`; in einem Freitext nur
 wie IBAN und Steuernummer stehen darin wie in `einstellungen zeigen` — die Datei ist so
 vertraulich wie die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte `0600`, folgt keinem Link);
 eine vorhandene ersetzt `--ueberschreiben` in einem Schritt. Eine Rechteprüfung gibt es nicht,
-wie bei `zeigen`. **Grenze:** Ein Geheimnis unter einem neutralen Feld ohne Adressform (etwa
-ein Kennwort im Host) erkennt der Export nicht.
+wie bei `zeigen`. Der Kopf des Exports sagt, was danach für Abschnitte aus der Datei gilt:
+kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume, keine Meldepflicht; und dass
+die Datei `elster.vier_augen` nur einschalten kann. **Grenze:** Ein Geheimnis unter einem
+neutralen Feld ohne Adressform (etwa ein Kennwort im Host) oder unter einem neutralen
+Schlüssel (etwa `access_code`) erkennt der Export nicht.
 Fehler in `pruefen` (Hash-Kette, Version oder Antrag ohne Journaleintrag, Platzhalter in einer
 Version, ungültige Version) ergeben Exit 1; Warnungen und Hinweise nicht. Ist die Datei selbst
 nicht lesbar (YAML, Tippfehler in `einstellungen.festgelegt` oder `einstellungen.quelle`),
@@ -308,7 +311,11 @@ zuerst Abschnitt … reparieren (accounti einstellungen pruefen)“). Ist
 Wirtschaftsjahr liegen könnte. **Grenze:** Die Sperre kennt nur, was in accounti freigegeben,
 übermittelt, festgeschrieben oder abgeschlossen ist — extern abgegebene Zeiträume (etwa
 Voranmeldungen der Steuerkanzlei vor der Umstellung auf accounti) kennt sie nicht. Einen
-Wechsel deshalb mit `--ab` ab dem ersten Zeitraum setzen, für den er gelten soll.
+Wechsel deshalb mit `--ab` ab dem ersten Zeitraum setzen, für den er gelten soll. **Grenze:**
+Geprüft wird beim Schreiben einer Datenbank-Version. Für Abschnitte aus der Datei — nie
+übernommen, festgelegt oder nach dem Rückweg über `export` — gibt es keinen Versionsverlauf,
+keine Sperre und keine Meldepflicht: Wer dort einen gesperrten Periodenwert ändert, ändert ihn
+rückwirkend, und weder `pruefen` noch `ustva` merken das.
 
 **Bestätigung.** Mit eingerichteten Benutzern braucht jede Änderung in der CLI die Rolle
 `verwalter` und den Einmalcode (`ACCOUNTI_EINMALCODE` für Skripte); ein Fachfehler kommt vor
@@ -336,8 +343,9 @@ Code gefragt wird), ohne Benutzer der Anmeldename am Rechner — `--von` zählt 
 anderer Name ist ein Fehler, und die zweite Person meldet sich selbst an. Einschalten
 (`einstellungen setzen elster.vier_augen true --grund …`) ist K2 und geht mit Benutzern nur,
 wenn es zwei aktive Personen mit `steuer_freigeben` gibt — sonst bliebe jede Meldung vor der
-Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt. Ausschalten
-ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
+Frist hängen; `einstellungen pruefen` empfiehlt den Schalter, sobald es sie gibt (ist die
+Systemdatenbank nicht lesbar, sagt ein Hinweis „Systemdatenbank nicht lesbar —
+Vier-Augen-Empfehlung nicht geprüft“, Exit 0). Ausschalten ist ein Antrag. Eine Freigabe von vor dem Einschalten zählt nicht mit. Unabhängig vom Schalter
 verbraucht eine erfolgreiche Abgabe jede Freigabe derselben Werte bis zur genutzten — eine
 ältere, doppelte Freigabe trägt keine zweite Abgabe. **Die Konfiguration kann den Schalter nur
 einschalten:** Freigabe und Abgabe nehmen ihn an, wenn ihn der geladene Stand (Datei, Umgebung
@@ -346,8 +354,9 @@ Datei den Abschnitt festlegt (`einstellungen.quelle: datei`, `festgelegt: [elste
 die Konfiguration der Gesellschaft oder eine eigene `--config`, mit oder ohne Registry. Die CLI
 sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine
 Konfiguration kann es nur einschalten“; ist die Datenbank-Version nicht lesbar, gilt der
-Schalter als an. Abschalten geht nur über eine Datenbank-Version, also den Antrag (K3) — bei
-festgelegtem Abschnitt die Festlegung dafür kurz aufheben. Zudem trägt eine erste Freigabe, die
+Schalter als an. Schaltet ihn die Datenbank-Version ein, geht Abschalten nur über eine neue
+Version, also den Antrag (K3) — bei festgelegtem Abschnitt die Festlegung dafür kurz
+aufheben. Gibt es keine Datenbank-Version von `elster`, gilt der Wert der Datei wie bisher. Zudem trägt eine erste Freigabe, die
 unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
 eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem
 Abschalten von elster.vier_augen neu freigeben“): Nach dem Abschalten trägt eine neue Freigabe.
@@ -534,21 +543,27 @@ Zusatz „(ungeprüft)“, sobald die Datenbank zu einer Benutzerverwaltung geh�
   `sperre`, `iban-klaeren`, `abgleichen`, `sepa` und `stornieren` sowie die Befehle aus
   Baustein 7 (siehe oben). `buchung storniere`, `korrigiere`, `lerne`, `bestaetige`,
   `regeln deaktivieren`, `regeln uebernehmen`, `kasse anfangsbestand/buchen/storno`,
-  `periode schliessen/oeffnen`, `ustva freigeben`, `zahlung freigeben` und `belege
-  freigeben` führen die Aktion nach der Rechteprüfung zuerst zur Probe aus (zurückgerollt)
-  und bestätigen den Code erst danach — ein fachlicher Fehler (Storno-Datum vor der Buchung,
-  Soll = Haben, ungültiges Muster, Prüfregel, unbekannte Regel, kaputte Regeldatei, Kasse im
-  Minus, Monat schon festgeschrieben, Zeitraum unverständlich, USt-VA gesperrt, unbekannter
-  Zahlungslauf oder Beleg) verbraucht ihn nicht, wie im Browser (dort auch bei der Freigabe
-  von Zahlungslauf und USt-VA); ein `regeln uebernehmen`, das nichts übernähme, endet vor dem
-  Code. Die übrigen Befehle prüfen nach dem Code (siehe Grenzen im Plan).
+  `periode schliessen/oeffnen`, `ustva freigeben`, `ustva dauerfrist --freigeben`, `zahlung
+  freigeben` und `belege freigeben` führen die Aktion nach der Rechteprüfung zuerst zur Probe
+  aus (zurückgerollt) und bestätigen den Code erst danach — ein fachlicher Fehler
+  (Storno-Datum vor der Buchung, Soll = Haben, ungültiges Muster, Prüfregel, unbekannte Regel,
+  kaputte Regeldatei, Kasse im Minus, Monat schon festgeschrieben, Zeitraum unverständlich,
+  USt-VA gesperrt, Voranmeldungen des Vorjahres fehlen, mit Vier-Augen-Prinzip dieselbe
+  Person ein zweites Mal, unbekannter Zahlungslauf oder Beleg) verbraucht ihn nicht, wie im
+  Browser (dort auch bei der Freigabe von Zahlungslauf und USt-VA); ein `regeln uebernehmen`,
+  das nichts übernähme, endet vor dem Code. Die übrigen Befehle prüfen nach dem Code (siehe Grenzen im Plan).
   Der Einmalcode lässt sich in
   der CLI nicht abschalten: `auth`-Werte aus `--config`/`ACCOUNTI_KONFIG` wirken dort
   höchstens strenger als der Standard (`einmalcode_bestaetigung: false` gilt nur im
   Browser), Sperrwerte gar nicht.
 - **Bindung an Gesellschaft und Systemdatenbank:** Mit Registry gelten für Freigaben
   Datenbank und Konfiguration der gewählten Gesellschaft — ein abweichendes `--db` oder
-  `--config` wird abgewiesen. Jede Gesellschafts-Datenbank trägt einen Merker
+  `--config` wird abgewiesen. Das prüft nur ein Befehl mit Rechteprüfung; die Abgabe
+  (`ustva uebermitteln`, `ustva dauerfrist --uebermitteln`) und alle Anzeigen prüfen keine
+  Rechte und damit auch `--config` nicht — wer sie aufrufen kann, handelt als Betreiber.
+  `elster.vier_augen` schützt dort, dass eine Konfiguration ihn nur einschalten kann
+  (Datenbank-Version oder Datei, siehe „Vier-Augen für Steuermeldungen“), die gemeldeten
+  Werte schützt die Freigabe. Jede Gesellschafts-Datenbank trägt einen Merker
   (`auth_merker`, Schlüssel `benutzerverwaltung`), zu welcher Systemdatenbank und
   Gesellschaft sie gehört; `benutzer anlegen` setzt ihn für alle Gesellschaften der
   Registry, `benutzer rolle` und jede Prüfung für die gewählte. Zeigt

@@ -231,8 +231,11 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
 
 accounti prüft Zeitraum, Werte und Befunde, bevor es den Code verbraucht; ein fachlicher
 Fehler kostet keinen Code. Mit `elster.vier_augen: true` meldet die erste Freigabe „Erste
-Freigabe von … — das Vier-Augen-Prinzip verlangt eine zweite Person.“; eine zweite Person
-gibt dieselben Werte mit ihrem eigenen Code frei, dieselbe Person ein zweites Mal wird
+Freigabe von … — das Vier-Augen-Prinzip verlangt eine zweite Person.“ (legt die
+Konfiguration des Servers `elster` mit `vier_augen: false` fest und schaltet ihn die
+Datenbank-Version ein: „… das Vier-Augen-Prinzip (Datenbank-Version, die Konfiguration kann
+es nur einschalten) verlangt eine zweite Person.“); eine zweite Person gibt dieselben Werte
+mit ihrem eigenen Code frei, dieselbe Person ein zweites Mal wird
 abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)). Die
 Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Die Anzeige der Werte und des
 Stands „1 von 2 Freigaben“ auf der Freigabeseite ist **geplant** (P2).

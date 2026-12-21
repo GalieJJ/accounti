@@ -123,7 +123,9 @@ die maßgebliche Liste steht in der Verfahrensdokumentation.
   Ein-Personen-Betriebe abschaltbar, `zahlung.ersteller_darf_freigeben`); wer bucht, öffnet
   keine Festschreibung. Zahlungsläufe (`zahlung.vier_augen`) und Steuermeldungen
   (`elster.vier_augen`, [Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen))
-  lassen sich zusätzlich an zwei Personen binden.
+  lassen sich zusätzlich an zwei Personen binden; schaltet die Datenbank-Version den Schalter
+  für Steuermeldungen ein, kann ihn keine Konfiguration abschalten (auch keine eigene
+  `--config` in der CLI), nur ein bestätigter Antrag.
 - Bankzugänge, TOTP-Geheimnisse, Postfach-Passwörter und die Geheimnisse der Einstellungen
   (SMTP-Passwort, LLM-API-Schlüssel, Webhook-Adresse, ELSTER-PIN) liegen verschlüsselt in
   der Datenbank (Tresor-Schlüssel `ACCOUNTI_SCHLUESSEL`); API-Token nur als Hash.

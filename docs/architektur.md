@@ -344,8 +344,11 @@ Die Mechanik hinter den Prinzipien 6 und 7.
   Fassung mit Stichtag im Journal. Zu einem Stichtag (`--stichtag`, Standard heute) liest sie die
   Einstellungen der Datenbank der Sitzung bis zum Ende des Tages (`einstellungen.zum_stichtag`)
   und hängt die Änderungen der Einstellungen bis dahin an (`einstellungen.verlauf`, Journal
-  `einstellung_standards`); Benutzer, Mengen und Datei-Abschnitte nach heutigem Stand.
-  *(vorhanden)*
+  `einstellung_standards`); Benutzer, Mengen und Datei-Abschnitte nach heutigem Stand — ein
+  Abschnitt, den die Datei heute festlegt, obwohl zum Stichtag Versionen vorlagen, ist
+  gekennzeichnet (`_uebergangen`). Datenbanksystem aus dem Dialekt der Sitzung; Namen, Gründe,
+  Feldnamen und Kopfdaten über `anzeige.maskiere`, das PDF trennt Zeilen nur am
+  Zeilenumbruch. *(vorhanden)*
 
 Befehle: `accounti pruefen`, `nachfordern`, `journal`, `buchung`, `periode`,
 `verfahrensdoku`; `korrigiere`, `bestaetige`, `review` aus `cli.py` nutzen `storno.py`.
@@ -440,7 +443,7 @@ Die Rechenlogik liegt in `steuer/`; hier kommen Datensatz, Abgabe und Nachweis d
 - `uebermittlung.py` — Schnittstelle `Uebermittler` (`pruefe`, `sende`), `AttrappenUebermittler`, Auswahl: ERiC nur mit Bibliothek, Zertifikat und PIN-Datei. *(vorhanden)*
 - `eric.py` — ERiC über ctypes (Mt-API: Instanz, Zertifikat, `EricMtBearbeiteVorgang` mit EBV-8 zum Prüfen und EBV-6 zum Senden, Transferticket und PDF; Plugins aus `plugins2`). *(vorhanden, nicht gegen ELSTER erprobt)*
 - `pin.py` — Zertifikats-PIN mit dem Tresor aus `bank/` verschlüsselt in einer Datei außerhalb der Datenbank. *(vorhanden)*
-- `freigabe.py` — Freigabe durch einen Menschen, gebunden an den Hash der Formularwerte; eine erfolgreiche Abgabe verbraucht jede Freigabe derselben Werte bis zur genutzten (`unverbrauchte`). Mit `elster.vier_augen` zwei Personen (`person_fuer_freigabe`: Benutzer aus dem Einmalcode, sonst Anmeldename; Vermerk in `hinweise`), `stand_der_freigaben` für Anzeigen. *(vorhanden)*
+- `freigabe.py` — Freigabe durch einen Menschen, gebunden an den Hash der Formularwerte; eine erfolgreiche Abgabe verbraucht jede Freigabe derselben Werte bis zur genutzten (`unverbrauchte`). Mit `elster.vier_augen` zwei Personen (`person_fuer_freigabe`: Benutzer aus dem Einmalcode, sonst Anmeldename; Vermerk in `hinweise`), `stand_der_freigaben` für Anzeigen. Den Schalter nimmt `wirksamer_schalter`: geladener Stand ODER jüngste Datenbank-Version (`einstellungen.leser.datenbank_version`), eine Konfiguration kann ihn nur einschalten; eine erste Freigabe mit Vermerk trägt auch ohne Schalter nie allein (`offene_freigabe`). *(vorhanden)*
 - `protokoll.py` — Tabelle `steuermeldung_protokolle`: Datensatz, Ticket, Zeitpunkt, Ergebnis, Prüfbericht, Serverantwort; nur anfügen, Hash-Kette, SQLite-Trigger, Datensatz und PDF im Belegarchiv; `pruefe_protokoll()` findet Lücken, Änderungen und veränderte Archivdateien. Eine berichtigte Anmeldung tritt daneben. *(vorhanden)*
 - `zahllast.py` — Zahllast als Eigenbeleg, Buchung 1780 (SKR04 3820) an Kreditor „Finanzamt“ und offener Posten zur Abgabefrist, Erstattung als Forderung; Berichtigung bucht die Differenz und verrechnet sie mit dem offenen Posten; Sondervorauszahlung auf 1781/3830; `buche_fehlende` holt gescheiterte Buchungen nach. *(vorhanden)*
 - `ustva.py` — Ablauf vorbereiten → freigeben → übermitteln (Testmodus, Testfall, echt; Testmodus beim ersten Lauf, Attrappe nie echt; Testfall und Abgabe für ein Jahr erst ab dessen 01.01., deutscher Kalendertag). *(vorhanden)*
@@ -729,8 +732,12 @@ Export, die Verfahrensdokumentation zum Stichtag und Vier-Augen für Steuermeldu
   (`einstellungen export`, Rückweg zur Datei) in der Reihenfolge der Beispielkonfiguration, je
   Abschnitt die Herkunft als Kommentar; Geheimnisse als `${ACCOUNTI_GEHEIMNIS_…}`, Klartext in
   Geheimfeldern und unter Schlüsseln, die nach Geheimnis klingen, ebenso (`klingt_geheim`),
-  Passwörter und Token in Adressen geschwärzt (`ohne_zugang`); `geschwaerzt` macht dasselbe für
-  Werte, die angezeigt werden (Anhang der Verfahrensdokumentation). Kein Anker, kein Alias,
+  Passwörter und Token in Adressen geschwärzt (`ohne_zugang` über `betrieb.kontext.ohne_passwort`:
+  nur das Passwort der Zugangsdaten und Passwort- bzw. Token-Parameter, in Freitext nur
+  `schema://benutzer:passwort@`); `geschwaerzt` bzw. `geschwaerzt_im_feld` machen dasselbe für
+  Werte, die angezeigt werden (Anhang der Verfahrensdokumentation, `einstellungen verlauf`
+  und `antraege`). Der Kopf nennt die Grenzen der Datei (kein Verlauf, keine Sperren, keine
+  Meldepflicht). Kein Anker, kein Alias,
   Steuer- und Bidi-Zeichen nur als Escape.
 
 ## Datenmodell
