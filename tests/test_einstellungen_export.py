@@ -729,6 +729,13 @@ UNVERAENDERT = (
     # Nachprüfung P4c, code-m2: eine zweite Adresse („ https://…“) in den
     # vermeintlichen Zugangsdaten — ein Satz, keine Adresse mit Passwort
     "https://a.example und https://b.example: Fragen an x@y.example",
+    # Nachprüfung der Nachbesserung (Runde 3), r3-n1: der erste Doppelpunkt steht in
+    # einer Zahl (Uhrzeit, Telefon, „Ref:4711“), Leerraum davor, und dahinter folgt
+    # nach einem weiteren Wort ein Satz („…, Fragen: a@…“) — ein Text
+    "https://pay.firma.example — Hotline 08:00–18:00, Fragen: zahlung@firma.example",
+    "https://firma.example — Öffnungszeiten 08:00–16:00 — Kontakt: info@firma.example",
+    "https://firma.example — Tel. 089:1234, Fragen: info@firma.example",
+    "https://firma.example Ref:4711, Fragen: info@firma.example",
 )
 # (Adresse, geschwärzt) — das Passwort der Zugangsdaten und Abfrageparameter mit
 # Passwort-Bedeutung (Schlüssel %-dekodiert, ohne Groß-/Kleinschreibung)
@@ -810,6 +817,20 @@ GESCHWAERZT = (
     # im Zweifel die Adresse (fail-closed): eher zu viel geschwärzt als ein Teil
     # des Passworts stehen gelassen
     ("https://u:p w@h.example/x — Fragen: a@b.example", "https://u:***@b.example"),
+    # r3-n1: ein Satz hinter einer Zahl am Trenner nur ohne „@“ davor — und ohne
+    # Zahl („Ge heim: x“) oder ohne „Wort: “ dahinter („Tel. 089:1234, Mail a@…“, wie
+    # auf main) bleibt es die Adresse
+    ("postgresql://mein user:Ge heim: x@h/db", "postgresql://mein user:***@h/db"),
+    ("postgresql://mein user:2024: Sommer@h/db", "postgresql://mein user:***@h/db"),
+    ("postgresql://u:2024 Sommer: x@h/db", "postgresql://u:***@h/db"),
+    (
+        "postgresql://mein user:4711@h/db — Fragen: a@b.example",
+        "postgresql://mein user:***@b.example",
+    ),
+    (
+        "https://firma.example — Tel. 089:1234, Mail a@b.example",
+        "https://firma.example — Tel. 089:***@b.example",
+    ),
     # Grenze (Gegenprüfung der Behebung, tests-doku-n1): ohne Pfad ist
     # „rechner:port?…@“ nicht von „benutzer:4711?…@rechner“ (Passwort mit „?“) zu
     # unterscheiden — wie ``rechner_der_adresse`` als Passwort gelesen

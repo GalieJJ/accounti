@@ -200,6 +200,9 @@ _NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 _SATZ = re.compile(r"\s:|:\s")
 # eine weitere Adresse nach Leerraum („https://a.example und https://b.example: …“)
 _WEITERE_ADRESSE = re.compile(r"\s[A-Za-z][A-Za-z0-9+.\-]*://")
+# ein Satz-Doppelpunkt nach einem weiteren Wort („08:00–18:00, Fragen: …“) — nicht
+# direkt hinter dem ersten Wort wie in „Kennwort: Sommer“
+_SATZ_NACH_EINEM_WORT = re.compile(r"\s[^\s:]+(?:\s:|:\s)")
 
 
 def _ganze_adresse(kern: str) -> int | None:
@@ -215,12 +218,19 @@ def _ganze_adresse(kern: str) -> int | None:
       Passwort („https://pay.example — Fragen: a@firma.example“; Grenze: so liest
       sich auch „mein user: geheim@rechner“);
     - in den Zugangsdaten steht nach Leerraum eine weitere Adresse („https://a.example
-      und https://b.example: Fragen an x@y.example“).
+      und https://b.example: Fragen an x@y.example“);
+    - Leerraum im Benutzer, der Doppelpunkt nach dem Benutzer steht in einer Zahl
+      (Ziffer dahinter: Uhrzeit, Telefon, „Ref:4711“), und im Passwort ohne „@“ folgt
+      nach einem weiteren Wort ein Satz-Doppelpunkt („https://pay.example — Hotline
+      08:00–18:00, Fragen: a@firma.example“; Nachprüfung der Nachbesserung P4c,
+      r3-n1).
 
     „: “ oder „ :“ im Passwort allein macht keinen Satz (Nachprüfung P4c, code-m2:
-    „mein user:Kennwort: Sommer@rechner“ ist eine Adresse). Im Zweifel die Adresse:
-    dann wird eher zu viel geschwärzt als ein Teil des Passworts stehen gelassen
-    („u: geheim@rechner“ ist eine Adresse)."""
+    „mein user:Kennwort: Sommer@rechner“ und „mein user:Ge heim: x@rechner“ sind
+    Adressen). Im Zweifel die Adresse: dann wird eher zu viel geschwärzt als ein Teil
+    des Passworts stehen gelassen („u: geheim@rechner“ ist eine Adresse;
+    „https://firma.example — Tel. 089:1234, Mail a@b.example“ wird bis zum „@“
+    geschwärzt)."""
     schema = _SCHEMA.match(kern)
     if schema is None:
         return None
@@ -237,10 +247,16 @@ def _ganze_adresse(kern: str) -> int | None:
     )
     am_trenner = benutzer[-1:].isspace() or passwort[:1].isspace()
     leer_im_benutzer = any(z.isspace() for z in benutzer)
+    satz_hinter_zahl = (
+        passwort[:1].isdigit()
+        and "@" not in passwort
+        and _SATZ_NACH_EINEM_WORT.search(passwort) is not None
+    )
     if (
         satz_dahinter
         or (am_trenner and leer_im_benutzer)
         or _WEITERE_ADRESSE.search(zugang) is not None
+        or (leer_im_benutzer and satz_hinter_zahl)
     ):
         return None
     return schema.end()
