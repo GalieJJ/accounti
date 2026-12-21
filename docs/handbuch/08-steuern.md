@@ -65,7 +65,8 @@ Steuernummer, Bundesland und Voranmeldungszeitraum gehören zur Stufe mit Einmal
 CLI braucht mit Benutzern ohnehin jede Änderung den Code); eine neue IBAN des Finanzamts ist
 meldepflichtig. `vier_augen` einschalten gehört ebenfalls zu dieser Stufe; ausschalten ist bei
 aktivem Schalter ein **Antrag**, den eine zweite Person bestätigt
-([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)).
+([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)). Jede Änderung an
+`vier_augen` ist meldepflichtig.
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|

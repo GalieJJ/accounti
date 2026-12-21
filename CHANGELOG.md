@@ -19,7 +19,8 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   („erst eine Freigabe — …“) und nennt im Protokoll „A und B“. Einschalten ist K2 und mit eingerichteten Benutzern nur
   möglich, wenn es zwei aktive Personen mit dem Recht gibt („Vier-Augen braucht eine zweite
   Person …“); Ausschalten, KI-Schwelle senken und Prüfregeln abschalten sind bei aktivem
-  Schalter Lockerungen (Antrag, zweite Person). `einstellungen pruefen` empfiehlt den Schalter,
+  Schalter Lockerungen (Antrag, zweite Person); jede Änderung des Schalters ist meldepflichtig
+  („Meldepflichtige Änderung: elster.vier_augen“). `einstellungen pruefen` empfiehlt den Schalter,
   wenn es zwei solche Personen gibt. Eine Freigabe von vor dem Einschalten zählt nicht (sie
   trägt keinen Vermerk). Ohne Schalter genügt eine Freigabe wie bisher.
 - **`accounti einstellungen export [--ziel DATEI] [--ueberschreiben]`** (P4c): die wirksamen
