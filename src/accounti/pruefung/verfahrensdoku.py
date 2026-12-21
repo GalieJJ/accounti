@@ -32,7 +32,6 @@ from collections.abc import Callable
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from sqlalchemy import Engine, func, select
 from sqlalchemy import inspect as sql_inspect
@@ -125,6 +124,12 @@ class _Doku:
         self.zeilen.extend(zeilen)
 
     @property
+    def dialekt(self) -> str:
+        """Datenbanksystem der Sitzung (``sqlite``, ``postgresql``) — aus der
+        gebundenen Engine wie die Versionen, nie aus ``db_url``; ohne Adresse."""
+        return str(self.s.get_bind().dialect.name)
+
+    @property
     def stichtag(self) -> datetime:
         """Ende des Stichtags — Versionen und Journal bis hierher zählen."""
         return datetime.combine(self.stand, time.max)
@@ -209,13 +214,12 @@ def _allgemein(d: _Doku) -> None:
             f"{_ZEITRAUM[elster.voranmeldungszeitraum_fuer(jahr)]}, "
             f"Dauerfristverlängerung {_ja(elster.dauerfrist_fuer(jahr))}",
         )
-    dialekt = urlsplit(d.db_url).scheme.split("+")[0] if d.db_url else "unbekannt"
     zeitraum = d.s.execute(
         select(func.min(BuchungssatzRow.datum), func.max(BuchungssatzRow.datum))
     ).one()
     d(
         f"- **Software:** accounti {__version__} (Open Source, MIT), Datenbank "
-        f"{dialekt}",
+        f"{d.dialekt}",
         f"- **Einstellungen (Quelle je Abschnitt):** {_quellen(d)}",
         f"- **Bestand:** {d.anzahl(BuchungssatzRow)} Buchungen "
         f"({datum_de(zeitraum[0])} bis {datum_de(zeitraum[1])}), "
@@ -880,7 +884,7 @@ def _technik(d: _Doku) -> None:
             f"- **Journal:** {p.anzahl} Einträge, Kopf Nr. {p.kopf_nr} "
             f"(SHA-256 {p.kopf_hash[:16]}…), Prüfung heute: {stand}. Nur anfügbar "
             "(ORM-Sperre"
-            + (", SQLite-Trigger" if d.db_url and d.db_url.startswith("sqlite") else "")
+            + (", SQLite-Trigger" if d.dialekt == "sqlite" else "")
             + "), jeder Eintrag per SHA-256 an seinen Vorgänger gekettet; "
             "accounti journal pruefen gleicht zusätzlich Buchungen, Belege und "
             "Sperren mit dem Journal ab.",
@@ -1113,8 +1117,9 @@ def erzeuge(
 
     ``stand``: der Stichtag (Standard heute, nie nach heute — ``ValueError``). Die
     Einstellungen gelten mit den Versionen der Datenbank der Sitzung bis zum Ende des
-    Stichtags, auch ohne ``db_url`` (N2; ``db_url`` nennt nur die Datenbank) und unter
-    dem Stand eines Befehls (dessen Grenzen bleiben, D5).
+    Stichtags, auch ohne ``db_url`` (N2) und unter dem Stand eines Befehls (dessen
+    Grenzen bleiben, D5); das Datenbanksystem kommt ebenso aus der Sitzung.
+    ``db_url``: Adresse der Sitzung — nur, um eine gleiche ``system_db`` zu erkennen.
     ``system_db``: Datenbank mit Benutzern und Rollen (Registry bzw.
     ``ACCOUNTI_SYSTEM_DB``); ohne Angabe die Datenbank der Sitzung.
     ``gesellschaft``: nur Benutzer mit Rollen in dieser Gesellschaft."""

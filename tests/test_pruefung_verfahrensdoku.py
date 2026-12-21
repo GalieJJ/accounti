@@ -1149,6 +1149,26 @@ def test_stichtag_ohne_db_url_aus_der_sitzung(tmp_path):
     assert "- **Unternehmen:** Galerie Neu KG" in heute
 
 
+@pytest.mark.parametrize(
+    "angabe", [None, "postgresql+psycopg://jan:Db-Geheim-4711@db.example:5432/x"]
+)
+def test_datenbanksystem_aus_der_sitzung(tmp_path, angabe):
+    """Das Datenbanksystem (und der SQLite-Trigger des Journals) kommt aus der
+    gebundenen Engine — die Quelle der Versionen ist die Sitzung, nicht ``db_url``;
+    ohne Angabe also nicht „unbekannt“, mit einer anderen Angabe nicht deren System.
+    Nie Adresse oder Passwort."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    with fabrik() as s:
+        text = erzeuge(s, config, db_url=angabe)
+    engine.dispose()
+    software = _zeile(text, "- **Software:**")
+    assert software.endswith("Datenbank sqlite"), software
+    assert "ORM-Sperre, SQLite-Trigger" in _zeile(text, "- **Journal:**")
+    for geheim in ("Db-Geheim", "db.example", "jan:", "postgresql"):
+        assert geheim not in text, geheim
+
+
 def test_stichtag_gilt_auch_unter_dem_stand_des_befehls(tmp_path):
     """Die CLI bindet den Stand des Befehls an die Datenbank (ohne Stichtag) — der
     Stichtag gilt trotzdem; die Grenzen des Befehls bleiben (D5: die Konfiguration
