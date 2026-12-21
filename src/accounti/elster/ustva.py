@@ -624,6 +624,7 @@ def uebermittle(
     kontext: Kontext,
     uebermittler: Uebermittler | None,
     archiv: BelegArchiv | None,
+    vier_augen: bool,
     jetzt: datetime | None = None,
 ) -> Uebermittlung:
     """Voranmeldung prüfen (Testmodus), als Testfall senden oder abgeben.
@@ -643,7 +644,11 @@ def uebermittle(
             raise UebermittlungError(f"Abgabe gesperrt: {fehler}")
         try:
             freigabe = offene_freigabe(
-                session, Meldeart.USTVA, str(v.zeitraum), ustva_inhalt(v)
+                session,
+                Meldeart.USTVA,
+                str(v.zeitraum),
+                ustva_inhalt(v),
+                vier_augen=vier_augen,
             )
         except FreigabeError as fehler:
             raise UebermittlungError(str(fehler)) from fehler

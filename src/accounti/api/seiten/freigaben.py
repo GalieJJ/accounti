@@ -257,18 +257,25 @@ def _ustva_freigeben(
     pfad = a.gesellschaft.konfiguration
     try:
         zeitraum = Zeitraum.lies(zeitraum_text)
+        einstellungen = lade_elster(pfad)
         v = bereite_vor(
             s,
             zeitraum,
             buchhaltung=lade_buchhaltung(pfad),
-            einstellungen=lade_elster(pfad),
+            einstellungen=einstellungen,
             ustid_max_alter_tage=lade_ustid_pruefung(pfad).max_alter_tage,
             oss_aktiv=lade_oss(pfad, zeitraum.von),  # OSS im Quartal des Zeitraums
         )
         if probe:
             try:
                 inhalt = ustva_inhalt(v)
-                schon = offene_freigabe(s, Meldeart.USTVA, str(zeitraum), inhalt)
+                schon = offene_freigabe(
+                    s,
+                    Meldeart.USTVA,
+                    str(zeitraum),
+                    inhalt,
+                    vier_augen=einstellungen.vier_augen,
+                )
             except FreigabeError:
                 schon = None
             if schon is not None:
@@ -282,7 +289,7 @@ def _ustva_freigeben(
                         person=schon.freigegeben_von,
                     ),
                 )
-        f = gib_frei(s, v, a.benutzer.name)
+        f = gib_frei(s, v, a.benutzer.name, vier_augen=einstellungen.vier_augen)
     except (ZeitraumError, KonfigurationError) as fehler:
         s.rollback()
         raise HTTPException(422, str(fehler)) from fehler

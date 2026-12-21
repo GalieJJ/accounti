@@ -58,6 +58,7 @@ def test_akzeptanz_3_testmodus_erzeugt_pruefbaren_datensatz_ohne_abgabe(db):
         u = uebermittle(
             s, v, modus=Modus.PRUEFUNG, kontext=KONTEXT, uebermittler=attrappe,
             archiv=archiv, jetzt=JETZT,
+            vier_augen=False,
         )  # fmt: skip
         s.commit()
     assert attrappe.gesendet == []  # nichts abgegeben
@@ -77,6 +78,7 @@ def test_testmodus_ohne_eric_und_ohne_hersteller_id(db):
         u = uebermittle(
             s, vorbereiten(s, einstellungen), modus=Modus.PRUEFUNG, kontext=kontext,
             uebermittler=None, archiv=archiv, jetzt=JETZT,
+            vier_augen=False,
         )  # fmt: skip
     assert u.erfolgreich and u.weg == "intern"
     assert "<HerstellerID>74931</HerstellerID>" in u.datensatz
@@ -92,6 +94,7 @@ def test_echt_nur_mit_freigabe(db):
             uebermittle(
                 s, v, modus=Modus.ECHT, kontext=KONTEXT, uebermittler=attrappe,
                 archiv=archiv,
+                vier_augen=False,
             )  # fmt: skip
         assert lade_uebermittlungen(s) == []
     assert attrappe.gesendet == []
@@ -103,21 +106,22 @@ def test_freigabe_gesperrt_bei_fehlern(db):
         speichere_buchung(s, buchung("10001", "8200", "99.00"))
         v = vorbereiten(s, einstellungen)
         with pytest.raises(FreigabeError, match="8200"):
-            gib_frei(s, v, "Erika Muster")
+            gib_frei(s, v, "Erika Muster", vier_augen=False)
         with pytest.raises(FreigabeError, match="Wer"):
-            gib_frei(s, vorbereiten(s, einstellungen), " ")
+            gib_frei(s, vorbereiten(s, einstellungen), " ", vier_augen=False)
         assert lade_freigaben(s) == []
 
 
 def _abgeben(s, einstellungen, archiv, attrappe, von="Erika Muster"):
     v = vorbereiten(s, einstellungen)
-    gib_frei(s, v, von, jetzt=JETZT)
+    gib_frei(s, v, von, jetzt=JETZT, vier_augen=False)
     s.commit()
     if not hat_testlauf(s, Meldeart.USTVA, attrappe.weg):
         _testlauf(s, einstellungen, archiv, attrappe)
     u = uebermittle(
         s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
         uebermittler=attrappe, archiv=archiv, jetzt=JETZT,
+        vier_augen=False,
     )  # fmt: skip
     s.commit()
     return u
@@ -150,13 +154,14 @@ def test_akzeptanz_4_nach_uebermittlung_liegt_alles_unveraenderbar_vor(db):
 def test_freigabe_passt_nicht_mehr_nach_neuer_buchung(db):
     make_session, einstellungen, archiv = db
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         speichere_buchung(s, buchung("10001", "8400", "100.00", 3, "19.00"))
         s.commit()
         with pytest.raises(UebermittlungError, match="geändert"):
             uebermittle(
                 s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
                 uebermittler=EricDoppel(), archiv=archiv,
+                vier_augen=False,
             )  # fmt: skip
 
 
@@ -166,7 +171,7 @@ def test_neuer_fehler_nach_der_freigabe_sperrt_die_abgabe(db):
     make_session, einstellungen, archiv = db
     attrappe = EricDoppel()
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         speichere_buchung(s, buchung("10001", "8200", "99.00", text="ohne BU"))
         s.commit()
         v = vorbereiten(s, einstellungen)
@@ -175,6 +180,7 @@ def test_neuer_fehler_nach_der_freigabe_sperrt_die_abgabe(db):
             uebermittle(
                 s, v, modus=Modus.ECHT, kontext=KONTEXT, uebermittler=attrappe,
                 archiv=archiv,
+                vier_augen=False,
             )  # fmt: skip
         assert lade_uebermittlungen(s) == []
     assert attrappe.gesendet == []
@@ -206,18 +212,20 @@ def test_berichtigte_anmeldung_tritt_neben_die_alte(db):
 def test_fehlschlag_wird_protokolliert_und_verbraucht_die_freigabe_nicht(db):
     make_session, einstellungen, archiv = db
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         _testlauf(s, einstellungen, archiv, EricDoppel())
         u = uebermittle(
             s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
             uebermittler=EricDoppel(fehler="Zertifikat abgelaufen"),
             archiv=archiv,
+            vier_augen=False,
         )  # fmt: skip
         s.commit()
         assert not u.erfolgreich and "Zertifikat abgelaufen" in u.ergebnis
         zweiter = uebermittle(
             s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
             uebermittler=EricDoppel(), archiv=archiv,
+            vier_augen=False,
         )  # fmt: skip
         assert zweiter.erfolgreich and zweiter.freigabe_id == u.freigabe_id
 
@@ -230,6 +238,7 @@ def test_interne_pruefung_haelt_fehlerhaften_datensatz_zurueck(db):
         u = uebermittle(
             s, vorbereiten(s, einstellungen), modus=Modus.PRUEFUNG, kontext=kaputt,
             uebermittler=attrappe, archiv=archiv,
+            vier_augen=False,
         )  # fmt: skip
     assert not u.erfolgreich and "Steuernummer" in u.ergebnis
     assert attrappe.geprueft == [] and attrappe.gesendet == []
@@ -243,11 +252,13 @@ def test_testfall_braucht_eigene_hersteller_id_und_uebermittler(db):
             uebermittle(
                 s, v, modus=Modus.TESTFALL, kontext=KONTEXT, uebermittler=None,
                 archiv=archiv,
+                vier_augen=False,
             )  # fmt: skip
         attrappe = AttrappenUebermittler()
         u = uebermittle(
             s, v, modus=Modus.TESTFALL, kontext=KONTEXT, uebermittler=attrappe,
             archiv=archiv, jetzt=datetime(2026, 9, 7),
+            vier_augen=False,
         )  # fmt: skip
     assert u.erfolgreich and "<Testmerker>700000004" in attrappe.gesendet[0]
     assert u.aufbewahren_bis == date(2036, 12, 31)
@@ -260,6 +271,7 @@ def _testlauf(s, einstellungen, archiv, uebermittler):
     u = uebermittle(
         s, vorbereiten(s, einstellungen), modus=Modus.PRUEFUNG, kontext=KONTEXT,
         uebermittler=uebermittler, archiv=archiv, jetzt=JETZT,
+        vier_augen=False,
     )  # fmt: skip
     s.commit()
     return u
@@ -272,12 +284,13 @@ def test_attrappe_gibt_nie_echt_ab(db):
     make_session, einstellungen, archiv = db
     attrappe = AttrappenUebermittler()
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         _testlauf(s, einstellungen, archiv, attrappe)
         with pytest.raises(UebermittlungError, match="Attrappe"):
             uebermittle(
                 s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
                 uebermittler=attrappe, archiv=archiv,
+                vier_augen=False,
             )  # fmt: skip
         assert [u.modus for u in lade_uebermittlungen(s)] == [Modus.PRUEFUNG]
     assert attrappe.gesendet == []
@@ -287,13 +300,14 @@ def test_echte_abgabe_erst_nach_einem_testlauf_auf_demselben_weg(db):
     make_session, einstellungen, archiv = db
     eric = EricDoppel()
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         s.commit()
 
         def echt():
             return uebermittle(
                 s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
                 uebermittler=eric, archiv=archiv, jetzt=JETZT,
+                vier_augen=False,
             )  # fmt: skip
 
         with pytest.raises(UebermittlungError, match="Testmodus"):
@@ -319,11 +333,12 @@ class _Abbruch(EricDoppel):
 def test_unerwarteter_fehler_beim_senden_wird_als_ungewiss_protokolliert(db):
     make_session, einstellungen, archiv = db
     with make_session() as s:
-        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster")
+        gib_frei(s, vorbereiten(s, einstellungen), "Erika Muster", vier_augen=False)
         _testlauf(s, einstellungen, archiv, EricDoppel())
         u = uebermittle(
             s, vorbereiten(s, einstellungen), modus=Modus.ECHT, kontext=KONTEXT,
             uebermittler=_Abbruch(), archiv=archiv, jetzt=JETZT,
+            vier_augen=False,
         )  # fmt: skip
         s.commit()
         alle = lade_uebermittlungen(s)
@@ -481,7 +496,7 @@ def test_laufender_zeitraum_fehler_im_test_warnung(db):
         assert b.schweregrad.value == "fehler" and v.gesperrt
         assert "31.08.2026" in b.text
         with pytest.raises(FreigabeError, match="nicht abgelaufen"):
-            gib_frei(s, v, "Erika")
+            gib_frei(s, v, "Erika", vier_augen=False)
         test = bereite_vor(
             s,
             AUGUST,

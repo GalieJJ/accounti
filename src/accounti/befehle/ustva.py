@@ -265,7 +265,7 @@ def freigeben(
             try:
                 v = lauf.vorbereiten(s)
                 try:
-                    gib_frei(s, v, von)
+                    gib_frei(s, v, von, vier_augen=lauf.einstellungen.vier_augen)
                 except FreigabeError as fehler:
                     zeige_befunde(v.befunde)
                     ende(fehler, 1)
@@ -284,7 +284,7 @@ def freigeben(
         zeige_kennziffern(v)
         zeige_befunde(v.befunde)
         try:
-            f = gib_frei(s, v, von)
+            f = gib_frei(s, v, von, vier_augen=lauf.einstellungen.vier_augen)
         except FreigabeError as fehler:
             ende(fehler, 1)
         s.commit()
@@ -444,6 +444,7 @@ def uebermitteln(
                 kontext=kontext,
                 uebermittler=uebermittler,
                 archiv=BelegArchiv(archiv),
+                vier_augen=lauf.einstellungen.vier_augen,
             )
         except (uebermittlung.UebermittlungError, ZeitraumError) as fehler:
             ende(fehler, 1)
@@ -604,7 +605,9 @@ def dauerfrist(
                 )
             if freigeben:
                 try:
-                    f = gib_dauerfrist_frei(s, svz, von or "")
+                    f = gib_dauerfrist_frei(
+                        s, svz, von or "", vier_augen=einstellungen.vier_augen
+                    )
                 except FreigabeError as fehler:
                     ende(fehler, 1)
                 s.commit()
@@ -630,6 +633,7 @@ def dauerfrist(
                     kontext=kontext,
                     uebermittler=uebermittler,
                     archiv=BelegArchiv(archiv),
+                    vier_augen=einstellungen.vier_augen,
                 )
             except uebermittlung.UebermittlungError as fehler:
                 ende(fehler, 1)

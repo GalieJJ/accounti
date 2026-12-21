@@ -105,10 +105,14 @@ def gib_dauerfrist_frei(
     svz: Sondervorauszahlung,
     von: str,
     jetzt: datetime | None = None,
+    *,
+    vier_augen: bool,
 ) -> Freigabe:
     berichtigt = abgegeben(session, Meldeart.DAUERFRIST, svz.zeitraum)
     daten = _inhalt(svz, berichtigt)
-    return speichere(session, Meldeart.DAUERFRIST, daten, von, (), jetzt)
+    return speichere(
+        session, Meldeart.DAUERFRIST, daten, von, (), jetzt, vier_augen=vier_augen
+    )
 
 
 def uebermittle_dauerfrist(
@@ -119,6 +123,7 @@ def uebermittle_dauerfrist(
     kontext: Kontext,
     uebermittler: Uebermittler | None,
     archiv: BelegArchiv | None,
+    vier_augen: bool,
     jetzt: datetime | None = None,
 ) -> Uebermittlung:
     """Dauerfristverlängerung (mit Sondervorauszahlung) prüfen, testen oder abgeben."""
@@ -129,7 +134,11 @@ def uebermittle_dauerfrist(
         assert uebermittler is not None
         try:
             freigabe = offene_freigabe(
-                session, Meldeart.DAUERFRIST, svz.zeitraum, _inhalt(svz, berichtigt)
+                session,
+                Meldeart.DAUERFRIST,
+                svz.zeitraum,
+                _inhalt(svz, berichtigt),
+                vier_augen=vier_augen,
             )
         except FreigabeError as fehler:
             raise UebermittlungError(str(fehler)) from fehler
