@@ -14,6 +14,11 @@ oder unter einem Schlüssel, der nach Geheimnis klingt — auch Klartext neben e
 (``***``; ein ``${VAR}`` der Datei bleibt), die ELSTER-PIN (nur ein Hinweis auf
 ``accounti elster pin``). ``einrichtung`` steht nur in der Datenbank und bleibt dort.
 
+Der Kopf sagt, was mit ``quelle: datei`` entfällt (Prüfung P4c fach-2): Für Abschnitte
+aus der Datei gibt es keinen Versionsverlauf, keine Sperren abgeschlossener Zeiträume
+(A46, ``dienst.pruefe_sperren`` prüft nur beim Schreiben einer Version) und keine
+Meldepflicht; ein gesperrter Periodenwert in der Datei ändert sich rückwirkend.
+
 Je Abschnitt steht über ihm eine Kommentarzeile mit der Herkunft (Skizze 7: „elster:
 Datenbank, Version 4 vom 21.10.2026, jan“), darunter die Hinweise. Kommentare sind
 je eine Zeile und maskiert (``anzeige.maskiere``, dazu die YAML-Zeilenumbrüche
@@ -402,6 +407,10 @@ def _kopf(pfad: Path) -> list[str]:
         "# Damit nur diese Datei gilt (die Versionen der Datenbank ruhen), den",
         "# Abschnitt einstellungen so setzen:",
         "#   einstellungen: {quelle: datei}",
+        "# Für Abschnitte aus der Datei gibt es keinen Versionsverlauf, keine Sperren",
+        "# abgeschlossener Zeiträume (A46) und keine Meldepflicht — wer dort gesperrte",
+        "# Periodenwerte ändert, ändert sie rückwirkend. elster.vier_augen kann die",
+        "# Datei nur einschalten.",
         "",
     ]
 

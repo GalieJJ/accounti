@@ -986,6 +986,23 @@ def test_reihenfolge_wie_die_beispielkonfiguration(u):
     ]
 
 
+def test_kopf_nennt_die_grenzen_der_datei(u):
+    """Prüfung P4c fach-2: Der Kopf des Exports sagt, was mit ``quelle: datei``
+    entfällt — kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume (A46),
+    keine Meldepflicht; ein gesperrter Periodenwert in der Datei ändert sich
+    rückwirkend. ``elster.vier_augen`` kann die Datei nur einschalten."""
+    u.schreibe(MANDANT)
+    kopf = u.export().split("\n\n", 1)[0]
+    assert all(z.startswith("#") for z in kopf.splitlines())
+    text = " ".join(z.removeprefix("#").strip() for z in kopf.splitlines())
+    assert (
+        "Für Abschnitte aus der Datei gibt es keinen Versionsverlauf, keine Sperren "
+        "abgeschlossener Zeiträume (A46) und keine Meldepflicht — wer dort gesperrte "
+        "Periodenwerte ändert, ändert sie rückwirkend."
+    ) in text
+    assert "elster.vier_augen kann die Datei nur einschalten" in text
+
+
 def test_herkunft_als_kommentar(u):
     """Je Abschnitt eine Kommentarzeile mit der Herkunft (Skizze 7) direkt über ihm;
     eine Person aus der Datenbank mit Zeilenumbruch oder Steuerzeichen bleibt eine

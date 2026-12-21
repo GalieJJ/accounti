@@ -757,8 +757,9 @@ Den Stand zu einem früheren Tag samt allen Änderungen bis dahin dokumentiert
 `accounti verfahrensdoku --stichtag JJJJ-MM-TT`
 ([Kapitel 9](09-abschluss-und-gobd.md#verfahrensdokumentation)).
 
-Einige Werte wirkten schon auf abgeschlossene Zeiträume. Eine Änderung, die dort den
-wirksamen Wert ändern würde, weist accounti ab:
+Einige Werte wirkten schon auf abgeschlossene Zeiträume. Eine Änderung über `accounti
+einstellungen` (eine neue Version), die dort den wirksamen Wert ändern würde, weist accounti
+ab:
 
 | Feld | gesperrt, sobald … |
 |------|--------------------|
@@ -772,6 +773,14 @@ Die Meldung nennt Feld, Zeitraum und Grund, etwa „elster.voranmeldungszeitraum
 `--ab`. Ist ein beteiligter Abschnitt ungültig, prüft accounti mit den Werten, wie sie
 dastehen; lassen auch die sich nicht deuten, bleibt jede Änderung für einen gesperrten Zeitraum
 gesperrt („nicht prüfbar – … zuerst Abschnitt … reparieren“).
+
+**Grenze — Abschnitte aus der Datei:** Verlauf, Sperren und Meldepflicht gelten nur für
+Versionen der Datenbank. Kommt ein Abschnitt aus der Datei — festgelegt (`einstellungen.quelle:
+datei` oder `festgelegt`, auch nach einem [Export](#export--der-rückweg-zur-datei)) oder ohne
+Version in der Datenbank —, gibt es für ihn keinen Versionsverlauf, keine Sperre und keine
+Meldepflicht. Wer dort etwa `elster.voranmeldungszeitraum` für ein Jahr mit freigegebener
+USt-VA ändert, ändert den Wert rückwirkend; accounti prüft das nicht. Einen nachvollziehbaren
+Stand hält `accounti einstellungen uebernehmen --aus-datei --grund "…"` fest.
 
 > **Grenze:** Die Sperre kennt nur, was in accounti freigegeben, übermittelt, festgeschrieben
 > oder abgeschlossen ist. Hat etwa die Steuerkanzlei Voranmeldungen außerhalb von accounti
@@ -891,7 +900,9 @@ einstellungen:
 ```
 
 Ein festgelegter Abschnitt ist nur noch in der Datei änderbar; `einstellungen setzen` weist
-ihn ab, vorhandene Versionen ruhen. `festgelegt` nimmt nur Abschnitte an, die in der
+ihn ab, vorhandene Versionen ruhen. Für ihn gibt es dann keinen Versionsverlauf, keine Sperren
+abgeschlossener Zeiträume und keine Meldepflicht — eine Änderung in der Datei wirkt auch
+rückwirkend ([Verlauf und Sperren](#verlauf-und-sperren)). `festgelegt` nimmt nur Abschnitte an, die in der
 Datenbank leben können. Ein Tippfehler bricht jeden Befehl ab, der Einstellungen liest, und
 nennt die möglichen Namen (Exit 1, Probelauf):
 
@@ -944,7 +955,10 @@ Zurückgehen auf eine ältere Version von accounti.
    ```
 
    Damit ergeben sich dieselben Werte wie aus der Datenbank (die Versionen ruhen,
-   `zeigen --herkunft` nennt „dort festgelegt“).
+   `zeigen --herkunft` nennt „dort festgelegt“). Ab dann gilt für diese Abschnitte, was für
+   die Datei gilt: kein Versionsverlauf, keine Sperren abgeschlossener Zeiträume, keine
+   Meldepflicht — wer gesperrte Periodenwerte in der Datei ändert, ändert sie rückwirkend.
+   Das sagt auch der Kopf des Exports. `elster.vier_augen` kann die Datei nur einschalten.
 
 | Option | Bedeutung |
 |--------|-----------|
