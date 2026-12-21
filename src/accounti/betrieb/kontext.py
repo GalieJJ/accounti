@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +26,7 @@ from accounti.betrieb.gesellschaften import (
     Gesellschaften,
     lade_gesellschaften,
 )
+from accounti.betrieb.protokoll import ende_der_zugangsdaten
 from accounti.konfiguration import STANDARD_PFAD, KonfigurationError
 from accounti.models.auth import STANDARD_GESELLSCHAFT
 
@@ -182,24 +183,70 @@ def standardwerte_fuer(befehl: Any, werte: Mapping[str, str]) -> dict[str, Any]:
     return karte
 
 
-# „benutzer:passwort@“ bis zum letzten „@“: Ein unkodiertes @, ?, # oder / im Passwort
-# ließ mit „[^@]*“ dessen Rest stehen (Baustein 10c P4c, Schritt 14; Export N12) — im
-# Zweifel mehr geschwärzt als zu wenig
-_ZUGANG = re.compile(r"(://[^:/@?#]*:)(.*)@", re.DOTALL)
-# … und ``password=`` der Abfrage (libpq nimmt es dort auch)
-_PASSWORT_ABFRAGE = re.compile(r"(?i)([?&](?:password|passwort|passwd|pwd)=)([^&#]*)")
+# Abfrageparameter mit Passwort-Bedeutung (libpq nimmt ``password`` und
+# ``sslpassword`` auch dort) — verglichen wird der %-dekodierte Schlüssel ohne
+# Groß-/Kleinschreibung, wie SQLAlchemy ihn weitergibt (``pass%77ord``)
+PASSWORT_ABFRAGE = frozenset({"password", "passwort", "passwd", "pwd", "sslpassword"})
+_SCHEMA = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://")
+# in Freitext nur „schema://benutzer:passwort@“ — beide ohne Leerraum, /, ?, # und @
+# (nie über die Zugangsdaten hinaus: „(siehe https://firma.example): a@firma.example“
+# bleibt, Prüfung P4c verhalten-2)
+_ZUGANG_IM_TEXT = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://[^\s:/?#@]*:)([^\s/?#@]+)@")
 _NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 
-def ohne_passwort(adresse: str, *, platzhalter: bool = False) -> str:
-    """Datenbankadresse für Anzeigen: das Passwort wird zu ``***`` — in den
-    Zugangsdaten und als ``password=`` der Abfrage. Mit ``platzhalter`` bleibt ein
-    Passwort, das nur ``${VAR}`` ist (Export: die Variable der Datei)."""
+def ohne_passwort(
+    adresse: str, *, platzhalter: bool = False, abfrage: frozenset[str] = frozenset()
+) -> str:
+    """Adresse für Anzeigen und Export: Passwörter werden zu ``***`` — nur das
+    Passwort der Zugangsdaten („schema://benutzer:PASSWORT@rechner“) und Parameter der
+    Abfrage mit Passwort-Bedeutung (``PASSWORT_ABFRAGE`` und ``abfrage``). Alles andere
+    bleibt, wie es ist (Prüfung P4c verhalten-2, sicher-3):
 
-    def ersetze(treffer: re.Match[str], ende: str) -> str:
-        if platzhalter and _NUR_VARIABLE.fullmatch(treffer[2]):
-            return treffer[0]
-        return f"{treffer[1]}***{ende}"
+    - Ist der ganze Wert eine Adresse (Schema, kein Leerraum), enden die
+      Zugangsdaten wie in ``protokoll.ende_der_zugangsdaten`` — ein Port oder
+      Doppelpunkt vor einem „@“ in Pfad, Abfrage oder Fragment ist kein Passwort.
+    - In einem Text mit Leerraum nur „schema://benutzer:passwort@“, beide ohne
+      Leerraum, „/“, „?“, „#“, „@“; die Abfrage dort bleibt.
 
-    adresse = _ZUGANG.sub(lambda t: ersetze(t, "@"), adresse)
-    return _PASSWORT_ABFRAGE.sub(lambda t: ersetze(t, ""), adresse)
+    Mit ``platzhalter`` bleibt ein Passwort, das nur ``${VAR}`` ist (Export: die
+    Variable der Datei)."""
+
+    def schwarz(wert: str) -> str:
+        return wert if platzhalter and _NUR_VARIABLE.fullmatch(wert) else "***"
+
+    schema = _SCHEMA.match(adresse)
+    if schema is None or any(z.isspace() for z in adresse):
+        return _ZUGANG_IM_TEXT.sub(lambda t: f"{t[1]}{schwarz(t[2])}@", adresse)
+    vorn, rest = adresse[: schema.end()], adresse[schema.end() :]
+    ende = ende_der_zugangsdaten(rest)
+    if ende is not None:
+        benutzer, doppelpunkt, passwort = rest[:ende].partition(":")
+        if doppelpunkt and passwort:
+            vorn += f"{benutzer}:{schwarz(passwort)}"
+        else:
+            vorn += rest[:ende]
+        vorn, rest = vorn + "@", rest[ende + 1 :]
+    return vorn + _ohne_geheime_abfrage(rest, PASSWORT_ABFRAGE | abfrage, schwarz)
+
+
+def _ohne_geheime_abfrage(
+    rest: str, schluessel: frozenset[str], schwarz: Callable[[str], str]
+) -> str:
+    """``rest`` (Rechner, Pfad, Abfrage, Fragment) mit ``schwarz(wert)`` für jeden
+    nicht leeren Abfrageparameter, dessen dekodierter Schlüssel in ``schluessel``
+    steht."""
+    from urllib.parse import unquote_plus
+
+    frage = rest.find("?")
+    raute = rest.find("#")
+    if frage < 0 or 0 <= raute < frage:
+        return rest
+    ende = raute if raute > frage else len(rest)
+    teile = []
+    for teil in rest[frage + 1 : ende].split("&"):
+        name, gleich, wert = teil.partition("=")
+        if gleich and wert and unquote_plus(name).casefold() in schluessel:
+            teil = f"{name}={schwarz(wert)}"
+        teile.append(teil)
+    return rest[: frage + 1] + "&".join(teile) + rest[ende:]

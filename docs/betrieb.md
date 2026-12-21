@@ -253,7 +253,10 @@ Gesellschaft zurück zur Konfiguration als Code oder auf einen Stand vor dem Upd
 (Downgrade der Migration). Geheimnisse stehen nie im Export: Ein `${VAR}` der Datei bleibt,
 ein Geheimnis der Datenbank oder Klartext in einem Geheimfeld wird `${ACCOUNTI_GEHEIMNIS_…}`
 mit Hinweis (die Variable vor dem Start setzen), `elster.pin` steht nur als Kommentar mit dem
-Weg über `elster.eric.pin_datei`; Passwörter und Token in Adressen werden `***`. Werte wie IBAN
+Weg über `elster.eric.pin_datei`; Passwörter und Token in Adressen werden `***` (in einem Wert,
+der eine Adresse ist, das Passwort der Zugangsdaten und Parameter wie `password`, `sslpassword`
+oder `token`; in einem Freitext nur `schema://benutzer:passwort@` — ein Mahntext mit Adresse und
+E-Mail bleibt, wie er ist). Werte wie IBAN
 und Steuernummer stehen darin wie in `einstellungen zeigen` — die Datei ist so vertraulich wie
 die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte `0600`, folgt keinem Link);
 eine vorhandene ersetzt `--ueberschreiben` in einem Schritt. Eine Rechteprüfung gibt es nicht,

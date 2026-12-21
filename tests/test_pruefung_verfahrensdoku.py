@@ -745,6 +745,31 @@ def test_anhang_aenderungen_ohne_geheimnisse(tmp_path):
     assert "portal.example" in anhang and "***" in anhang
 
 
+def test_anhang_laesst_texte_ohne_passwort(tmp_path):
+    """Prüfung P4c verhalten-2/sicher-3: Im Anhang stehen Mahntexte und Adressen
+    ohne Passwort unverändert (vorher bis zum letzten „@“ als *** — ein anderer
+    Kundentext als der eingestellte); Passwörter in Adressen als ***."""
+    from tests.test_einstellungen_export import GESCHWAERZT, UNVERAENDERT
+
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    texte = [*UNVERAENDERT, *(a for a, _ in GESCHWAERZT)]
+    stufen = [
+        {"name": f"s{i}", "ab_tagen": 5 + i, "text": t} for i, t in enumerate(texte)
+    ]
+    _version(fabrik, "mahnwesen", {"stufen": stufen}, ALT)
+    with fabrik() as s:
+        text = erzeuge(s, config)
+    engine.dispose()
+    zeile = _zeile(_anhang(text), "| 01.03.2026 10:00 | mahnwesen v1 | stufen |")
+    for t in UNVERAENDERT:
+        assert f'"{t}"' in zeile, t
+    for _, erwartet in GESCHWAERZT:
+        assert f'"{erwartet}"' in zeile, erwartet
+    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer"):
+        assert geheim not in text, geheim
+
+
 def test_anhang_maskiert_freitext(tmp_path):
     """Person, Grund und Werte stehen ohne Steuer- und Bidi-Zeichen im Dokument
     (sichtbar als Escape, wie die CLI seit P4b); ``|`` bricht die Tabelle nicht."""

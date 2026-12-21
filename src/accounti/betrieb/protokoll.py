@@ -218,25 +218,34 @@ def _rechner_und_port(teil: str) -> tuple[str, str | None] | None:
     return rechner, port
 
 
-def _hinter_zugangsdaten(vorn: str, hinten: str) -> str | None:
-    """Der Rechner hinter Zugangsdaten mit unkodiertem „#“, „?“ oder „/“ im Passwort
-    („benutzer:4711#Sonne@rechner“): ``vorn`` ist der Teil vor dem ersten dieser
-    Zeichen, ``hinten`` der Rest ab ihm. Steht im Abschnitt dahinter — bis zum nächsten
-    „/“, nach einem „/“ bis zum nächsten „/“, „?“ oder „#“ — ein „@“ (nach einem „/“
-    mit Text davor: „/@kanal“ ist Pfad), folgt der Rechner dem letzten „@“ dort. Sonst,
-    wenn ``vorn`` nicht „rechner:port“ ist („benutzer:pa/s/s@rechner“), dem letzten
-    „@“ überhaupt. ``None``: keine Zugangsdaten zu erkennen."""
+def _ende_hinter_zugangsdaten(vorn: str, hinten: str) -> int | None:
+    """Stelle (in ``hinten``) des „@“ hinter Zugangsdaten mit unkodiertem „#“, „?“
+    oder „/“ im Passwort („benutzer:4711#Sonne@rechner“): ``vorn`` ist der Teil vor
+    dem ersten dieser Zeichen, ``hinten`` der Rest ab ihm. Steht im Abschnitt dahinter
+    — bis zum nächsten „/“, nach einem „/“ bis zum nächsten „/“, „?“ oder „#“ — ein
+    „@“ (nach einem „/“ mit Text davor: „/@kanal“ ist Pfad), ist es das letzte „@“
+    dort. Sonst, wenn ``vorn`` nicht „rechner:port“ ist („benutzer:pa/s/s@rechner“),
+    das letzte „@“ überhaupt. ``None``: keine Zugangsdaten zu erkennen."""
     if ":" not in vorn or not hinten:
         return None
     zeichen, inhalt = hinten[0], hinten[1:]
     abschnitt = re.split(r"[/?#]" if zeichen == "/" else "/", inhalt, maxsplit=1)[0]
-    zugang, at, rechner = abschnitt.rpartition("@")
-    if not at or (zeichen == "/" and not zugang):
-        sauber = _rechner_und_port(vorn)
-        if (sauber is not None and sauber[1] is not None) or "@" not in hinten:
-            return None
-        rechner = hinten.rpartition("@")[2]
-    return re.split(r"[/?#]", rechner, maxsplit=1)[0]
+    zugang, at, _ = abschnitt.rpartition("@")
+    if at and not (zeichen == "/" and not zugang):
+        return 1 + len(zugang)
+    sauber = _rechner_und_port(vorn)
+    if (sauber is not None and sauber[1] is not None) or "@" not in hinten:
+        return None
+    return hinten.rfind("@")
+
+
+def _hinter_zugangsdaten(vorn: str, hinten: str) -> str | None:
+    """Der Rechner hinter Zugangsdaten mit unkodiertem „#“, „?“ oder „/“ im Passwort
+    (``_ende_hinter_zugangsdaten``). ``None``: keine Zugangsdaten zu erkennen."""
+    stelle = _ende_hinter_zugangsdaten(vorn, hinten)
+    if stelle is None:
+        return None
+    return re.split(r"[/?#]", hinten[stelle + 1 :], maxsplit=1)[0]
 
 
 # statt eines Rechners, wenn die Adresse zwei Lesarten hat (``rechner_der_adresse``)
@@ -257,6 +266,31 @@ def _mehrdeutig(rest: str) -> bool:
     vorn, hinten = bis_pfad[: trenner.start()], bis_pfad[trenner.start() :]
     zugang = vorn.rpartition("@")[0]
     return ":" in zugang and "@" in hinten
+
+
+def ende_der_zugangsdaten(rest: str) -> int | None:
+    """Stelle des „@“, mit dem die Zugangsdaten „benutzer[:passwort]“ einer Adresse
+    enden — ``rest`` ist die Adresse hinter „schema://“; ``None``: keine Zugangsdaten.
+    Dieselbe Lesart wie ``rechner_der_adresse``: Zugangsdaten stehen vor dem ersten
+    „/“, „?“ oder „#“ und enden am letzten „@“ dort; ein „@“ in Pfad, Abfrage oder
+    Fragment hinter „rechner:port“ beendet keine („https://rechner:8443/x?an=a@b“);
+    ein unkodiertes #, ? oder / im Passwort über ``_ende_hinter_zugangsdaten``. Wo die
+    Adresse zwei Lesarten hat, gilt die längere (ein Teil des Passworts bleibt nie
+    stehen, Prüfung P4c sicher-3): ``_mehrdeutig``, und ein „@“ im ersten
+    Pfadabschnitt hinter einem Passwort („benutzer:p@ss/w@rechner/db“)."""
+    vorn = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if "@" not in vorn:
+        stelle = _ende_hinter_zugangsdaten(vorn, rest[len(vorn) :])
+        return None if stelle is None else len(vorn) + stelle
+    kopf = rest.split("/", 1)[0] if _mehrdeutig(rest) else vorn
+    ende = kopf.rfind("@")
+    hinten = rest[len(kopf) :]
+    if hinten.startswith("/") and ":" in rest[:ende]:
+        abschnitt = re.split(r"[/?#]", hinten[1:], maxsplit=1)[0]
+        zugang, at, _ = abschnitt.rpartition("@")
+        if at and zugang:
+            ende = len(kopf) + 1 + len(zugang)
+    return ende
 
 
 def rechner_der_adresse(adresse: str) -> str | None:

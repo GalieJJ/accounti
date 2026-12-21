@@ -91,10 +91,22 @@ _GEHEIMER_NAME = re.compile(
 )
 # … außer Einstellungen, die nur so heißen
 _KEIN_GEHEIMNIS = frozenset({"passwort_mindestlaenge", "cookie_sicher"})
-# Abfrageparameter einer Adresse, die ein Geheimnis tragen
-_GEHEIME_ABFRAGE = re.compile(
-    r"(?i)([?&](?:token|access_token|api_?key|key|secret|client_secret|sig|signature"
-    r"|auth)=)([^&#]*)"
+# Abfrageparameter einer Adresse, die ein Geheimnis tragen (zu denen mit
+# Passwort-Bedeutung, ``kontext.PASSWORT_ABFRAGE``) — dekodiert, ohne Groß-/
+# Kleinschreibung
+_GEHEIME_ABFRAGE = frozenset(
+    {
+        "token",
+        "access_token",
+        "api_key",
+        "apikey",
+        "key",
+        "secret",
+        "client_secret",
+        "sig",
+        "signature",
+        "auth",
+    }
 )
 # Zeichen, die in einem Kommentar eine Zeile beenden oder die YAML nicht liest —
 # was ``maskiere`` nicht schon sichtbar macht
@@ -114,11 +126,10 @@ def klingt_geheim(name: str) -> bool:
 
 def ohne_zugang(adresse: str) -> str:
     """``adresse`` ohne Passwort (N12) und ohne geheime Abfrageparameter (``***``);
-    ein ``${VAR}`` der Datei bleibt."""
-    neu = ohne_passwort(adresse, platzhalter=True)
-    return _GEHEIME_ABFRAGE.sub(
-        lambda t: t.group(0) if _VARIABLE.fullmatch(t[2]) else f"{t[1]}***", neu
-    )
+    ein ``${VAR}`` der Datei bleibt. Nur das Passwort der Zugangsdaten und die
+    Parameter einer Adresse — ein Freitext mit Adresse und E-Mail bleibt, wie er ist
+    (``ohne_passwort``; Prüfung P4c verhalten-2)."""
+    return ohne_passwort(adresse, platzhalter=True, abfrage=_GEHEIME_ABFRAGE)
 
 
 def geschwaerzt(wert: Any, *, geheim: bool = False) -> Any:

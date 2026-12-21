@@ -10,6 +10,7 @@ Kommentare (Herkunft, Hinweise) bleiben je eine Zeile und sind maskiert.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -504,28 +505,161 @@ def test_datenbank_passwort_geschwaerzt(u):
         assert not [z for z in kommentare(export) if feld in z]
 
 
+# Prüfung P4c verhalten-2/sicher-3: Texte und Adressen ohne Passwort bleiben, wie sie
+# sind — ein Port oder Doppelpunkt vor einem späteren „@“ ist kein Passwort
+UNVERAENDERT = (
+    "Bitte zahlen Sie {summe} bis {frist}. Fragen (siehe https://firma.example): "
+    "buchhaltung@firma.example",
+    "Online zahlen: https://pay.firma.example. Kontakt: buchhaltung@firma.example",
+    "https://chat.example:8443/hooks/abc?user=me@example.com",
+    "imap://h.example:993/INBOX#a@b",
+    "Portal https://firma.example:8443 — Kontakt: info@firma.example",
+    "postgresql://host:5432/db?application_name=a@b",
+    "postgresql://h:5432/db",
+    "sqlite:///pfad/a.db",
+    "postgresql://u@h/db?passwort_hinweis=x",
+)
+# (Adresse, geschwärzt) — das Passwort der Zugangsdaten und Abfrageparameter mit
+# Passwort-Bedeutung (Schlüssel %-dekodiert, ohne Groß-/Kleinschreibung)
+GESCHWAERZT = (
+    ("postgresql+psycopg://u:pw@h/db", "postgresql+psycopg://u:***@h/db"),
+    ("postgresql://u:p@ss/w@h:5/db", "postgresql://u:***@h:5/db"),
+    ("postgresql://u:p@ss@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u:pa?ss#x@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u:2024#Sommer@h/db", "postgresql://u:***@h/db"),
+    ("postgresql://u:aB3/xY+z==@h:5432/db", "postgresql://u:***@h:5432/db"),
+    ("postgresql://u:pw@[::1]:5432/db", "postgresql://u:***@[::1]:5432/db"),
+    ("redis://:pw@h:6379/0", "redis://:***@h:6379/0"),
+    (
+        "postgresql://u@h/db?password=geheim&x=1",
+        "postgresql://u@h/db?password=***&x=1",
+    ),
+    (
+        "postgresql://u:geheim@h/db?sslpassword=keygeheim&password=x",
+        "postgresql://u:***@h/db?sslpassword=***&password=***",
+    ),
+    ("postgresql://h/db?pass%77ord=geheim", "postgresql://h/db?pass%77ord=***"),
+    ("postgresql://u@h/db?PassWord=geheim", "postgresql://u@h/db?PassWord=***"),
+    (
+        "postgresql:///db?host=/tmp&user=u&passwd=geheim&pwd=g2",
+        "postgresql:///db?host=/tmp&user=u&passwd=***&pwd=***",
+    ),
+    # ein „@“ hinter den Zugangsdaten in Abfrage oder Fragment bleibt
+    (
+        "https://u:pw@chat.example/hooks?user=me@example.com",
+        "https://u:***@chat.example/hooks?user=me@example.com",
+    ),
+    (
+        "postgresql://u:pw@h/db?application_name=a@b",
+        "postgresql://u:***@h/db?application_name=a@b",
+    ),
+    ("imap://u:pw@h.example:993/INBOX#a@b", "imap://u:***@h.example:993/INBOX#a@b"),
+    # im Freitext nur „schema://benutzer:passwort@“, nie darüber hinaus
+    (
+        "Server postgresql://u:geheim@h/db — Fragen: it@firma.example",
+        "Server postgresql://u:***@h/db — Fragen: it@firma.example",
+    ),
+    ("(https://jan:geheim@h.example)", "(https://jan:***@h.example)"),
+)
+
+
 @pytest.mark.parametrize(
-    ("adresse", "erwartet"),
+    "adresse",
     [
-        ("postgresql+psycopg://u:pw@h/db", "postgresql+psycopg://u:***@h/db"),
-        ("postgresql://u:p@ss/w@h:5/db", "postgresql://u:***@h:5/db"),
-        ("postgresql://u:pa?ss#x@h/db", "postgresql://u:***@h/db"),
-        (
-            "postgresql://u@h/db?password=geheim&x=1",
-            "postgresql://u@h/db?password=***&x=1",
-        ),
-        ("postgresql://h:5432/db", "postgresql://h:5432/db"),
-        ("sqlite:///pfad/a.db", "sqlite:///pfad/a.db"),
-        ("postgresql://u:${PW}@h/db", "postgresql://u:***@h/db"),
+        *UNVERAENDERT,
+        "https://u@h.example/a?x=1",
+        "postgresql://u:@h/db",
+        "postgresql://u@h/db?password=",
     ],
 )
+def test_ohne_passwort_laesst_texte_ohne_passwort(adresse):
+    """Prüfung P4c verhalten-2/sicher-3: Ein Port oder Doppelpunkt vor einem späteren
+    „@“ (Freitext mit Adresse und E-Mail, „@“ in Pfad, Abfrage oder Fragment) ist
+    kein Passwort — der Wert bleibt, wie er ist (vorher bis zum letzten „@“
+    geschwärzt: anderer Rechner, verstümmelter Mahntext)."""
+    from accounti.einstellungen.export import geschwaerzt, ohne_zugang
+
+    assert ohne_passwort(adresse) == adresse
+    assert ohne_passwort(adresse, platzhalter=True) == adresse
+    assert ohne_zugang(adresse) == adresse
+    assert geschwaerzt(adresse) == adresse
+
+
+@pytest.mark.parametrize(("adresse", "erwartet"), GESCHWAERZT)
 def test_ohne_passwort(adresse, erwartet):
-    """``ohne_passwort`` schwärzt bis zum letzten ``@`` (ein unkodiertes ``@``, ``?``
-    oder ``#`` im Passwort ließ sonst einen Teil stehen) und ``password=`` der
-    Abfrage; nur mit ``platzhalter`` bleibt ein Passwort aus ``${VAR}``."""
+    """``ohne_passwort`` schwärzt das Passwort der Zugangsdaten — auch mit
+    unkodiertem ``@``, ``?``, ``#`` oder ``/`` darin (Lesart wie
+    ``rechner_der_adresse``) — und Abfrageparameter mit Passwort-Bedeutung
+    (``password``, ``sslpassword``, …; Schlüssel %-dekodiert, ohne Groß-/
+    Kleinschreibung); in Freitext nur „schema://benutzer:passwort@“. Der Export
+    schwärzt dasselbe."""
+    from accounti.einstellungen.export import geschwaerzt, ohne_zugang
+
     assert ohne_passwort(adresse) == erwartet
-    if "${PW}" in adresse:
+    assert ohne_zugang(adresse) == erwartet
+    assert geschwaerzt(adresse) == erwartet
+
+
+def test_rundlauf_texte_und_adressen_ohne_passwort(u):
+    """Prüfung P4c verhalten-2/sicher-3: Mahntexte (Datenbank) und Adressen ohne
+    Passwort gehen unverändert in den Export und kommen mit ``quelle: datei`` gleich
+    zurück — ohne den Hinweis „Passwort als *** geschwärzt“. Passwörter in Adressen
+    (auch ``sslpassword=``, ``pass%77ord=``) stehen als ``***``, mit Hinweis."""
+    from accounti.mahnwesen.konfiguration import lade_mahnwesen
+
+    eigenes = "".join(f"  t{i}: {json.dumps(t)}\n" for i, t in enumerate(UNVERAENDERT))
+    eigenes += "".join(
+        f"  g{i}: {json.dumps(a)}\n" for i, (a, _) in enumerate(GESCHWAERZT)
+    )
+    u.schreibe(
+        MANDANT
+        + 'database:\n  url: "postgresql://host:5432/db?application_name=a@b"\n'
+        + "eigenes:\n"
+        + eigenes
+    )
+    u.setze(
+        "mahnwesen.stufen",
+        [
+            {"name": f"Stufe {i}", "ab_tagen": 5 + 10 * i, "text": text}
+            for i, text in enumerate(UNVERAENDERT)
+        ],
+    )
+    export = u.export()
+    daten = yaml.safe_load(export)
+    assert daten["eigenes"] == {
+        **{f"t{i}": t for i, t in enumerate(UNVERAENDERT)},
+        **{f"g{i}": e for i, (_, e) in enumerate(GESCHWAERZT)},
+    }
+    assert daten["database"]["url"] == UNVERAENDERT[5]
+    for geheim in ("geheim", "keygeheim", "aB3/xY", "Sommer"):
+        assert geheim not in export.replace("***", ""), geheim
+    hinweise = [z for z in kommentare(export) if "Passwort als *** geschwärzt" in z]
+    assert sorted(z.split(":")[0] for z in hinweise) == sorted(
+        f"# eigenes.g{i}" for i in range(len(GESCHWAERZT))
+    )
+    datei = u.ordner / "export.yaml"
+    datei.write_text("einstellungen:\n  quelle: datei\n" + export, "utf-8")
+    with mit_quelle(DatenbankQuelle(u.url)):
+        vorher = [s.text for s in lade_mahnwesen(u.konfig).stufen]
+        nachher = [s.text for s in lade_mahnwesen(datei).stufen]
+        assert lies_abschnitt(datei, "database") == lies_abschnitt(u.konfig, "database")
+    assert vorher == nachher == list(UNVERAENDERT)
+
+
+def test_ohne_passwort_platzhalter():
+    """Nur mit ``platzhalter`` bleibt ein Passwort, das nur ``${VAR}`` ist — in den
+    Zugangsdaten, in der Abfrage und im Freitext."""
+    for adresse in (
+        "postgresql://u:${PW}@h/db",
+        "postgresql://u@h/db?password=${PW}",
+        "Adresse postgresql://u:${PW}@h/db",
+    ):
+        assert "${PW}" not in ohne_passwort(adresse)
+        assert "***" in ohne_passwort(adresse)
         assert ohne_passwort(adresse, platzhalter=True) == adresse
+    assert ohne_passwort("postgresql://u:x${PW}@h/db", platzhalter=True) == (
+        "postgresql://u:***@h/db"
+    )
 
 
 # ---------------------------------------------------------------------------
