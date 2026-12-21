@@ -2922,7 +2922,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 - [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
-- [ ] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
+- [x] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
   `last`-Marker); PostgreSQL läuft ab P4a im CI-Job `postgresql` mit (Schritt 1, M11).
   - [x] *P4b:* Abschnitt C — ganze Suite wie in CI ohne `-m`, in 6 Gruppen nacheinander über
     `schwer`: **6.390 passed, 41 skipped, 0 failed** (im ersten Lauf rot nur die Zeitbombe
@@ -2936,7 +2936,24 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `test_betrieb_protokoll`, `test_lader_umbau` über `schwer`: **1.520 passed, 22 skipped,
     0 failed**; `ruff check`, `ruff format --check`, `mypy src/` sauber. Der CI-Lauf folgt mit
     dem PR.
-  - [ ] *P4c:* siehe „Stand P4c“ unten (Zahlen nach dem Lauf).
+  - [x] *P4c* (Stand afe9eb3): ganze Suite wie in CI ohne `-m`, in 5 Gruppen zu höchstens
+    1.400 Tests nacheinander über `schwer`: **6.669 passed, 43 skipped, 0 failed** (im ersten
+    Lauf, keine Wiederholung nötig); PostgreSQL im eigenen Container (`postgres:16-alpine`,
+    die 15 Dateien mit `@mit_postgresql` bzw. `ACCOUNTI_TEST_PG`): **484 passed, 0 skipped**;
+    die Testdateien mit neuen CLI-Tests (`test_elster_vier_augen`, `test_einstellungen_export`,
+    `test_pruefung_verfahrensdoku`, `test_cli_einstellungen`, `test_cli_ustva`,
+    `test_elster_dauerfrist`) zusätzlich mit `GITHUB_ACTIONS=true`: **205 passed**.
+    **AK49:** die 12 Testdateien von `main` c5280d1, die der Branch ändert, unverändert gegen
+    den Branch: 732 passed, 2 skipped, **41 failed, alle gewollt** — 31 × `TypeError: …
+    missing 1 required keyword-only argument: 'vier_augen'` (`test_elster_ustva` 18,
+    `test_elster_zahllast` 11, `test_elster_dauerfrist` 2; Pflicht-Schlüsselwort, Schritt 11),
+    8 × `test_lader_golden.py::test_lader_wie_vor_10c[…-lade_elster|lade_elster_konten]` (das
+    neue Feld `elster.vier_augen` fehlt in `NEUE_FELDER`),
+    `test_lader_umbau.py::test_jeder_lader_ist_registriert` (`exportiere` liest Abschnitte,
+    steht in `KEIN_LADER`), `test_einstellungen_stufen.py::test_kontrolle_ohne_feld_im_modell_ist_aus`
+    (nahm `elster.vier_augen` als Feld ohne Modell; prüft jetzt ein erfundenes Feld). Keine
+    alte Testfunktion ist gelöscht. `ruff check`, `ruff format --check`, `mypy src/` (1.x und
+    2.5, auch `--python-version 3.11`; 348 Dateien) sauber. Der CI-Lauf folgt mit dem PR.
 - [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
