@@ -507,11 +507,20 @@ def export(
 
 
 def _schreibe_export(ziel: Path, daten: bytes, *, ersetzen: bool) -> None:
-    """``daten`` in eine neue Datei (``0600``, folgt keinem Link); mit ``ersetzen``
-    über eine neue Datei daneben und ``os.replace`` — eine halb geschriebene bleibt
-    nie zurück."""
-    neu = ziel.with_name(f".{ziel.name}.{os.getpid()}.tmp") if ersetzen else ziel
-    fd = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    """``daten`` in eine neue Datei (``0600``, folgt keinem Link; ``FileExistsError``,
+    wenn es ``ziel`` gibt); mit ``ersetzen`` über eine neue Zwischendatei daneben
+    (eigener Name, ``0600``) und ``os.replace`` — eine halb geschriebene bleibt nie
+    zurück."""
+    import tempfile
+
+    if ersetzen:
+        fd, name = tempfile.mkstemp(
+            prefix=f".{ziel.name}.", suffix=".tmp", dir=ziel.parent
+        )
+        neu = Path(name)
+    else:
+        neu = ziel
+        fd = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as datei:
             datei.write(daten)

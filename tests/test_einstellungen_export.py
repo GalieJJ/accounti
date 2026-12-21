@@ -686,6 +686,24 @@ def test_ziel_wird_nicht_ueberschrieben(u):
     ]
 
 
+def test_ueberschreiben_mit_eigener_zwischendatei(u):
+    """``--ueberschreiben`` schreibt über eine neue Zwischendatei mit eigenem Namen —
+    eine liegengebliebene (gleicher Prozess, gleicher Name) stört nicht und bleibt
+    unberührt; danach liegt keine neue daneben."""
+    u.schreibe(MANDANT)
+    ziel = u.ordner / "stand.yaml"
+    ziel.write_text("alt\n", encoding="utf-8")
+    alt = u.ordner / f".stand.yaml.{os.getpid()}.tmp"
+    alt.write_text("liegengeblieben\n", encoding="utf-8")
+    r = u.run("einstellungen", "export", "--ziel", str(ziel), "--ueberschreiben")
+    assert r.exit_code == 0, r.output
+    assert ziel.read_text(encoding="utf-8") == u.export()
+    assert alt.read_text(encoding="utf-8") == "liegengeblieben\n"
+    assert sorted(p.name for p in u.ordner.iterdir()) == sorted(
+        ["a.db", "accounti.yaml", "stand.yaml", alt.name]
+    )
+
+
 def test_cli_export_fehlerwege(u):
     """Fehler mit Meldung (stderr) und Exit 1, nie mit Traceback und nie mit einem
     Wert der Datei."""
