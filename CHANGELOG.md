@@ -21,14 +21,32 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Person …“); Ausschalten, KI-Schwelle senken und Prüfregeln abschalten sind bei aktivem
   Schalter Lockerungen (Antrag, zweite Person); jede Änderung des Schalters ist meldepflichtig
   („Meldepflichtige Änderung: elster.vier_augen“). `einstellungen pruefen` empfiehlt den Schalter,
-  wenn es zwei solche Personen gibt. Eine Freigabe von vor dem Einschalten zählt nicht (sie
-  trägt keinen Vermerk). Ohne Schalter genügt eine Freigabe wie bisher.
+  wenn es zwei solche Personen gibt (ist die Systemdatenbank nicht lesbar, sagt es das als
+  Hinweis und endet trotzdem mit Exit 0; eine fehlende SQLite-Systemdatenbank legt es nicht
+  an). Eine Freigabe von vor dem Einschalten zählt nicht (sie trägt keinen Vermerk). Ohne
+  Schalter genügt eine Freigabe wie bisher. **Der Schalter lässt sich nur verschärfen:** Eine
+  Konfiguration kann ihn nur einschalten, nicht abschalten — auch nicht, wenn sie den Abschnitt
+  `elster` festlegt (`einstellungen.quelle: datei`, `einstellungen.festgelegt`) oder als
+  eigene `--config` übergeben wird. Schaltet ihn die Datenbank-Version ein, gilt er, auch wenn
+  die Konfiguration „aus“ sagt (dann mit dem Hinweis „Vier-Augen-Prinzip aus der
+  Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten“), und
+  Ausschalten geht nur per Antrag; ist die Datenbank nicht lesbar, gilt er als eingeschaltet. Eine erste Freigabe unter dem Schalter trägt nie allein eine
+  Abgabe, auch nicht nach dem Abschalten („… erst eine Freigabe unter dem Vier-Augen-Prinzip —
+  eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu
+  freigeben“). `ustva dauerfrist --freigeben` prüft die Werte vor dem Einmalcode — ein
+  zweiter Versuch derselben Person kostet keinen Code mehr.
 - **`accounti einstellungen export [--ziel DATEI] [--ueberschreiben]`** (P4c): die wirksamen
   Einstellungen als eine YAML, Rückweg zur Datei — mit `einstellungen: {quelle: datei}`
   ergibt sie dieselben Werte. Je Abschnitt ein Kommentar zur Herkunft (Datenbank mit Version,
   Datum und Person; Datei; festgelegt); Geheimnisse und Klartext in Geheimfeldern als
-  `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis, `elster.pin` nur als Kommentar, Passwörter und
-  Token in Adressen geschwärzt, Werte mit Steuer- oder Bidi-Zeichen als Escape. Ohne `--ziel`
+  `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis (Klartext neben einem `${VAR}` gilt als Klartext),
+  ebenso Werte unter Schlüsseln, die nach Geheimnis klingen (auch Zugang, PIN, Schlüssel —
+  nicht fachliche wie BU- oder Steuerschlüssel); `elster.pin` nur als Kommentar; in einer
+  Adresse werden das Passwort der Zugangsdaten und Passwort- bzw. Token-Parameter `***`, in
+  einem Freitext nur `schema://benutzer:passwort@` — ein Text mit Adresse und E-Mail bleibt,
+  wie er ist; Werte mit Steuer- oder Bidi-Zeichen als Escape. Der Kopf sagt, was für
+  Abschnitte aus der Datei nicht gilt: kein Versionsverlauf, keine Sperren abgeschlossener
+  Zeiträume, keine Meldepflicht. Ohne `--ziel`
   auf stdout; `--ziel` legt eine neue Datei mit Rechten `0600` an (eine vorhandene ersetzt nur
   `--ueberschreiben`, atomar). Keine Rechteprüfung, wie `einstellungen zeigen`. Die
   Downgrade-Meldung der Migration `83dfa5750c7f` nennt den Befehl.
@@ -39,8 +57,12 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Werten geschwärzt, Freitext maskiert). Neue Zeilen „Einstellungen (Quelle je Abschnitt)“ und
   „Steuermeldungen: Vier-Augen-Prinzip ja/nein“. Bei einem Stichtag vor heute sagt der Kopf,
   was nach heutigem Stand beschrieben ist (Benutzer, Rollen, Mengen, Datei-Abschnitte); ein
-  Stichtag in der Zukunft endet mit Exit 1. Die Fassung im Journal trägt den Stichtag, die
-  Änderungshistorie zeigt ihn.
+  Stichtag in der Zukunft endet mit Exit 1. Legt die Datei einen Abschnitt heute fest, obwohl
+  zum Stichtag Datenbank-Versionen vorlagen, zeigt das Dokument ihren heutigen Stand und
+  kennzeichnet ihn („heute in der Datei festgelegt — zum Stichtag lag Datenbank-Version N vor
+  (siehe Anhang)“). Die Vier-Augen-Zeile nennt den Schalter, wie Freigabe und Abgabe ihn
+  nehmen; das Datenbanksystem kommt aus der verbundenen Datenbank. Die Fassung im Journal
+  trägt den Stichtag, die Änderungshistorie zeigt ihn.
 - **Einstellungen in der Datenbank: Schreiben, Anträge, Geheimnisse** (Baustein 10c, Paket
   P4b): `accounti einstellungen zeigen|setzen|verlauf|pruefen|uebernehmen|geheimnis|antraege`.
   Jede Änderung ist eine neue, nur anfügende Version des Abschnitts mit Person, Grund, Quelle und
@@ -501,11 +523,20 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Freigabe erlaubt keine zweite Abgabe mehr; nach einer Abgabe braucht eine berichtigte
   Anmeldung eine neue Freigabe. `ustva freigeben` verlangt `--von` nicht mehr als Option, sondern
   meldet ohne Schalter selbst „Wer gibt frei? Name angeben (--von)“ (Exit 2 wie bisher).
-- `ohne_passwort` schwärzt Passwörter mit „@“ bis zum letzten „@“ und dazu
-  `password|passwort|passwd|pwd=` in der Abfrage — in `einstellungen export`, `gesellschaft
-  zeigen`, `sicherung` und `db upgrade` (P4c).
+- Adressen in `einstellungen export`, `gesellschaft zeigen`, `sicherung` und `db upgrade`
+  zeigen das Passwort der Zugangsdaten als `***` auch dann, wenn es ein unkodiertes „@“, „#“,
+  „?“ oder „/“ enthält, dazu Passwort-Parameter der Abfrage (`password`, `passwort`,
+  `passwd`, `pwd`, `sslpassword`, auch %-kodiert oder in anderer Schreibung); ein Port vor
+  einem „@“ in Pfad, Abfrage oder Fragment gilt nicht mehr als Passwort (P4c).
+- `einstellungen verlauf` und `einstellungen antraege` (auch `--json`) zeigen Passwörter in
+  Adressen und Werte unter Schlüsseln, die nach Geheimnis klingen, als `***` — wie der Anhang
+  der Verfahrensdokumentation (P4c).
 - Die Verfahrensdokumentation zeigt Namen in den Tabellen der Rollen, Freigeber, Perioden und
-  gelernten Regeln maskiert (Steuer- und Bidi-Zeichen als Escape, P4c).
+  gelernten Regeln, die Feldnamen im Anhang und die Kopfdaten des Unternehmens maskiert
+  (Steuer- und Bidi-Zeichen als Escape, P4c); ebenso `elster protokoll` die Namen hinter
+  „frei:“. Die Zeilentrenner U+2028/U+2029 gelten als Steuerzeichen: Im Grund einer
+  Einstellungsänderung weist accounti sie ab, in CLI und Verfahrensdokumentation stehen sie
+  als Escape; das PDF der Verfahrensdokumentation trennt Zeilen nur am Zeilenumbruch.
 - `accounti journal pruefen` vergleicht Einstellungsänderungen, Anträge und festgehaltene
   Standards feldweise — ihre Einträge tragen nur die geänderten Felder (Baustein 10c, P4b).
 - **`liste.pfad` und `datei.pfad` eines Beleg-Connectors müssen relativ zu `basis_url` sein**
