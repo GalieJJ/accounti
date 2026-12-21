@@ -46,6 +46,9 @@ from accounti.einstellungen.export import (
     _KEIN_GEHEIMNIS,
     REIHENFOLGE,
     exportiere,
+    geschwaerzt,
+    klingt_geheim,
+    ohne_zugang,
 )
 from accounti.einstellungen.inventar import ABSCHNITTE, LADER, MODELL
 from accounti.einstellungen.leser import (
@@ -383,9 +386,9 @@ def test_klartext_der_datei_nie_im_export(u):
     }
     assert daten["altsystem"] == {
         "api_token": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_API_TOKEN}",
-        "zugang": {
+        "zugang": {  # „zugang“ klingt nach Geheimnis (Prüfung P4c sicher-2)
             "passwort": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_ZUGANG_PASSWORT}",
-            "benutzer": "jan",
+            "benutzer": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_ZUGANG_BENUTZER}",
         },
         "liste": ["Klar-Liste-4711"],  # kein Schlüssel, der nach Geheimnis klingt
         "hook": "https://x.example/h?a=1&token=***&b=2",
@@ -433,6 +436,8 @@ def test_geheim_klingende_modellfelder_sind_geheimnisse():
     ausgenommen = {
         "AuthEinstellungen.passwort_mindestlaenge",
         "ServerEinstellungen.cookie_sicher",
+        "EricEinstellungen.pin_datei",  # ein Pfad (Prüfung P4c sicher-2: „pin“)
+        "MahnEinstellungen.zugang_tage",  # Zugang einer Mahnung, kein Zugangsdatum
     }
     assert (
         treffer
@@ -444,6 +449,200 @@ def test_geheim_klingende_modellfelder_sind_geheimnisse():
         | ausgenommen
     )
     assert {t.rpartition(".")[2] for t in ausgenommen} == _KEIN_GEHEIMNIS
+
+
+# Prüfung P4c sicher-2: auch deutsche und kurze Namen für Zugangsdaten
+GEHEIME_NAMEN = (
+    "zugang",
+    "Zugangsdaten",
+    "X-Zugang",
+    "pin",
+    "PIN",
+    "x_pin",
+    "pass",
+    "db_pass",
+    "sig",
+    "x-sig",
+    "schluessel",
+    "Schlüssel",
+    "api_schluessel",
+    "privater_schlüssel",
+    "verschluesselungs_schluessel",
+    "bu_schluessel_token",
+)
+# fachliche Schlüssel und Namen, die nur ähnlich klingen — sie bleiben Werte (der
+# Rundlauf echter Buchhaltungswerte bräche sonst)
+FACHLICHE_NAMEN = (
+    "bu_schluessel",
+    "BU-Schlüssel",
+    "steuerschluessel",
+    "Steuerschlüssel",
+    "steuer_schluessel",
+    "buchungsschluessel",
+    "buchungs_schluessel",
+    "kontenschluessel",
+    "konten_schluessel",
+    "Konto-Schlüssel",
+    "kostenstellen_schluessel",
+    "ust_schluessel",
+    "verschluesselung",
+    "verschluesselungs_parameter_version",
+    "pin_datei",
+    "zugang_tage",
+    "spin",
+    "pinguin",
+    "passiv",
+    "kompass",
+    "signatur",
+    "ermaessigte_artikel",
+    "eingang",
+)
+
+
+def test_geheime_und_fachliche_namen():
+    """Strukturtest (Prüfung P4c sicher-2): ``zugang``, ``pin``, ``pass``, ``sig``
+    (als Wort) und ``schlüssel`` klingen nach Geheimnis — fachliche Schlüssel
+    (Steuer-, BU-, Buchungs-, Kontenschlüssel) und die Ausnahmen in
+    ``_KEIN_GEHEIMNIS`` nicht. Dieselbe Heuristik gilt im Anhang der
+    Verfahrensdokumentation (``geschwaerzt``)."""
+    assert [n for n in GEHEIME_NAMEN if not klingt_geheim(n)] == []
+    assert [n for n in FACHLICHE_NAMEN if klingt_geheim(n)] == []
+    assert {
+        "passwort_mindestlaenge",
+        "cookie_sicher",
+        "pin_datei",
+        "zugang_tage",
+    } == _KEIN_GEHEIMNIS
+    assert geschwaerzt({n: "w" for n in GEHEIME_NAMEN}) == dict.fromkeys(
+        GEHEIME_NAMEN, "***"
+    )
+    assert geschwaerzt({n: "w" for n in FACHLICHE_NAMEN}) == dict.fromkeys(
+        FACHLICHE_NAMEN, "w"
+    )
+
+
+def test_nur_reine_platzhalter_bleiben():
+    """Prüfung P4c sicher-2 (a): Unter einem Schlüssel, der nach Geheimnis klingt,
+    bleibt nur ein reiner Platzhalter (``${VAR}``, ``{zugang}``, höchstens mit festem
+    Präfix wie „Bearer “) — Klartext neben ``${VAR}`` ist ein Geheimnis."""
+    werte = {
+        "api_token": "abc-${X}",
+        "passwort": "hunter2-${X}",
+        "x_token": "${X}",
+        "Authorization": "Bearer {zugang}",
+        "X-Api-Key": "Bearer ${X}",
+        "cookie": "sid=${X}",
+        "secret": "${X}\n",
+    }
+    assert geschwaerzt(werte) == {
+        "api_token": "***",
+        "passwort": "***",
+        "x_token": "${X}",
+        "Authorization": "Bearer {zugang}",
+        "X-Api-Key": "Bearer ${X}",
+        "cookie": "sid=${X}",
+        "secret": "***",
+    }
+
+
+TEILPLATZHALTER = """versand:
+  absender: "Muster <r@muster.example>"
+  smtp: {host: smtp.muster.example, benutzer: r, passwort: "hunter2 ${ACCOUNTI_SUFFIX}"}
+llm:
+  api_key: "sk-live-1234${X}"
+aufgaben:
+  benachrichtigung:
+    kanaele: [webhook]
+    webhook: {url: "https://hooks.slack.com/services/T000/B000/GEHEIMPFAD?x=${Y}"}
+belegkanaele:
+  connectoren:
+    - name: portal
+      typ: json
+      basis_url: "https://api.portal.example/v1?access_token=TOK-GEHEIM&code=AZCODE&s=1"
+      kopfzeilen:
+        Authorization: "Bearer {zugang}"
+        X-Token: "${PORTAL_TOKEN}"
+        X-Zugang: "HDRGEHEIM"
+      liste: {pfad: /docs, parameter: {sig: s-geheim, seite: "1"}}
+eigenes:
+  api_token: "abc-geheim-${X}"
+  zugangsdaten: {benutzer: jan, kennung: K-4711}
+  pass: klartextpass
+  pin: "9876"
+  schluessel: abcdef
+  sig: s-geheim
+  db_pass: dbpass
+  api_schluessel: API-SCHL
+  bu_schluessel: 9
+  steuerschluessel: 19
+  buchungs_schluessel: 40
+  konten_schluessel: K1
+  verschluesselung: ssl
+  zugang_tage: 3
+  pin_datei: /etc/pin.enc
+"""
+
+
+def test_teilplatzhalter_und_deutsche_namen_nie_im_export(u):
+    """Prüfung P4c sicher-2: Klartext neben ``${VAR}`` in einem Geheimfeld oder unter
+    einem Schlüssel, der nach Geheimnis klingt, wird Platzhalter; ebenso Werte unter
+    ``zugang``, ``pin``, ``pass``, ``sig``, ``schlüssel`` und ``code=`` einer Adresse.
+    Fachliche Schlüssel (BU-, Steuer-, Buchungs-, Kontenschlüssel) bleiben."""
+    u.schreibe(TEILPLATZHALTER)
+    export = u.export()
+    for geheim in (
+        "hunter2",
+        "sk-live",
+        "GEHEIMPFAD",
+        "TOK-GEHEIM",
+        "AZCODE",
+        "HDRGEHEIM",
+        "s-geheim",
+        "abc-geheim",
+        "K-4711",
+        "klartextpass",
+        "9876",
+        "abcdef",
+        "dbpass",
+        "API-SCHL",
+    ):
+        assert geheim not in export, geheim
+    daten = yaml.safe_load(export)
+    v = "ACCOUNTI_GEHEIMNIS_"
+    assert daten["versand"]["smtp"]["passwort"] == f"${{{v}VERSAND_SMTP_PASSWORT}}"
+    assert daten["llm"]["api_key"] == f"${{{v}LLM_API_KEY}}"
+    assert daten["aufgaben"]["benachrichtigung"]["webhook"]["url"] == (
+        f"${{{v}AUFGABEN_BENACHRICHTIGUNG_WEBHOOK_URL}}"
+    )
+    for feld in ("VERSAND_SMTP_PASSWORT", "LLM_API_KEY"):
+        assert "Klartext, nicht exportiert" in zeile_mit(export, f"{v}{feld}")
+    (connector,) = daten["belegkanaele"]["connectoren"]
+    assert connector["basis_url"] == (
+        "https://api.portal.example/v1?access_token=***&code=***&s=1"
+    )
+    assert connector["kopfzeilen"]["Authorization"] == "Bearer {zugang}"
+    assert connector["kopfzeilen"]["X-Token"] == "${PORTAL_TOKEN}"
+    assert connector["kopfzeilen"]["X-Zugang"].startswith(f"${{{v}")
+    assert connector["liste"]["parameter"]["sig"].startswith(f"${{{v}")
+    assert connector["liste"]["parameter"]["seite"] == "1"
+    eigenes = daten["eigenes"]
+    for name in ("api_token", "pass", "pin", "schluessel", "sig", "db_pass"):
+        assert eigenes[name] == f"${{{v}EIGENES_{name.upper()}}}", name
+    assert eigenes["api_schluessel"] == f"${{{v}EIGENES_API_SCHLUESSEL}}"
+    assert set(eigenes["zugangsdaten"].values()) == {
+        f"${{{v}EIGENES_ZUGANGSDATEN_BENUTZER}}",
+        f"${{{v}EIGENES_ZUGANGSDATEN_KENNUNG}}",
+    }
+    fachlich = {
+        "bu_schluessel": 9,
+        "steuerschluessel": 19,
+        "buchungs_schluessel": 40,
+        "konten_schluessel": "K1",
+        "verschluesselung": "ssl",
+        "zugang_tage": 3,
+        "pin_datei": "/etc/pin.enc",
+    }
+    assert {k: eigenes[k] for k in fachlich} == fachlich
 
 
 ADRESSEN = """database:
@@ -577,8 +776,6 @@ def test_ohne_passwort_laesst_texte_ohne_passwort(adresse):
     „@“ (Freitext mit Adresse und E-Mail, „@“ in Pfad, Abfrage oder Fragment) ist
     kein Passwort — der Wert bleibt, wie er ist (vorher bis zum letzten „@“
     geschwärzt: anderer Rechner, verstümmelter Mahntext)."""
-    from accounti.einstellungen.export import geschwaerzt, ohne_zugang
-
     assert ohne_passwort(adresse) == adresse
     assert ohne_passwort(adresse, platzhalter=True) == adresse
     assert ohne_zugang(adresse) == adresse
@@ -593,8 +790,6 @@ def test_ohne_passwort(adresse, erwartet):
     (``password``, ``sslpassword``, …; Schlüssel %-dekodiert, ohne Groß-/
     Kleinschreibung); in Freitext nur „schema://benutzer:passwort@“. Der Export
     schwärzt dasselbe."""
-    from accounti.einstellungen.export import geschwaerzt, ohne_zugang
-
     assert ohne_passwort(adresse) == erwartet
     assert ohne_zugang(adresse) == erwartet
     assert geschwaerzt(adresse) == erwartet

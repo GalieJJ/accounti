@@ -770,6 +770,48 @@ def test_anhang_laesst_texte_ohne_passwort(tmp_path):
         assert geheim not in text, geheim
 
 
+def test_anhang_schwaerzt_deutsche_namen_und_code(tmp_path):
+    """Prüfung P4c sicher-2: Der Anhang schwärzt wie der Export — Werte unter
+    ``zugang``, ``sig``, ``pin``, ``schlüssel`` und ``code=`` einer Adresse; ein
+    fachlicher Schlüssel (BU-Schlüssel) bleibt ein Wert."""
+    engine, fabrik = _fabrik(tmp_path)
+    config = _konfig(tmp_path / "accounti.yaml")
+    _version(
+        fabrik,
+        "belegkanaele",
+        {
+            "connectoren": [
+                {
+                    "name": "portal",
+                    "typ": "json",
+                    "basis_url": "https://api.portal.example/v1"
+                    "?access_token=TOK-GEHEIM&code=AZCODE&s=1",
+                    "kopfzeilen": {"X-Zugang": "HDRGEHEIM"},
+                    "liste": {"pfad": "/docs", "parameter": {"sig": "SIG-GEHEIM"}},
+                }
+            ]
+        },
+        ALT,
+    )
+    _version(
+        fabrik,
+        "buchhaltung",
+        {"eigen": {"pin": "9876", "api_schluessel": "SCHL-GEHEIM", "bu_schluessel": 9}},
+        ALT,
+    )
+    with fabrik() as s:
+        text = erzeuge(s, config)
+    engine.dispose()
+    for geheim in ("TOK-GEHEIM", "AZCODE", "HDRGEHEIM", "SIG-GEHEIM", "9876"):
+        assert geheim not in text, geheim
+    assert "SCHL-GEHEIM" not in text
+    anhang = _anhang(text)
+    assert "access_token=***&code=***&s=1" in anhang
+    assert '"X-Zugang": "***"' in anhang and '"sig": "***"' in anhang
+    assert "| buchhaltung v1 | eigen.bu_schluessel | — → 9 |" in anhang
+    assert '| buchhaltung v1 | eigen.pin | — → "***" |' in anhang
+
+
 def test_anhang_maskiert_freitext(tmp_path):
     """Person, Grund und Werte stehen ohne Steuer- und Bidi-Zeichen im Dokument
     (sichtbar als Escape, wie die CLI seit P4b); ``|`` bricht die Tabelle nicht."""

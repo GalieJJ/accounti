@@ -953,14 +953,17 @@ Zurückgehen auf eine ältere Version von accounti.
 
 Was im Export steht und was nicht:
 
-- **Geheimnisse nie:** Ein `${VAR}` der Datei bleibt. Ein Geheimnis aus der Datenbank oder ein
-  Klartext in einem Geheimfeld wird `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis — die Variable vor
-  dem Start setzen. `elster.pin` steht nur als Kommentar (Weg über `elster.eric.pin_datei`).
+- **Geheimnisse nie:** Ein `${VAR}` der Datei bleibt — als ganzer Wert (höchstens mit festem
+  Präfix wie `Bearer ${VAR}`); Klartext daneben (`hunter2-${VAR}`) gilt als Klartext. Ein
+  Geheimnis aus der Datenbank oder ein Klartext in einem Geheimfeld wird
+  `${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis — die Variable vor dem Start setzen. `elster.pin`
+  steht nur als Kommentar (Weg über `elster.eric.pin_datei`).
   Passwörter und Token in Adressen werden `***` — in einem Wert, der eine Adresse ist, das
   Passwort der Zugangsdaten und Parameter wie `password`, `sslpassword` oder `token`; in einem
   Freitext nur `schema://benutzer:passwort@`. Ein Text mit Adresse und E-Mail („siehe
   https://firma.example: buchhaltung@firma.example“) bleibt, wie er ist. Werte unter
-  Schlüsseln, die nach Geheimnis klingen, werden ebenfalls Platzhalter.
+  Schlüsseln, die nach Geheimnis klingen (Token, Passwort, Zugang, PIN, Signatur `sig`,
+  Schlüssel — nicht fachliche wie BU- oder Steuerschlüssel), werden ebenfalls Platzhalter.
 - **Fachwerte schon:** IBAN, Steuernummer und Anschrift stehen darin wie in
   `einstellungen zeigen` — die Datei ist so vertraulich wie die Konfiguration.
 - Steuer- und Bidi-Zeichen in Werten und Kommentaren stehen nur als Escape.

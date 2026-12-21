@@ -250,15 +250,17 @@ wirksamen Einstellungen aller Abschnitte als eine YAML (ohne `--ziel` auf stdout
 mit einem Kommentar zur Herkunft („# elster: Datenbank, Version 3 vom 12.10.2026, jan“).
 Zusammen mit `einstellungen: {quelle: datei}` ergibt sie dieselben Werte — so geht eine
 Gesellschaft zurück zur Konfiguration als Code oder auf einen Stand vor dem Update
-(Downgrade der Migration). Geheimnisse stehen nie im Export: Ein `${VAR}` der Datei bleibt,
-ein Geheimnis der Datenbank oder Klartext in einem Geheimfeld wird `${ACCOUNTI_GEHEIMNIS_…}`
-mit Hinweis (die Variable vor dem Start setzen), `elster.pin` steht nur als Kommentar mit dem
-Weg über `elster.eric.pin_datei`; Passwörter und Token in Adressen werden `***` (in einem Wert,
-der eine Adresse ist, das Passwort der Zugangsdaten und Parameter wie `password`, `sslpassword`
-oder `token`; in einem Freitext nur `schema://benutzer:passwort@` — ein Mahntext mit Adresse und
-E-Mail bleibt, wie er ist). Werte wie IBAN
-und Steuernummer stehen darin wie in `einstellungen zeigen` — die Datei ist so vertraulich wie
-die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte `0600`, folgt keinem Link);
+(Downgrade der Migration). Geheimnisse stehen nie im Export: Ein `${VAR}` der Datei bleibt
+(nur als ganzer Wert; Klartext daneben gilt als Klartext), ein Geheimnis der Datenbank oder
+Klartext in einem Geheimfeld bzw. unter einem Schlüssel, der nach Geheimnis klingt (auch
+`zugang`, `pin`, `pass`, `sig`, `schlüssel` — nicht fachliche wie `bu_schluessel`), wird
+`${ACCOUNTI_GEHEIMNIS_…}` mit Hinweis (die Variable vor dem Start setzen), `elster.pin` steht
+nur als Kommentar mit dem Weg über `elster.eric.pin_datei`; Passwörter und Token in Adressen
+werden `***` (in einem Wert, der eine Adresse ist, das Passwort der Zugangsdaten und Parameter
+wie `password`, `sslpassword` oder `token`; in einem Freitext nur
+`schema://benutzer:passwort@` — ein Mahntext mit Adresse und E-Mail bleibt, wie er ist). Werte
+wie IBAN und Steuernummer stehen darin wie in `einstellungen zeigen` — die Datei ist so
+vertraulich wie die Konfiguration. `--ziel` legt nur eine neue Datei an (Rechte `0600`, folgt keinem Link);
 eine vorhandene ersetzt `--ueberschreiben` in einem Schritt. Eine Rechteprüfung gibt es nicht,
 wie bei `zeigen`. **Grenze:** Ein Geheimnis unter einem neutralen Feld ohne Adressform (etwa
 ein Kennwort im Host) erkennt der Export nicht.

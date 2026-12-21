@@ -8,8 +8,9 @@ Inventars und unbekannte der Datei (unverändert übernommen). Zusammen mit
 (Rundlauf, AK33).
 
 Nie im Export (AK32, N12): ein Geheimnis der Datenbank, Klartext in einem Geheimfeld
-oder unter einem Schlüssel, der nach Geheimnis klingt (stattdessen
-``${ACCOUNTI_GEHEIMNIS_<NAME>}`` mit Hinweis), ein Passwort in einer Adresse
+oder unter einem Schlüssel, der nach Geheimnis klingt — auch Klartext neben einem
+``${VAR}``; durch geht nur ein reiner Platzhalter (stattdessen
+``${ACCOUNTI_GEHEIMNIS_<NAME>}`` mit Hinweis) —, ein Passwort in einer Adresse
 (``***``; ein ``${VAR}`` der Datei bleibt), die ELSTER-PIN (nur ein Hinweis auf
 ``accounti elster pin``). ``einrichtung`` steht nur in der Datenbank und bleibt dort.
 
@@ -76,21 +77,33 @@ REIHENFOLGE: tuple[str, ...] = (
 
 PIN = "elster.pin"
 _VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
-# Platzhalter, die keinen Wert tragen: ``${VAR}`` oder ``{zugang}`` (Connector),
-# höchstens mit festem Präfix wie „Bearer “ (wie ``json_http``)
+# Platzhalter, die keinen Wert tragen: der ganze Text ist ``${VAR}`` oder ``{zugang}``
+# (Connector), höchstens mit festem Präfix wie „Bearer “ (wie ``json_http``)
 _NUR_PLATZHALTER = re.compile(
-    r"^(?:[A-Za-z][A-Za-z0-9_.-]*[ =])?(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\{zugang\})$"
+    r"(?:[A-Za-z][A-Za-z0-9_.-]*[ =])?(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\{zugang\})"
 )
-# Schlüssel, deren Wert ein Geheimnis sein kann (wie ``json_http``, dazu deutsch) —
-# auch in unbekannten Abschnitten und in allem darunter; der Abschnittsname selbst
-# zählt nicht (``auth`` ist ein Betriebsabschnitt)
+# Schlüssel, deren Wert ein Geheimnis sein kann (wie ``json_http``, dazu deutsch und
+# kurz: ``zugang``, ``pin``, ``pass``, ``sig``, ``schlüssel`` — Prüfung P4c
+# sicher-2) — auch in unbekannten Abschnitten und in allem darunter; der
+# Abschnittsname selbst zählt nicht (``auth`` ist ein Betriebsabschnitt)
 _GEHEIMER_NAME = re.compile(
     r"authoriz|(?<![a-z])auth(?![a-z])|token|key|secret|passw|pwd|cookie|session"
-    r"|credential|signature|kennwort|geheim",
+    r"|credential|signature|kennwort|geheim"
+    r"|(?<![a-z])zugang|(?<![a-z])(?:pin|pass|sig)(?![a-z])"
+    r"|(?<![a-zäöüß])schl(?:ue|ü)ssel(?![a-zäöüß])",
     re.I,
 )
-# … außer Einstellungen, die nur so heißen
-_KEIN_GEHEIMNIS = frozenset({"passwort_mindestlaenge", "cookie_sicher"})
+# … außer fachlichen Schlüsseln (Steuer-, BU-, Buchungs-, Kontenschlüssel) — ihr Wert
+# ist ein Buchhaltungswert (Strukturtest ``FACHLICHE_NAMEN``)
+_FACHLICHER_SCHLUESSEL = re.compile(
+    r"(?<![a-zäöüß])(?:bu|steuer|ust|buchungs?|kont(?:en|o)|kosten(?:stellen)?)"
+    r"[\s_.-]?schl(?:ue|ü)ssel",
+    re.I,
+)
+# … und Einstellungen, die nur so heißen
+_KEIN_GEHEIMNIS = frozenset(
+    {"passwort_mindestlaenge", "cookie_sicher", "pin_datei", "zugang_tage"}
+)
 # Abfrageparameter einer Adresse, die ein Geheimnis tragen (zu denen mit
 # Passwort-Bedeutung, ``kontext.PASSWORT_ABFRAGE``) — dekodiert, ohne Groß-/
 # Kleinschreibung
@@ -106,6 +119,7 @@ _GEHEIME_ABFRAGE = frozenset(
         "sig",
         "signature",
         "auth",
+        "code",
     }
 )
 # Zeichen, die in einem Kommentar eine Zeile beenden oder die YAML nicht liest —
@@ -120,8 +134,11 @@ HINWEIS_PASSWORT = "Passwort ergänzen oder ${VAR}"
 
 
 def klingt_geheim(name: str) -> bool:
-    """Klingt der Schlüssel ``name`` nach einem Geheimnis (Token, Passwort, …)?"""
-    return name not in _KEIN_GEHEIMNIS and bool(_GEHEIMER_NAME.search(name))
+    """Klingt der Schlüssel ``name`` nach einem Geheimnis (Token, Passwort, Zugang,
+    PIN, …)? Ein fachlicher Schlüssel (``bu_schluessel``) nicht."""
+    if name in _KEIN_GEHEIMNIS:
+        return False
+    return bool(_GEHEIMER_NAME.search(_FACHLICHER_SCHLUESSEL.sub("", name)))
 
 
 def ohne_zugang(adresse: str) -> str:
@@ -292,11 +309,17 @@ def _ist_wert(wert: Any) -> bool:
 
 
 def _platzhalter(wert: Any) -> bool:
-    """Ein Platzhalter der Datei statt eines Werts: ``${VAR}`` (auch in einem Text,
-    wie der Leser Platzhalterblätter erkennt) oder ``{zugang}``."""
-    return isinstance(wert, str) and bool(
-        _NUR_PLATZHALTER.match(wert) or _VARIABLE.search(wert)
-    )
+    """Ein reiner Platzhalter der Datei statt eines Werts: der ganze Text ist
+    ``${VAR}`` oder ``{zugang}``, höchstens mit festem Präfix wie „Bearer “ (wie
+    ``json_http``). Klartext neben einem ``${VAR}`` („hunter2-${X}“) ist keiner — der
+    Leser setzt die Variable mitten in den Text, der Klartext ist Teil des Geheimnisses
+    (Prüfung P4c sicher-2)."""
+    return isinstance(wert, str) and bool(_NUR_PLATZHALTER.fullmatch(wert))
+
+
+def _nur_variable(wert: Any) -> bool:
+    """Der ganze Wert eines Geheimfelds ist ``${VAR}`` (ohne Präfix)."""
+    return isinstance(wert, str) and bool(_VARIABLE.fullmatch(wert))
 
 
 def _setze(daten: dict[str, Any], weg: tuple[str, ...], wert: str) -> bool:
@@ -338,7 +361,7 @@ def _geheimfelder(
             )
             continue
         wert = FEHLT if daten is None else wert_an(daten, weg)
-        if _platzhalter(wert):
+        if _nur_variable(wert):
             continue  # die Datei nennt die Variable (sie geht dem Geheimnis vor)
         if wert is not FEHLT and _ist_wert(wert):
             grund = "Klartext, nicht exportiert"
