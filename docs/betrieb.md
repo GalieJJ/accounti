@@ -359,9 +359,10 @@ Konfiguration kann es nur einschalten“; ist die Datenbank-Version nicht lesbar
 Schalter als an. Schaltet ihn die Datenbank-Version ein, geht Abschalten nur über eine neue
 Version, also den Antrag (K3) — bei festgelegtem Abschnitt die Festlegung dafür kurz
 aufheben. Gibt es keine Datenbank-Version von `elster`, gilt der Wert der Datei wie bisher —
-ohne Registry übergeht ihn dann eine eigene `--config`; wer sich auf den Schalter verlassen
-will, hält ihn mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als
-Version fest. Zudem trägt eine erste Freigabe, die
+ohne Registry oder ohne eingerichtete Benutzer übergeht ihn dann eine eigene `--config`
+(`ustva freigeben` prüft `--config` nur mit Registry und Benutzern); wer sich auf den
+Schalter verlassen will, hält ihn mit `accounti einstellungen setzen elster.vier_augen true
+--grund "…"` als Version fest. Zudem trägt eine erste Freigabe, die
 unter dem Schalter entstand, nie allein eine Abgabe, auch wenn er inzwischen aus ist („… erst
 eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem
 Abschalten von elster.vier_augen neu freigeben“): Nach dem Abschalten trägt eine neue Freigabe.
@@ -561,9 +562,10 @@ Zusatz „(ungeprüft)“, sobald die Datenbank zu einer Benutzerverwaltung geh�
   der CLI nicht abschalten: `auth`-Werte aus `--config`/`ACCOUNTI_KONFIG` wirken dort
   höchstens strenger als der Standard (`einmalcode_bestaetigung: false` gilt nur im
   Browser), Sperrwerte gar nicht.
-- **Bindung an Gesellschaft und Systemdatenbank:** Mit Registry gelten für Freigaben
-  Datenbank und Konfiguration der gewählten Gesellschaft — ein abweichendes `--db` oder
-  `--config` wird abgewiesen. Das prüft nur ein Befehl mit Rechteprüfung; die Abgabe
+- **Bindung an Gesellschaft und Systemdatenbank:** Mit Registry und eingerichteten Benutzern
+  gelten für Freigaben Datenbank und Konfiguration der gewählten Gesellschaft — ein
+  abweichendes `--db` oder `--config` wird abgewiesen (ohne Benutzer prüft accounti keine
+  Rechte und damit auch das nicht). Das prüft nur ein Befehl mit Rechteprüfung; die Abgabe
   (`ustva uebermitteln`, `ustva dauerfrist --uebermitteln`) und alle Anzeigen prüfen keine
   Rechte und damit auch `--config` nicht — wer sie aufrufen kann, handelt als Betreiber.
   `elster.vier_augen` schützt dort: Schaltet eine Datenbank-Version ihn ein, kann ihn keine

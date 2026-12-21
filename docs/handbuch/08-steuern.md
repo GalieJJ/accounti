@@ -305,7 +305,8 @@ Datei `elster` festlegt (`einstellungen.quelle: datei`, `festgelegt`) oder jeman
 `--config` übergibt; die CLI sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version
 (elster.vier_augen) — eine Konfiguration kann es nur einschalten“. Steht `vier_augen: true`
 dagegen nur in der Datei (noch keine Version von `elster`), gilt die Datei: Wer sie ändert
-oder ohne Registry eine eigene `--config` übergibt, schaltet ihn ab. Wer sich auf den Schalter
+oder ohne Registry bzw. ohne eingerichtete Benutzer eine eigene `--config` übergibt,
+schaltet ihn ab. Wer sich auf den Schalter
 verlassen will, hält ihn als Version fest: `accounti einstellungen setzen elster.vier_augen
 true --grund "…"`. Eine erste Freigabe, die noch mit Schalter entstand, trägt allein keine
 Abgabe; nach dem Abschalten neu freigeben.
@@ -663,8 +664,9 @@ und endet mit Fehler.
   Schalter ein, kann ihn keine Konfiguration abschalten (auch nicht mit
   `einstellungen: {quelle: datei}`), und eine erste Freigabe unter dem Schalter trägt nie
   allein eine Abgabe. Steht er nur in der Datei (keine Version von `elster`), übergeht ihn ohne
-  Registry eine eigene `--config` — wer die CLI so aufruft, handelt als Betreiber; mit
-  Registry und Benutzern weist `ustva freigeben` eine abweichende `--config` ab. Wer sich auf
+  Registry oder ohne eingerichtete Benutzer eine eigene `--config` — wer die CLI so aufruft,
+  handelt als Betreiber; mit Registry und Benutzern weist `ustva freigeben` eine abweichende
+  `--config` ab. Wer sich auf
   den Schalter verlassen will, speichert ihn als Version (`accounti einstellungen setzen
   elster.vier_augen true --grund "…"`). Fehlt die zweite Person dauerhaft, hilft dann keine
   Festlegung in der Datei: eine zweite Person mit „Steuermeldungen freigeben“ einrichten (ohne

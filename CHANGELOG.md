@@ -33,8 +33,9 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   Freigabe, Abgabe und die Lockerungen (KI-Schwelle senken und Prüfregeln abschalten bleiben
   Anträge), und Ausschalten geht nur per Antrag; ist die Datenbank nicht lesbar, gilt er als
   eingeschaltet. Steht er nur in der Datei (keine Version), gilt die Datei — ohne Registry
-  übergeht ihn eine eigene `--config`; verlässlich ist er als Version (`einstellungen setzen
-  elster.vier_augen true`). Eine erste Freigabe unter dem Schalter trägt nie allein eine
+  oder ohne eingerichtete Benutzer übergeht ihn eine eigene `--config`; verlässlich ist er
+  als Version (`einstellungen setzen elster.vier_augen true`). Eine erste Freigabe unter dem
+  Schalter trägt nie allein eine
   Abgabe, auch nicht nach dem Abschalten („… erst eine Freigabe unter dem Vier-Augen-Prinzip —
   eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu
   freigeben“). `ustva dauerfrist --freigeben` prüft die Werte vor dem Einmalcode — ein

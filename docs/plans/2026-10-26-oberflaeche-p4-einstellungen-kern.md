@@ -2584,7 +2584,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Behebung** (code-n2, e7597cb): Auch die Stufen nehmen den Schalter so — Schwelle senken
     und Prüfregeln abschalten bleiben Anträge, wenn nur die Datenbank-Version ihn einschaltet
     (`stufen.NUR_EINSCHALTBAR`). Steht er nur in der Datei (keine Version), gilt die Datei;
-    ohne Registry übergeht ihn eine eigene `--config` (Grenze, tests-doku-n2).
+    ohne Registry oder ohne eingerichtete Benutzer übergeht ihn eine eigene `--config`
+    (Grenze, tests-doku-n2; „oder ohne eingerichtete Benutzer“ seit der Nachprüfung der
+    Nachbesserung, tests-doku-m3: `pruefe_befehlsrecht` kehrt ohne Benutzer vor
+    `_pruefe_registry` zurück).
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
@@ -3501,7 +3504,8 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `einstellungen.quelle: datei`, `festgelegt` oder eigener `--config`; ist die Datenbank
     nicht lesbar, gilt er als an. Abschalten geht, wenn die Datenbank-Version ihn einschaltet,
     nur über den Antrag. Ohne Datenbank-Version gilt der Wert der Datei (wie vor P4) — ohne
-    Registry übergeht ihn dann eine eigene `--config` (Grenzen; tests-doku-n2). Eine
+    Registry oder ohne eingerichtete Benutzer übergeht ihn dann eine eigene `--config`
+    (Grenzen; tests-doku-n2, tests-doku-m3). Eine
     erste Freigabe unter dem Schalter (Vermerk `vier_augen:`) trägt nie allein eine Abgabe,
     auch nicht nach dem Abschalten — dann neu freigeben (`offene_freigabe`). Geschützt ist
     der Schalter durch Datenbank-ODER-Datei, nicht durch `_pruefe_registry`; die Meldewerte
@@ -3610,16 +3614,19 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   `kanaele webhook starten`. Nach einer Änderung muss der Prozess neu starten. `betrieb lauf`
   startet je Schritt einen eigenen Prozess und ist nicht betroffen.
 - **Die CLI mit eigener `--config`** kann über `einstellungen.quelle: datei` Datenbank-Werte
-  übergehen: ohne Registry immer, mit Registry bei jedem Befehl ohne Rechteprüfung (`ustva
-  uebermitteln`, `ustva dauerfrist --uebermitteln`, Anzeigen) — `_pruefe_registry` läuft nur
-  in `pruefe_befehlsrecht`. Wie bisher ist der Aufrufer der CLI Betreiber. ~~Mit Registry und
+  übergehen: ohne Registry oder ohne eingerichtete Benutzer immer, mit Registry und Benutzern
+  bei jedem Befehl ohne Rechteprüfung (`ustva uebermitteln`, `ustva dauerfrist
+  --uebermitteln`, Anzeigen) — `_pruefe_registry` läuft nur in `pruefe_befehlsrecht`, und
+  das kehrt ohne Benutzer vorher zurück (`auth/cli.py`; Nachprüfung der Nachbesserung,
+  tests-doku-m3). Wie bisher ist der Aufrufer der CLI Betreiber. ~~Mit Registry und
   Benutzern verhindert `_pruefe_registry` das.~~ **Berichtigt nach der gegnerischen Prüfung
   P4c** (sicher-1 = verhalten-1 = fach-1): Die Zusage trug für die Abgabe nicht. Ausnahme ist
   `elster.vier_augen`: Schaltet eine Datenbank-Version den Schalter ein, kann ihn keine
   Konfiguration abschalten (Datenbank-Version ODER geladener Stand, `wirksamer_schalter`),
   und eine erste Freigabe unter dem Schalter trägt nie allein (Sicherheit). Steht
-  `vier_augen: true` nur in der Datei, übergeht ihn ohne Registry eine eigene `--config` (mit
-  Registry und Benutzern weist `ustva freigeben` sie ab); verlässlich ist er als Version
+  `vier_augen: true` nur in der Datei, übergeht ihn ohne Registry oder ohne eingerichtete
+  Benutzer eine eigene `--config` (mit Registry und Benutzern weist `ustva freigeben` sie
+  ab); verlässlich ist er als Version
   (`einstellungen setzen elster.vier_augen true`; Gegenprüfung der Behebung, tests-doku-n2,
   `::test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest`). Ein Hinweis in
   `pruefen`, wenn der Schalter nur aus der Datei kommt, ist ein Folgepunkt. Die Meldewerte schützt der Freigabe-Hash; `zahlung.vier_augen`
@@ -4428,7 +4435,7 @@ Grenzen mit Mutationsnachweis.
 | code-n2 | neu, Mittel | trifft zu: `_bewerte` nahm für die Lockerungen unter `elster.vier_augen` (Schwelle senken, Prüfregeln abschalten) nur den alten wirksamen Stand — mit einer eigenen `--config`, die `elster` mit `vier_augen: false` festlegt, waren sie K2 mit einem Code („llm: Version 1 gespeichert“), während Freigabe und Abgabe den Schalter über `wirksamer_schalter` als an sahen. Für `zahlung.vier_augen` trifft es nicht zu: Die Freigabe der Zahlungen liest denselben geladenen Stand wie die Stufen (`zahlung/freigabe.py`), es gibt keine Schieflage; mit Registry schützt die Rechteprüfung von `zahlung freigeben`/`zahlung sepa` | **behoben mit Test** (e7597cb): `stufen.NUR_EINSCHALTBAR = {"elster.vier_augen"}`; `_bewerte` nimmt dafür den alten Stand ODER die Datenbank-Version (`dienst._in_der_version_an`, Lesart wie `wirksamer_schalter`: was kein klares Aus ist, gilt als an; ist die Datenbank nicht lesbar, scheitert die Änderung). `test_einstellungen_antraege.py::test_festgelegte_datei_schaltet_die_kontrolle_der_steuer_nicht_ab` (beide Lockerungen) mit Gegenprobe `::test_festgelegte_datei_und_version_aus_keine_antraege`, CLI `test_elster_vier_augen_schalter.py::test_eigene_config_lockert_unter_dem_schalter_nur_per_antrag` (Aufbau des Prüfers: Benutzer, keine Registry), `::test_stufen_lesen_die_version_wie_freigabe_und_abgabe` (sieben Werte). Mutationen: `NUR_EINSCHALTBAR` leer 3 rot, Wert der Version ignoriert 5 rot |
 | code-n1 | neu, Niedrig | trifft zu: Seit 5c1bf42 galt jeder Wert mit Leerraum als Text, dessen Muster in Benutzer und Passwort keinen Leerraum zulässt; `postgresql+psycopg://buchhaltung:Mein Sicheres Kennwort@…` stand in `einstellungen export` und `gesellschaft zeigen` im Klartext (per CLI nachgestellt), mit Zeilenumbruch am Ende ein Teil des Passworts; `main` schwärzte beides | **behoben mit Test** (4dfecb4, 4956e75): `kontext._ganze_adresse` — Schema am Anfang (Leerraum an den Enden zählt nicht und bleibt stehen) und Leerraum nur in Benutzer und Passwort: eine Adresse. Ein Text bleibt es ohne Passwort in den Zugangsdaten oder als Satz (Doppelpunkt mit Leerraum daneben und mehrere Wörter davor bzw. Zugangsdaten ohne Leerraum davor). Neue Fälle in `GESCHWAERZT` (Leerzeichen, Tab, Zeilenumbruch, „@“ mit Leerzeichen, Leerraum am Anfang, `u: geheim`, Satz hinter Zugangsdaten), `test_cli_gesellschaft.py::test_gesellschaft_liste_und_zeigen_ohne_passwort[streng geheim]`, Anhang und Rundlauf. Neun Mutationen, je Zweig eine, alle rot. Grenze (im Zweifel die Adresse): Grenzen, „Schwärzen ist eine Heuristik“ |
 | code-n3 | neu, Niedrig | trifft zu: Der Mutant „nur ohne Schema ist Text“ überlebte; kein Test hielt Texte fest, die mit einer Adresse beginnen | **Test ergänzt** (f5562fa): drei solche Texte in `UNVERAENDERT` (auch als Mahntexte im Rundlauf und im Anhang); der Mutant ist rot (4 Tests). Nach code-n1 tragen sie die Zweige „mehrere Wörter“ und „kein Passwort“ (Mutationen rot) |
-| tests-doku-n2 | neu, Mittel | trifft zu: `wirksamer_schalter` nimmt die Datenbank-Version nur als Untergrenze; ohne Version gilt der geladene Wert, und ohne Registry prüft niemand die `--config` (`_pruefe_registry` kehrt ohne Registry zurück). Kapitel 8 (Grenzen), Kapitel 2 (Vorrang), CHANGELOG und der Kopf des Exports sagten unbedingt „nur einschalten“ | **dokumentiert mit Test** (c35ebd4): eingeschränkt auf „schaltet die Datenbank-Version ihn ein“, mit Grenze und Ausweg (`einstellungen setzen elster.vier_augen true` hält ihn als Version fest) in Kapitel 8 und 2, `docs/betrieb.md`, `docs/architektur.md`, CHANGELOG, Kopf des Exports (`::test_kopf_nennt_die_grenzen_der_datei`) und Vorlage; `test_elster_vier_augen_schalter.py::test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest`. **Folgepunkt:** ein Hinweis in `pruefen`, wenn der Schalter nur aus der Datei kommt |
+| tests-doku-n2 | neu, Mittel | trifft zu: `wirksamer_schalter` nimmt die Datenbank-Version nur als Untergrenze; ohne Version gilt der geladene Wert, und ohne Registry oder ohne eingerichtete Benutzer prüft niemand die `--config` (`_pruefe_registry` kehrt ohne Registry zurück, `pruefe_befehlsrecht` ohne Benutzer schon vorher — „oder ohne eingerichtete Benutzer“ ergänzt nach der Nachprüfung der Nachbesserung, tests-doku-m3). Kapitel 8 (Grenzen), Kapitel 2 (Vorrang), CHANGELOG und der Kopf des Exports sagten unbedingt „nur einschalten“ | **dokumentiert mit Test** (c35ebd4): eingeschränkt auf „schaltet die Datenbank-Version ihn ein“, mit Grenze und Ausweg (`einstellungen setzen elster.vier_augen true` hält ihn als Version fest) in Kapitel 8 und 2, `docs/betrieb.md`, `docs/architektur.md`, CHANGELOG, Kopf des Exports (`::test_kopf_nennt_die_grenzen_der_datei`) und Vorlage; `test_elster_vier_augen_schalter.py::test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest`. **Folgepunkt:** ein Hinweis in `pruefen`, wenn der Schalter nur aus der Datei kommt |
 | tests-doku-n1 | neu, Niedrig | trifft zu: Ohne Pfad liest `_ende_hinter_zugangsdaten` „rechner:port?…@“ bzw. „…#…@“ als Passwort mit „?“ bzw. „#“ — wie `rechner_der_adresse`; CHANGELOG, Testkommentar und Docstrings sagten „in Pfad, Abfrage oder Fragment“ ohne Einschränkung | **dokumentiert mit Test** (fa09e75): auf „hinter einem Pfad“ eingeschränkt (CHANGELOG, Tests, `ohne_passwort`, `ende_der_zugangsdaten`, Schritt 14, Grenzen); drei Fälle ohne Pfad in `GESCHWAERZT`. Regel bewusst nicht geändert: Die Mutation „ohne Pfad kein Passwort“ ließ auch `u:2024#Sommer@h/db` stehen (5 Tests rot) — ohne Pfad sind beide Lesarten gleich (fail-closed) |
 | tests-doku-n3 | neu, Niedrig | trifft zu: `speichere` weist einen festgelegten Abschnitt ab („… dort ändern“), `uebernehmen` ohne Auswahl überspringt ihn („nicht übernommen“) | **dokumentiert mit Test** (78638fa): Kapitel 2 nennt beides und dass `uebernehmen` nach dem Aufheben der Festlegung einen abweichenden Periodenwert eines gesperrten Zeitraums abweist; `test_einstellungen_antraege.py::test_uebernehmen_festgelegt_erst_ohne_festlegung_und_mit_sperren` (Mutationen Festlegung und Sperre je rot) |
 | sicher-2 | teilweise | trifft als Grenze zu, am Code nachgesehen: `klingt_geheim("access_code")` und `klingt_geheim("code")` sind falsch — ein Schlüssel `access_code:` bzw. `code:` und `?access_code=` in einer Adresse bleiben im Klartext, `?code=` wird geschwärzt (`_GEHEIME_ABFRAGE`; nachgestellt); benannt in `docs/betrieb.md` (Export), Schritt 14 und Grenzen | **bewusst so**, keine Änderung: Heuristik; der Wert stammt aus der vom Betreiber geschriebenen Datei, ein gesetztes Geheimnis (AK32) kommt nie in den Export, und jeder weitere Name macht auch Buchhaltungswerte zu Platzhaltern (laut, verhalten-6) |

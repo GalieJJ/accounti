@@ -608,8 +608,8 @@ Je Abschnitt (nicht je Feld) gilt die erste zutreffende Quelle:
 
 Ausnahme `elster.vier_augen`: Schaltet die neueste Datenbank-Version das Vier-Augen-Prinzip
 für Steuermeldungen ein, kann eine Datei es nicht abschalten — es bleibt auch bei Festlegung
-an. Steht es nur in der Datei (keine Version), gilt die Datei; ohne Registry übergeht es dann
-eine eigene `--config`. Als Version festhalten:
+an. Steht es nur in der Datei (keine Version), gilt die Datei; ohne Registry oder ohne
+eingerichtete Benutzer übergeht es dann eine eigene `--config`. Als Version festhalten:
 `accounti einstellungen setzen elster.vier_augen true --grund "…"`
 ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
 
