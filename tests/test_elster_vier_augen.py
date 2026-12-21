@@ -347,6 +347,31 @@ def test_ohne_schalter_doppelte_freigabe_mit_verbraucht(db):
         assert len(echte(s)) == 2
 
 
+@pytest.mark.parametrize("vier_augen", [False, True])
+def test_gleichzeitige_freigaben_werden_beide_verbraucht(db, vier_augen):
+    """tests-1 (D19/N15): Verbraucht wird bis **einschließlich** zum Zeitpunkt der
+    genutzten Freigabe — zwei Freigaben derselben Werte mit gleichem Zeitpunkt tragen
+    eine Abgabe, nicht zwei (mit Schalter bliebe sonst eine erste Person übrig)."""
+    from accounti.elster.freigabe import offene_freigabe, unverbrauchte
+
+    make_session, einstellungen, archiv = db
+    eric = EricDoppel()
+    personen = ("anna", "bert") if vier_augen else ("Erika Muster", "Erika Muster")
+    with make_session() as s:
+        for person in personen:
+            frei(s, einstellungen, person, vier_augen=vier_augen, minute=10)
+        u = abgabe(s, einstellungen, archiv, eric, vier_augen=vier_augen, minute=20)
+        assert u.erfolgreich
+        assert unverbrauchte(s, Meldeart.USTVA, "2026-08") == []
+        inhalt = ustva_inhalt(vorbereiten(s, einstellungen))
+        for schalter in (False, True):
+            with pytest.raises(FreigabeError, match="ist nicht freigegeben"):
+                offene_freigabe(
+                    s, Meldeart.USTVA, "2026-08", inhalt, vier_augen=schalter
+                )
+    assert len(eric.gesendet) == 1
+
+
 def test_spaetere_freigabe_derselben_werte_bleibt_offen(db):
     """Verbraucht wird bis zur genutzten Freigabe — eine danach erteilte Freigabe
     derselben Werte (Zeitpunkt später) bleibt für die nächste Abgabe."""
