@@ -218,7 +218,8 @@ def _ganze_adresse(kern: str) -> int | None:
       „https://u:pw@rechner — Fragen: a@firma.example“; geschwärzt wird dann im Text);
     - Leerraum im Benutzer und Leerraum direkt am Doppelpunkt zwischen Benutzer und
       Passwort („https://pay.example — Fragen: a@firma.example“; Grenze: so liest
-      sich auch „mein user: geheim@rechner“);
+      sich auch „mein user: geheim@rechner“). Leerraum nur am Ende des Benutzers
+      („u :geheim@rechner“) ist kein Leerraum im Benutzer (Runde 3, code-m2);
     - Leerraum im Benutzer, und der Doppelpunkt nach dem Benutzer beendet das Schema
       einer weiteren Adresse („https://a.example und https://b.example: Fragen an
       x@y.example“; „ schema://“ erst im Passwort macht keinen Satz — Nachprüfung der
@@ -250,7 +251,8 @@ def _ganze_adresse(kern: str) -> int | None:
         _SATZ.search(zugang) is not None and _ZUGANG_IM_TEXT.match(kern) is not None
     )
     am_trenner = benutzer[-1:].isspace() or passwort[:1].isspace()
-    leer_im_benutzer = any(z.isspace() for z in benutzer)
+    # Leerraum nur am Ende („u :pw“) zählt nicht: das ist der Trenner
+    leer_im_benutzer = any(z.isspace() for z in benutzer.rstrip())
     satz_hinter_zahl = (
         passwort[:1].isdigit()
         and "@" not in passwort

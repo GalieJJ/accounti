@@ -822,6 +822,10 @@ GESCHWAERZT = (
     # ihr Schema beendet
     ("postgresql://u:Gx71 https://x@h/db", "postgresql://u:***@h/db"),
     ("postgresql://u://Ge heim@h/db", "postgresql://u:***@h/db"),
+    # code-m2 (Rest, Runde 3): Leerraum nur am Ende des Benutzers („u :pw“) ist kein
+    # Leerraum im Benutzer — kein Satz, wie auf main geschwärzt
+    ("postgresql://u :Gx71@h/db", "postgresql://u :***@h/db"),
+    ("imap://u\t:Gx71@mail.example", "imap://u\t:***@mail.example"),
     (
         "postgresql://mein user:Ge heim imap://x@h/db",
         "postgresql://mein user:***@h/db",
