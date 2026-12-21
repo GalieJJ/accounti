@@ -182,6 +182,24 @@ def standardwerte_fuer(befehl: Any, werte: Mapping[str, str]) -> dict[str, Any]:
     return karte
 
 
-def ohne_passwort(adresse: str) -> str:
-    """Datenbankadresse für Anzeigen: das Passwort wird zu ``***``."""
-    return re.sub(r"(://[^:/@]+:)[^@]*@", r"\1***@", adresse)
+# „benutzer:passwort@“ bis zum letzten „@“: Ein unkodiertes @, ?, # oder / im Passwort
+# ließ mit „[^@]*“ dessen Rest stehen (Baustein 10c P4c, Schritt 14; Export N12) — im
+# Zweifel mehr geschwärzt als zu wenig
+_ZUGANG = re.compile(r"(://[^:/@?#]*:)(.*)@", re.DOTALL)
+# … und ``password=`` der Abfrage (libpq nimmt es dort auch)
+_PASSWORT_ABFRAGE = re.compile(r"(?i)([?&](?:password|passwort|passwd|pwd)=)([^&#]*)")
+_NUR_VARIABLE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+
+
+def ohne_passwort(adresse: str, *, platzhalter: bool = False) -> str:
+    """Datenbankadresse für Anzeigen: das Passwort wird zu ``***`` — in den
+    Zugangsdaten und als ``password=`` der Abfrage. Mit ``platzhalter`` bleibt ein
+    Passwort, das nur ``${VAR}`` ist (Export: die Variable der Datei)."""
+
+    def ersetze(treffer: re.Match[str], ende: str) -> str:
+        if platzhalter and _NUR_VARIABLE.fullmatch(treffer[2]):
+            return treffer[0]
+        return f"{treffer[1]}***{ende}"
+
+    adresse = _ZUGANG.sub(lambda t: ersetze(t, "@"), adresse)
+    return _PASSWORT_ABFRAGE.sub(lambda t: ersetze(t, ""), adresse)

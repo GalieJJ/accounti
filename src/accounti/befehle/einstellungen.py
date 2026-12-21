@@ -1,8 +1,9 @@
 """``accounti einstellungen`` — Einstellungen in der Datenbank (Baustein 10c P4b,
 Spec A43, A48, A49; Plan Schritt 12, 13, D12, D13, D17).
 
-Lesend: ``zeigen``, ``verlauf``, ``pruefen``, ``antraege``, ``geheimnis liste`` —
-ohne Rechteprüfung (10a: Wer die CLI aufrufen kann, kann die Datenbank lesen).
+Lesend: ``zeigen``, ``verlauf``, ``pruefen``, ``export`` (P4c), ``antraege``,
+``geheimnis liste`` — ohne Rechteprüfung (10a: Wer die CLI aufrufen kann, kann die
+Datenbank lesen).
 
 Schreibend: ``setzen``, ``uebernehmen``, ``geheimnis setzen|entfernen`` brauchen mit
 eingerichteten Benutzern ``VERWALTEN`` und **immer** den Einmalcode — in der CLI gibt
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import typer
+from rich.console import Console
 from rich.markup import escape
 
 from accounti.anzeige import json_ohne_steuerzeichen, maskiere
@@ -71,11 +73,17 @@ DATEI_OPTION = typer.Option(
 ABSCHNITTE_ARGUMENT = typer.Argument(
     None, help="Abschnitte (ohne: alle der Datei, außer festgelegten)"
 )
+ZIEL_OPTION = typer.Option(
+    None, "--ziel", help="in diese Datei (neu, nur für den Eigentümer lesbar)"
+)
 GRENZE = 64 * 1024  # Bytes für --datei und ein Geheimnis (wie leser.parse_text)
 
 
-def _fehler(text: str) -> typer.Exit:
-    console.print(f"[red]{escape(maskiere(text, zeilen=True))}[/red]", soft_wrap=True)
+def _fehler(text: str, *, err: bool = False) -> typer.Exit:
+    """Meldung in Rot, Exit 1 — mit ``err`` auf stderr (``export``: stdout trägt das
+    YAML)."""
+    ziel = Console(stderr=True) if err else console
+    ziel.print(f"[red]{escape(maskiere(text, zeilen=True))}[/red]", soft_wrap=True)
     return typer.Exit(1)
 
 
@@ -94,10 +102,11 @@ def _json_aus(text: str) -> None:
 
 
 @contextmanager
-def _sitzung(db: str) -> Iterator[Session]:
+def _sitzung(db: str, *, err: bool = False) -> Iterator[Session]:
     """Sitzung für einen Befehl der Gruppe. Lässt sich die Konfiguration nicht lesen
     (YAML, ``einstellungen.quelle``/``festgelegt``), endet er mit der Meldung (Exit 1)
-    wie ``setzen`` — nie mit Traceback (Prüfung P4b tests-doku-n1)."""
+    wie ``setzen`` — nie mit Traceback (Prüfung P4b tests-doku-n1); mit ``err`` auf
+    stderr."""
     from accounti.db import init_db, session_factory
     from accounti.konfiguration import KonfigurationError
 
@@ -107,7 +116,7 @@ def _sitzung(db: str) -> Iterator[Session]:
         with fabrik() as s:
             yield s
     except KonfigurationError as fehler:
-        raise _fehler(str(fehler)) from fehler
+        raise _fehler(str(fehler), err=err) from fehler
     finally:
         engine.dispose()
 
@@ -459,6 +468,58 @@ def pruefen(
         )
     if fehler:
         raise typer.Exit(1)
+
+
+@befehl.command("export")
+def export(
+    ziel: Path | None = ZIEL_OPTION,
+    ueberschreiben: bool = typer.Option(
+        False, "--ueberschreiben", help="eine vorhandene Datei --ziel ersetzen"
+    ),
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Die wirksamen Einstellungen als YAML — der Rückweg zur Datei (mit
+    einstellungen: {quelle: datei}). Geheimnisse nur als ${…}, Passwörter in Adressen
+    als ***; ohne --ziel auf stdout."""
+    from accounti.einstellungen.export import exportiere
+
+    if ueberschreiben and ziel is None:
+        raise _fehler("--ueberschreiben nur mit --ziel", err=True)
+    with _sitzung(db, err=True) as s:
+        text = exportiere(s, Path(config))
+    if ziel is None:
+        typer.echo(text, nl=False)
+        return
+    try:
+        _schreibe_export(ziel, text.encode("utf-8"), ersetzen=ueberschreiben)
+    except FileExistsError as fehler:
+        raise _fehler(
+            f"{ziel} gibt es schon — ersetzen mit --ueberschreiben", err=True
+        ) from fehler
+    except OSError as fehler:
+        grund = fehler.strerror or type(fehler).__name__
+        raise _fehler(f"{ziel}: nicht schreibbar ({grund})", err=True) from fehler
+    _zeile(
+        f"Einstellungen exportiert nach {escape(str(ziel))} — Geheimnisse nur als "
+        "${…} (Hinweise in der Datei)"
+    )
+
+
+def _schreibe_export(ziel: Path, daten: bytes, *, ersetzen: bool) -> None:
+    """``daten`` in eine neue Datei (``0600``, folgt keinem Link); mit ``ersetzen``
+    über eine neue Datei daneben und ``os.replace`` — eine halb geschriebene bleibt
+    nie zurück."""
+    neu = ziel.with_name(f".{ziel.name}.{os.getpid()}.tmp") if ersetzen else ziel
+    fd = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as datei:
+            datei.write(daten)
+        if ersetzen:
+            os.replace(neu, ziel)
+    except BaseException:
+        neu.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------------------

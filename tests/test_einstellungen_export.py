@@ -1,0 +1,761 @@
+"""Export der Einstellungen (Baustein 10c P4c, Schritt 14; Spec A50, AK32, AK33; Plan
+N12, G-N5).
+
+``accounti einstellungen export`` schreibt den wirksamen Stand aller Abschnitte als
+YAML — den Rückweg aus der Datenbank in die Datei. Zusammen mit
+``einstellungen: {quelle: datei}`` ergibt er dieselben Werte (Rundlauf über alle
+Lader). Geheimnisse stehen nur als ``${…}``, Passwörter in Adressen als ``***``;
+Kommentare (Herkunft, Hinweise) bleiben je eine Zeile und sind maskiert.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import click
+import pytest
+import yaml
+from sqlalchemy.orm import Session, sessionmaker
+from typer.testing import CliRunner
+
+from accounti.anzeige import STEUERZEICHEN
+from accounti.aufgaben.benachrichtigung import _webhook_aus_konfiguration
+from accounti.aufgaben.einstellungen import lade_aufgaben_einstellungen
+from accounti.bank.tresor import neuer_schluessel
+from accounti.betrieb.kontext import ohne_passwort
+from accounti.cli import app
+from accounti.db import init_db, session_factory
+from accounti.einstellungen.dienst import (
+    Bestaetigung,
+    setze_feld,
+    setze_geheimnis,
+    setze_periodenwert,
+)
+from accounti.einstellungen.export import REIHENFOLGE, exportiere
+from accounti.einstellungen.inventar import ABSCHNITTE, LADER
+from accounti.einstellungen.leser import (
+    DatenbankQuelle,
+    KonfigurationError,
+    geheimnis,
+    lies_abschnitt,
+    mit_quelle,
+    parse_text,
+)
+from accounti.einstellungen.pruefung import serialisiere
+from accounti.erechnung.versand import lade_versand
+from accounti.klassifikation.einstellungen import lade_llm
+from tests.test_einstellungen_dienst import MANDANT
+from tests.test_lader_umbau import AUFRUF, objekt
+from tests.werkzeuge.golden_lader import feste_umgebung, ohne_pfad
+
+WURZEL = Path(__file__).resolve().parents[1]
+VORLAGE = WURZEL / "config" / "accounti.example.yaml"
+JETZT = datetime(2026, 10, 21, 9, 30)
+runner = CliRunner()
+
+KW = {
+    "grund": "Probe",
+    "quelle": "cli",
+    "bestaetigung": Bestaetigung(k2=True, verfahren="ohne_benutzer"),
+    "berechtigte": lambda recht: None,
+}
+
+
+@pytest.fixture(autouse=True)
+def _umgebung(monkeypatch, tmp_path):
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    monkeypatch.setenv("ACCOUNTI_SCHLUESSEL", neuer_schluessel())
+    for name in (
+        "ACCOUNTI_DB",
+        "ACCOUNTI_GESELLSCHAFT",
+        "ACCOUNTI_EINMALCODE",
+        "ACCOUNTI_BENUTZER",
+        "ACCOUNTI_SYSTEM_DB",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name in list(os.environ):
+        if name.startswith("ACCOUNTI_GEHEIMNIS_"):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(tmp_path)  # nie die Standarddatenbank des Arbeitsordners
+
+
+@dataclass
+class Umgebung:
+    url: str
+    fabrik: sessionmaker[Session]
+    ordner: Path
+    konfig: Path
+
+    def schreibe(self, text: str) -> Path:
+        self.konfig.write_text(text, encoding="utf-8")
+        return self.konfig
+
+    def setze(
+        self,
+        ziel: str,
+        wert: Any,
+        *,
+        ab: str | None = None,
+        person: str = "erika",
+        jetzt: datetime | None = None,
+    ) -> None:
+        kw = {**KW, "person": person, "jetzt": jetzt}
+        with mit_quelle(DatenbankQuelle(self.url)), self.fabrik() as s:
+            if ab is None:
+                setze_feld(s, self.konfig, ziel, wert, **kw)
+            else:
+                setze_periodenwert(s, self.konfig, ziel, ab, wert, **kw)
+            s.commit()
+
+    def geheimnis(self, name: str, wert: str) -> None:
+        with self.fabrik() as s:
+            setze_geheimnis(
+                s,
+                "standard",
+                name,
+                wert,
+                person="erika",
+                schluessel=os.environ["ACCOUNTI_SCHLUESSEL"],
+            )
+            s.commit()
+
+    def export(self) -> str:
+        with mit_quelle(DatenbankQuelle(self.url)), self.fabrik() as s:
+            return exportiere(s, self.konfig)
+
+    def run(self, *argumente: str, mit_db: bool = True) -> Any:
+        zusatz = ["--db", self.url, "--config", str(self.konfig)] if mit_db else []
+        return runner.invoke(app, [*argumente, *zusatz], env={"COLUMNS": "250"})
+
+
+@pytest.fixture
+def u(tmp_path) -> Iterator[Umgebung]:
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    engine, fabrik = session_factory(url)
+    init_db(engine)
+    yield Umgebung(url, fabrik, tmp_path, tmp_path / "accounti.yaml")
+    engine.dispose()
+
+
+def kommentare(text: str) -> list[str]:
+    return [z for z in text.splitlines() if z.startswith("#")]
+
+
+def zeile_mit(text: str, *teile: str) -> str:
+    """Die eine Kommentarzeile, die alle ``teile`` enthält."""
+    (treffer,) = [z for z in kommentare(text) if all(t in z for t in teile)]
+    return treffer
+
+
+# ---------------------------------------------------------------------------
+# Rundlauf (AK33)
+# ---------------------------------------------------------------------------
+
+
+def _alle_lader() -> dict[str, Callable[[Path], Any]]:
+    """Jeder Lader aus ``inventar.LADER`` mit seiner Signatur (wie
+    ``test_lader_umbau``)."""
+    return {name: AUFRUF.get(name) or objekt(name) for name in LADER}
+
+
+def _lauf(lader: Callable[[Path], Any], pfad: Path) -> Any:
+    try:
+        wert = lader(pfad)
+    except Exception as fehler:  # noqa: BLE001 — der Fehler ist das Ergebnis
+        wert = fehler
+    return ohne_pfad(serialisiere(wert), pfad)
+
+
+GEHEIME_SCHLUESSEL = {"passwort", "api_key"}
+
+
+def _ohne_geheimes(wert: Any) -> Any:
+    """Werte von Geheimfeldern weg — sie vergleicht ``_wirksame_geheimnisse``: ein
+    Geheimnis der Datenbank steht nie im Modell (D8), nach dem Export kommt es aus
+    der Umgebung."""
+    if isinstance(wert, dict):
+        return {
+            k: "<geheim>" if k in GEHEIME_SCHLUESSEL else _ohne_geheimes(v)
+            for k, v in wert.items()
+        }
+    if isinstance(wert, list):
+        return [_ohne_geheimes(v) for v in wert]
+    return wert
+
+
+def _wirksame_geheimnisse(pfad: Path) -> dict[str, str | None]:
+    """Was die Verbrauchsstellen bekommen: Wert im Modell, sonst das Geheimnis."""
+    return {
+        "versand.smtp.passwort": lade_versand(pfad).smtp.passwort
+        or geheimnis("versand.smtp.passwort"),
+        "llm.api_key": lade_llm(pfad).api_key or geheimnis("llm.api_key"),
+    }
+
+
+def test_rundlauf_gleiche_wirksame_werte(u, monkeypatch):
+    """AK33: Versionen in drei Abschnitten (dazu Geheimnisse der Datenbank) →
+    Export → mit ``einstellungen: {quelle: datei}`` liefern alle Lader dasselbe —
+    gegen dieselbe Datenbank (die Versionen ruhen) und gegen eine leere (die Datei
+    allein). Geheimnisse mit gesetzter Umgebungsvariable gleich."""
+    vorlage = VORLAGE.read_text(encoding="utf-8")
+    smtp = next(z for z in vorlage.splitlines() if "ACCOUNTI_SMTP_PASSWORT" in z)
+    u.schreibe(vorlage.replace(smtp + "\n", ""))  # SMTP-Passwort als Geheimnis
+    lader = _alle_lader()
+    with feste_umgebung():
+        u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+        u.setze("elster.voranmeldungszeitraum", "quartal", ab="2027")
+        u.setze("zahlung.vorlauf_tage", 5)
+        u.geheimnis("versand.smtp.passwort", "rundlauf-smtp-4711")
+        u.geheimnis("llm.api_key", "rundlauf-llm-4711")
+        u.geheimnis("elster.pin", "PIN-90817")
+        with mit_quelle(DatenbankQuelle(u.url)):
+            vorher = {n: _lauf(f, u.konfig) for n, f in lader.items()}
+            geheim_vorher = _wirksame_geheimnisse(u.konfig)
+        firma = vorher["accounti.konfiguration.lade_firma"]
+        assert firma["rechnung"]["zahlungsziel_tage"] == 21
+        export = u.export()
+        for wert in ("rundlauf-smtp-4711", "rundlauf-llm-4711", "PIN-90817", "v1:"):
+            assert wert not in export, wert
+        datei = u.ordner / "export.yaml"
+        datei.write_text("einstellungen:\n  quelle: datei\n" + export, "utf-8")
+        monkeypatch.setenv(
+            "ACCOUNTI_GEHEIMNIS_VERSAND_SMTP_PASSWORT", "rundlauf-smtp-4711"
+        )
+        leer = DatenbankQuelle(f"sqlite:///{u.ordner / 'leer.db'}")
+        for quelle in (DatenbankQuelle(u.url), leer):
+            with mit_quelle(quelle):
+                nachher = {n: _lauf(f, datei) for n, f in lader.items()}
+                assert _wirksame_geheimnisse(datei) == geheim_vorher
+            for name in lader:
+                assert _ohne_geheimes(nachher[name]) == _ohne_geheimes(vorher[name]), (
+                    name
+                )
+    assert geheim_vorher == {
+        "versand.smtp.passwort": "rundlauf-smtp-4711",
+        "llm.api_key": "golden-llm-schluessel",  # ${ANTHROPIC_API_KEY} der Datei
+    }
+
+
+# ---------------------------------------------------------------------------
+# Geheimnisse und Passwörter (AK32, N12)
+# ---------------------------------------------------------------------------
+
+GEHEIM = "Sehr-Geheim-4711"
+LLM_GEHEIM = "sk-llm-geheim-0815"
+URL_GEHEIM = "https://hooks.example/T0/token-geheim-0042"
+PIN = "PIN-55117"
+MIT_GEHEIMFELDERN = """versand:
+  absender: "Muster <r@muster.example>"
+  smtp: {host: smtp.muster.example, port: 587, benutzer: r@muster.example}
+llm:
+  api_key: "${MEIN_LLM_SCHLUESSEL}"
+aufgaben:
+  benachrichtigung:
+    kanaele: [webhook]
+elster:
+  bundesland: BY
+"""
+
+
+def test_geheimnis_als_platzhalter(u, monkeypatch):
+    """AK32: Gesetzte Geheimnisse stehen nie im Export, nur als
+    ``${ACCOUNTI_GEHEIMNIS_<NAME>}`` mit Hinweis; ein ``${VAR}`` der Datei bleibt;
+    ``elster.pin`` ist nur ein Kommentar mit dem Weg über ``accounti elster pin``.
+    Mit gesetzter Variable bekommt die Verbrauchsstelle denselben Wert."""
+    u.schreibe(MIT_GEHEIMFELDERN)
+    u.geheimnis("versand.smtp.passwort", GEHEIM)
+    u.geheimnis("llm.api_key", LLM_GEHEIM)
+    u.geheimnis("aufgaben.benachrichtigung.webhook.url", URL_GEHEIM)
+    u.geheimnis("elster.pin", PIN)
+    export = u.export()
+    for wert in (GEHEIM, LLM_GEHEIM, URL_GEHEIM, "token-geheim", PIN, "v1:"):
+        assert wert not in export, wert
+    daten = yaml.safe_load(export)
+    smtp = "ACCOUNTI_GEHEIMNIS_VERSAND_SMTP_PASSWORT"
+    webhook = "ACCOUNTI_GEHEIMNIS_AUFGABEN_BENACHRICHTIGUNG_WEBHOOK_URL"
+    assert daten["versand"]["smtp"]["passwort"] == f"${{{smtp}}}"
+    assert daten["llm"]["api_key"] == "${MEIN_LLM_SCHLUESSEL}"  # der Datei
+    assert daten["aufgaben"]["benachrichtigung"]["webhook"]["url"] == f"${{{webhook}}}"
+    assert "pin" not in daten["elster"]
+    for name in (smtp, webhook):
+        assert "Wert als Umgebungsvariable" in zeile_mit(export, name, "bereitstellen")
+    assert not [z for z in kommentare(export) if "MEIN_LLM_SCHLUESSEL" in z]
+    assert "accounti elster pin" in zeile_mit(export, "elster.pin")
+    # die Datei allein (ohne Datenbank), Werte aus der Umgebung
+    datei = u.ordner / "export.yaml"
+    datei.write_text(export, encoding="utf-8")
+    monkeypatch.setenv(smtp, GEHEIM)
+    monkeypatch.setenv(webhook, URL_GEHEIM)
+    with mit_quelle(None):
+        assert lade_versand(datei).smtp.passwort == GEHEIM
+        einst = lade_aufgaben_einstellungen(datei)
+        assert _webhook_aus_konfiguration(einst, datei).url == URL_GEHEIM
+
+
+def test_ohne_geheimnis_kein_platzhalter(u):
+    """Nicht gesetzte Geheimfelder bekommen keinen Platzhalter (der Lader nähme sonst
+    eine fehlende Variable als Fehler) und keinen Hinweis."""
+    u.schreibe(MIT_GEHEIMFELDERN)
+    export = u.export()
+    daten = yaml.safe_load(export)
+    assert "passwort" not in daten["versand"]["smtp"]
+    assert "webhook" not in daten["aufgaben"]["benachrichtigung"]
+    assert "ACCOUNTI_GEHEIMNIS_" not in export
+    assert not [z for z in kommentare(export) if "elster.pin" in z]
+
+
+KLARTEXT = """versand:
+  absender: "Muster <r@muster.example>"
+  smtp: {host: smtp.muster.example, benutzer: r, passwort: "Klar-Smtp-4711"}
+belegkanaele:
+  email:
+    - {name: rechnungen, host: imap.example, benutzer: r, passwort: "Klar-Imap-4711"}
+  connectoren:
+    - name: portal
+      typ: json
+      basis_url: "https://api.portal.example/v1"
+      kopfzeilen: {Authorization: "Bearer Klar-Kopf-4711", X-Api-Key: "{zugang}"}
+elster:
+  pin: "Klar-Pin-4711"
+aufgaben:
+  benachrichtigung:
+    kanaele: [webhook]
+    webhook: {url: "https://hooks.example/T0/Klar-Hook-4711", timeout_sekunden: 5}
+altsystem:
+  api_token: "Klar-Token-4711"
+  zugang: {passwort: "Klar-Alt-4711", benutzer: jan}
+  liste: ["Klar-Liste-4711"]
+  hook: "https://x.example/h?a=1&token=Klar-Abfrage-4711&b=2"
+  quelle: "https://jan:Klar-Url-4711@x.example/daten"
+  credentials: {id: "Klar-Unter-4711", aktiv: true, versuche: 3}
+"""
+
+
+def test_klartext_der_datei_nie_im_export(u):
+    """Klartext in einem Geheimfeld der Datei gibt der Export nie weiter: Er wird zum
+    Platzhalter — ebenso ein Wert unter einem Schlüssel, der nach Geheimnis klingt
+    (und alles darunter), auch in einem unbekannten Abschnitt; Zugangsdaten und
+    Token in Adressen werden ``***``. Platzhalter (``{zugang}``, ``${VAR}``),
+    Wahrheitswerte und andere Werte bleiben."""
+    u.schreibe(KLARTEXT)
+    export = u.export()
+    assert "Klar-" not in export.replace("Klar-Liste-4711", "")
+    daten = yaml.safe_load(export)
+    assert daten["versand"]["smtp"]["passwort"] == (
+        "${ACCOUNTI_GEHEIMNIS_VERSAND_SMTP_PASSWORT}"
+    )
+    (postfach,) = daten["belegkanaele"]["email"]
+    assert postfach["passwort"] == (
+        "${ACCOUNTI_GEHEIMNIS_BELEGKANAELE_EMAIL_RECHNUNGEN_PASSWORT}"
+    )
+    assert postfach["benutzer"] == "r"
+    (connector,) = daten["belegkanaele"]["connectoren"]
+    assert connector["kopfzeilen"] == {
+        "Authorization": (
+            "${ACCOUNTI_GEHEIMNIS_BELEGKANAELE_CONNECTOREN_PORTAL_KOPFZEILEN_"
+            "AUTHORIZATION}"
+        ),
+        "X-Api-Key": "{zugang}",
+    }
+    assert "pin" not in daten["elster"]
+    assert "accounti elster pin" in zeile_mit(export, "elster.pin")
+    assert daten["aufgaben"]["benachrichtigung"]["webhook"] == {
+        "url": "${ACCOUNTI_GEHEIMNIS_AUFGABEN_BENACHRICHTIGUNG_WEBHOOK_URL}",
+        "timeout_sekunden": 5,
+    }
+    assert daten["altsystem"] == {
+        "api_token": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_API_TOKEN}",
+        "zugang": {
+            "passwort": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_ZUGANG_PASSWORT}",
+            "benutzer": "jan",
+        },
+        "liste": ["Klar-Liste-4711"],  # kein Schlüssel, der nach Geheimnis klingt
+        "hook": "https://x.example/h?a=1&token=***&b=2",
+        "quelle": "https://jan:***@x.example/daten",
+        "credentials": {
+            "id": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_CREDENTIALS_ID}",
+            "aktiv": True,
+            "versuche": "${ACCOUNTI_GEHEIMNIS_ALTSYSTEM_CREDENTIALS_VERSUCHE}",
+        },
+    }
+    for feld in ("altsystem.hook", "altsystem.quelle"):
+        assert "Passwort ergänzen oder ${VAR}" in zeile_mit(export, f"# {feld}:")
+    for name in (
+        "VERSAND_SMTP_PASSWORT",
+        "AUFGABEN_BENACHRICHTIGUNG_WEBHOOK_URL",
+        "ALTSYSTEM_API_TOKEN",
+    ):
+        assert "Umgebungsvariable" in zeile_mit(export, f"ACCOUNTI_GEHEIMNIS_{name}")
+
+
+ADRESSEN = """database:
+  url: "postgresql+psycopg://u:Sup3rPw@h/db"
+gesellschaften:
+  systemdatenbank: "postgresql+psycopg://sys:SysPw9@h:5432/system"
+  eintraege:
+    a:
+      name: A
+      datenbank: "postgresql+psycopg://a:${PG_PASS_A}@h/a"
+      archiv: archiv/a
+      konfiguration: config/a.yaml
+    b:
+      name: B
+      datenbank: "postgresql+psycopg://b:Mit@AtPw7/x@h/b"
+      archiv: archiv/b
+      konfiguration: config/b.yaml
+    c:
+      name: C
+      datenbank: "postgresql+psycopg://c@h/c?sslmode=require&password=QueryPw5"
+      archiv: archiv/c
+      konfiguration: config/c.yaml
+    d:
+      name: D
+      datenbank: "${ACCOUNTI_DB_D}"
+      archiv: archiv/d
+      konfiguration: config/d.yaml
+"""
+
+
+def test_datenbank_passwort_geschwaerzt(u):
+    """N12: Passwörter in Datenbank-Adressen (``database``, Systemdatenbank, Einträge
+    der Registry) stehen als ``***`` — auch mit ``@`` im Passwort und als
+    ``password=`` der Abfrage; ein ``${VAR}`` der Datei bleibt stehen."""
+    u.schreibe(ADRESSEN)
+    export = u.export()
+    for wert in ("Sup3rPw", "SysPw9", "AtPw7", "QueryPw5"):
+        assert wert not in export, wert
+    daten = yaml.safe_load(export)
+    assert daten["database"]["url"] == "postgresql+psycopg://u:***@h/db"
+    g = daten["gesellschaften"]
+    assert g["systemdatenbank"] == "postgresql+psycopg://sys:***@h:5432/system"
+    eintraege = g["eintraege"]
+    assert eintraege["a"]["datenbank"] == "postgresql+psycopg://a:${PG_PASS_A}@h/a"
+    assert eintraege["b"]["datenbank"] == "postgresql+psycopg://b:***@h/b"
+    assert eintraege["c"]["datenbank"] == (
+        "postgresql+psycopg://c@h/c?sslmode=require&password=***"
+    )
+    assert eintraege["d"]["datenbank"] == "${ACCOUNTI_DB_D}"
+    assert eintraege["a"]["archiv"] == "archiv/a"
+    for feld in (
+        "database.url",
+        "gesellschaften.systemdatenbank",
+        "gesellschaften.eintraege.b.datenbank",
+        "gesellschaften.eintraege.c.datenbank",
+    ):
+        assert "Passwort ergänzen oder ${VAR}" in zeile_mit(export, f"# {feld}:")
+    for feld in ("eintraege.a.", "eintraege.d."):
+        assert not [z for z in kommentare(export) if feld in z]
+
+
+@pytest.mark.parametrize(
+    ("adresse", "erwartet"),
+    [
+        ("postgresql+psycopg://u:pw@h/db", "postgresql+psycopg://u:***@h/db"),
+        ("postgresql://u:p@ss/w@h:5/db", "postgresql://u:***@h:5/db"),
+        ("postgresql://u:pa?ss#x@h/db", "postgresql://u:***@h/db"),
+        (
+            "postgresql://u@h/db?password=geheim&x=1",
+            "postgresql://u@h/db?password=***&x=1",
+        ),
+        ("postgresql://h:5432/db", "postgresql://h:5432/db"),
+        ("sqlite:///pfad/a.db", "sqlite:///pfad/a.db"),
+        ("postgresql://u:${PW}@h/db", "postgresql://u:***@h/db"),
+    ],
+)
+def test_ohne_passwort(adresse, erwartet):
+    """``ohne_passwort`` schwärzt bis zum letzten ``@`` (ein unkodiertes ``@``, ``?``
+    oder ``#`` im Passwort ließ sonst einen Teil stehen) und ``password=`` der
+    Abfrage; nur mit ``platzhalter`` bleibt ein Passwort aus ``${VAR}``."""
+    assert ohne_passwort(adresse) == erwartet
+    if "${PW}" in adresse:
+        assert ohne_passwort(adresse, platzhalter=True) == adresse
+
+
+# ---------------------------------------------------------------------------
+# YAML, Reihenfolge, Herkunft
+# ---------------------------------------------------------------------------
+
+MIT_ANKERN = (
+    MANDANT
+    + """aufgaben:
+  rollen:
+    buchhaltung: &team [jan, erika]
+    pruefung: *team
+  fristen: &fristen {standard: 7}
+pruefung:
+  regeln:
+    dublette: {fenster_tage: 7}
+eigenes:
+  a: &geteilt {x: 1}
+  b: *geteilt
+"""
+)
+
+
+def test_export_ist_gueltiges_yaml_ohne_anker(u):
+    """Anker und Aliase der Datei (geteilte Objekte) werden ausgeschrieben — der
+    Export ist gültiges YAML, das ``parse_text`` (keine Anker) annimmt, mit denselben
+    Abschnitten wie der Leser."""
+    u.schreibe(MIT_ANKERN)
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    export = u.export()
+    marken = [
+        t
+        for t in yaml.scan(export, Loader=yaml.SafeLoader)
+        if isinstance(t, yaml.AnchorToken | yaml.AliasToken)
+    ]
+    assert marken == []
+    daten = parse_text(export, grenze=len(export.encode()) + 1)
+    with mit_quelle(DatenbankQuelle(u.url)):
+        for name in ("mandant", "aufgaben", "pruefung"):
+            assert daten[name] == lies_abschnitt(u.konfig, name), name
+    assert daten["aufgaben"]["rollen"]["pruefung"] == ["jan", "erika"]
+    assert daten["mandant"]["rechnung"]["zahlungsziel_tage"] == 21
+    assert daten["eigenes"] == {"a": {"x": 1}, "b": {"x": 1}}
+
+
+def test_anker_auf_sich_selbst_abgewiesen(u):
+    """Ein Anker, der auf sich selbst verweist, lässt sich nicht ausschreiben: eine
+    Meldung ohne Werte statt Endlosschleife oder Traceback."""
+    u.schreibe(MANDANT + "eigenes: &s {geheim: Selbst-4711, kind: *s}\n")
+    with pytest.raises(KonfigurationError, match="eigenes: ein Anker") as fehler:
+        u.export()
+    assert "Selbst-4711" not in str(fehler.value)
+
+
+def test_festgelegt_aus_der_datei(u):
+    """Ein festgelegter Abschnitt kommt aus der Datei (die Version ruht), einer ohne
+    Abschnitt in der Datei fehlt im Export (ein leerer wäre für den Lader ein
+    anderer)."""
+    u.schreibe(MANDANT)
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    u.setze("zahlung.vorlauf_tage", 5)
+    u.schreibe("einstellungen: {festgelegt: [mandant, zahlung]}\n" + MANDANT)
+    export = u.export()
+    daten = yaml.safe_load(export)
+    assert list(daten) == ["einstellungen", "mandant"]
+    assert daten["mandant"]["rechnung"] == {"zahlungsziel_tage": 14}  # die Datei
+    assert "dort festgelegt" in zeile_mit(export, "# mandant:")
+    assert not [z for z in kommentare(export) if z.startswith("# zahlung")]
+
+
+def test_steuerzeichen_im_wert_als_escape(u):
+    """Steuer- und Bidi-Zeichen in Werten (Datei bzw. Version) stehen als Escape in
+    doppelten Anführungszeichen — der Export steuert kein Terminal, gelesen ergibt er
+    denselben Wert."""
+    u.schreibe(
+        MANDANT.replace("Muster GmbH", '"Muster\\u202e GmbH\\e[2J"')
+        + 'aufgaben:\n  ich: "jan\\x9b31m"\n  bidi: "rechts\\u202elinks"\n'
+        + '  umbruch: "a\\u2028b\\u2029c\\x85d"\n'
+    )
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    export = u.export()
+    assert not STEUERZEICHEN.search(export)
+    assert "\u2028" not in export and "\u2029" not in export
+    daten = yaml.safe_load(export)
+    assert daten["mandant"]["name"] == "Muster\u202e GmbH\x1b[2J"
+    assert daten["aufgaben"] == {
+        "ich": "jan\x9b31m",
+        "bidi": "rechts\u202elinks",
+        "umbruch": "a\u2028b\u2029c\x85d",
+    }
+
+
+def _vorlage_abschnitte() -> list[str]:
+    """Abschnitte der Beispielkonfiguration in ihrer Reihenfolge — auch die
+    auskommentierten (``# einstellungen:``, ``# gesellschaften:``)."""
+    muster = re.compile(r"^(?:# )?([a-z_]+):(?:\s|$)")
+    return [
+        t[1]
+        for z in VORLAGE.read_text(encoding="utf-8").splitlines()
+        if (t := muster.match(z))
+    ]
+
+
+def test_reihenfolge_wie_die_beispielkonfiguration(u):
+    """Die Abschnitte stehen wie in ``config/accounti.example.yaml``, danach weitere
+    des Inventars und unbekannte der Datei (in ihrer Reihenfolge)."""
+    assert list(REIHENFOLGE) == _vorlage_abschnitte()
+    assert set(REIHENFOLGE) <= set(ABSCHNITTE)
+    u.schreibe(
+        "zweites: {y: 2}\n"
+        + "versand: {absender: a@b.example}\n"
+        + "erstes: {x: 1}\n"
+        + "bwa: {}\n"
+        + MANDANT
+        + "server: {port: 8400}\n"
+        + "database: {url: 'sqlite:///a.db'}\n"
+    )
+    u.setze("elster.bundesland", "BE")
+    daten = yaml.safe_load(u.export())
+    assert list(daten) == [
+        "database",
+        "mandant",
+        "elster",
+        "versand",
+        "server",
+        "bwa",
+        "zweites",
+        "erstes",
+    ]
+
+
+def test_herkunft_als_kommentar(u):
+    """Je Abschnitt eine Kommentarzeile mit der Herkunft (Skizze 7) direkt über ihm;
+    eine Person aus der Datenbank mit Zeilenumbruch oder Steuerzeichen bleibt eine
+    maskierte Zeile — kein eingeschleuster Schlüssel. Der Kopf erklärt
+    ``einstellungen: {quelle: datei}``; ``einrichtung`` (nur Datenbank) steht nur
+    als Hinweis."""
+    u.schreibe(
+        MANDANT + "elster: {bundesland: BY}\nserver: {port: 8400}\nalt: {x: 1}\n"
+    )
+    u.setze("elster.bundesland", "BE", person="jan", jetzt=JETZT)
+    u.setze("zahlung.vorlauf_tage", 5, person="eve\u2028evil: 1\nboese: 2\x1b[2J\u202e")
+    u.setze("einrichtung.ausgeblendet", ["bank"], person="jan")
+    export = u.export()
+    zeilen = export.splitlines()
+    assert "# elster: Datenbank, Version 1 vom 21.10.2026, jan" in zeilen
+    i = zeilen.index("# elster: Datenbank, Version 1 vom 21.10.2026, jan")
+    assert zeilen[i + 1] == "elster:"
+    assert (
+        f"# mandant: Datei {u.konfig} (noch keine Version in der Datenbank)" in zeilen
+    )
+    assert f"# server: Datei {u.konfig} (Betriebsabschnitt)" in zeilen
+    assert f"# alt: Datei {u.konfig} (unbekannter Abschnitt, übernommen)" in zeilen
+    zahlung = zeile_mit(export, "# zahlung: Datenbank, Version 1 vom")
+    assert "\\u2028evil: 1\\nboese: 2\\x1b[2J\\u202e" in zahlung
+    assert not STEUERZEICHEN.search(export) and "\u2028" not in export
+    daten = yaml.safe_load(export)
+    assert "evil" not in daten and "boese" not in daten
+    assert "einrichtung" not in daten
+    assert "nur in der Datenbank" in zeile_mit(export, "# einrichtung:")
+    assert "quelle: datei" in "\n".join(kommentare(export)[:12])
+    # jede Kommentarzeile ist eine Zeile (kein Umbruch, den YAML als Zeile liest)
+    assert all("\u2028" not in z and "\x85" not in z for z in kommentare(export))
+
+
+# ---------------------------------------------------------------------------
+# CLI: accounti einstellungen export [--ziel DATEI] [--ueberschreiben]
+# ---------------------------------------------------------------------------
+
+
+def test_cli_export_auf_stdout(u):
+    """Ohne ``--ziel`` auf stdout — nur das YAML, Meldungen gehen nach stderr."""
+    u.schreibe(MANDANT)
+    u.setze("mandant.rechnung.zahlungsziel_tage", 21)
+    r = u.run("einstellungen", "export")
+    assert r.exit_code == 0, r.output
+    assert r.stderr == ""
+    assert r.stdout == u.export()
+    assert yaml.safe_load(r.stdout)["mandant"]["rechnung"]["zahlungsziel_tage"] == 21
+    assert sorted(p.name for p in u.ordner.iterdir()) == ["a.db", "accounti.yaml"]
+
+
+def test_ziel_wird_nicht_ueberschrieben(u):
+    """Mit ``--ziel`` eine neue Datei (nur für den Eigentümer lesbar); eine vorhandene
+    bleibt ohne ``--ueberschreiben`` unberührt (Exit 1), mit ihm wird sie ersetzt."""
+    u.schreibe(MANDANT)
+    ziel = u.ordner / "stand.yaml"
+    r = u.run("einstellungen", "export", "--ziel", str(ziel))
+    assert r.exit_code == 0, r.output
+    assert ziel.read_text(encoding="utf-8") == u.export()
+    assert stat.S_IMODE(ziel.stat().st_mode) == 0o600
+    assert "exportiert" in r.stdout and str(ziel) in " ".join(r.stdout.split())
+    ziel.write_text("alt\n", encoding="utf-8")
+    r = u.run("einstellungen", "export", "--ziel", str(ziel))
+    assert r.exit_code == 1, r.output
+    meldung = " ".join(r.stderr.split())
+    assert f"{ziel} gibt es schon" in meldung and "--ueberschreiben" in meldung
+    assert ziel.read_text(encoding="utf-8") == "alt\n"
+    ziel.chmod(0o644)
+    r = u.run("einstellungen", "export", "--ziel", str(ziel), "--ueberschreiben")
+    assert r.exit_code == 0, r.output
+    assert ziel.read_text(encoding="utf-8") == u.export()
+    assert stat.S_IMODE(ziel.stat().st_mode) == 0o600
+    assert sorted(p.name for p in u.ordner.iterdir()) == [
+        "a.db",
+        "accounti.yaml",
+        "stand.yaml",
+    ]
+
+
+def test_cli_export_fehlerwege(u):
+    """Fehler mit Meldung (stderr) und Exit 1, nie mit Traceback und nie mit einem
+    Wert der Datei."""
+    u.schreibe(MANDANT)
+    befehl = ("einstellungen", "export")
+    faelle = [
+        (["--ueberschreiben"], "--ueberschreiben nur mit --ziel"),
+        (["--ziel", str(u.ordner / "fehlt" / "x.yaml")], "nicht schreibbar"),
+        (["--ziel", str(u.ordner), "--ueberschreiben"], "nicht schreibbar"),
+    ]
+    for zusatz, text in faelle:
+        r = u.run(*befehl, *zusatz)
+        assert r.exit_code == 1, (zusatz, r.output)
+        assert isinstance(r.exception, SystemExit), (zusatz, r.exception)
+        assert text in " ".join(r.stderr.split()), (zusatz, r.output)
+        assert r.stdout == "", zusatz
+    assert not (u.ordner / "fehlt").exists()
+    assert not [p for p in u.ordner.iterdir() if p.name.endswith(".tmp")]
+    u.schreibe(MANDANT + "versand:\n  smtp: {passwort: 'Kaputt-4711'\n")
+    r = u.run(*befehl)
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception
+    assert "kein gültiges YAML" in r.stderr and "Zeile" in r.stderr
+    assert "Kaputt-4711" not in r.output and r.stdout == ""
+
+
+def test_cli_export_hilfe():
+    r = runner.invoke(
+        app, ["einstellungen", "export", "--help"], env={"COLUMNS": "250"}
+    )
+    assert r.exit_code == 0, r.output
+    hilfe = click.unstyle(r.output)
+    assert "--ziel" in hilfe and "--ueberschreiben" in hilfe
+    r = runner.invoke(app, ["einstellungen", "--help"], env={"COLUMNS": "250"})
+    assert "export" in click.unstyle(r.output)
+
+
+def test_cli_export_mit_gesellschaft(tmp_path, monkeypatch):
+    """Mit Registry exportiert ``-g b`` den Stand von b (Datenbank und Konfiguration
+    von b); die Konfiguration einer anderen Gesellschaft wird abgewiesen (D5)."""
+    from tests.gesellschaft_hilfe import zwei_gesellschaften
+
+    g = zwei_gesellschaften(tmp_path)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(g.registry))
+    r = runner.invoke(
+        app,
+        [
+            "-g",
+            "b",
+            "einstellungen",
+            "setzen",
+            "mandant.rechnung.zahlungsziel_tage",
+            "30",
+            "--grund",
+            "g",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    r = runner.invoke(app, ["-g", "b", "einstellungen", "export"])
+    assert r.exit_code == 0, r.output
+    daten = yaml.safe_load(r.stdout)
+    assert daten["mandant"]["name"] == "Beta Rahmen KG"
+    assert daten["mandant"]["rechnung"]["zahlungsziel_tage"] == 30
+    r = runner.invoke(app, ["-g", "a", "einstellungen", "export"])
+    assert r.exit_code == 0, r.output
+    daten = yaml.safe_load(r.stdout)
+    assert daten["mandant"]["name"] == "Alpha Papier GmbH"
+    assert "rechnung" not in daten["mandant"]
+    r = runner.invoke(
+        app, ["-g", "a", "einstellungen", "export", "--config", str(g.config["b"])]
+    )
+    assert r.exit_code == 1, r.output
+    assert r.stdout == ""

@@ -809,7 +809,8 @@ def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
 def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
     """Baustein 10c P4b (A116): setzen, übernehmen, Geheimnis setzen, Antrag, Start
     von ``serve`` mit Abweichung und Fehlerwege schreiben weder IBAN, Steuernummer,
-    USt-IdNr., E-Mail-Adresse, Namen noch ein Geheimnis ins Protokoll."""
+    USt-IdNr., E-Mail-Adresse, Namen noch ein Geheimnis ins Protokoll — ebenso
+    ``einstellungen export`` (P4c, Schritt 14)."""
     from typer.testing import CliRunner
 
     from accounti.api import server
@@ -877,6 +878,12 @@ def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
     lauf("einstellungen", "verlauf", "mandant")
     lauf("einstellungen", "zeigen")
     lauf("einstellungen", "pruefen")
+    # P4c (Schritt 14): export auf stdout, in eine Datei, abgewiesen (Datei gibt es)
+    assert werte["email"] in lauf("einstellungen", "export")
+    stand = tmp_path / "stand.yaml"
+    lauf("einstellungen", "export", "--ziel", str(stand))
+    assert werte["email"] in stand.read_text(encoding="utf-8")
+    assert "gibt es schon" in lauf("einstellungen", "export", "--ziel", str(stand))
     konfig.write_text(
         konfig.read_text(encoding="utf-8").replace("Weg 1", "Weg 2"), encoding="utf-8"
     )
