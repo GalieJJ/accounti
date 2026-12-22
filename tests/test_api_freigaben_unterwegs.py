@@ -817,3 +817,39 @@ def test_ohne_lauf_steht_ustva_zuerst(uwelt, lwelt):
     html = _main(lwelt.angemeldet("freigeber").get("/freigaben").text)
     assert _reihenfolge(html) == ["laeufe", "ustva"]
     assert _karten_ids(html) == ["ustva-2026-09"]
+
+
+def test_lauf_freigabe_mit_der_uhr_der_dienste(lwelt):
+    """C-4 (D23): Die Lauf-Freigabe prüft den Ausführungstag gegen die Uhr der
+    Dienste, nicht gegen ``date.today()``: Steht die Uhr nach dem Ausführungstag, ist
+    der Tag vergangen — 409, keine Freigabe, der Code bleibt unverbraucht."""
+    from datetime import timedelta
+
+    from accounti.db.repo_zahlung import lade_lauf
+    from accounti.models.zahlung import LaufStatus
+
+    engine, fabrik = session_factory(lwelt.umgebung.db["a"])
+    try:
+        with fabrik() as s:
+            ausfuehrung = lade_lauf(s, 1).ausfuehrung
+        lwelt.uhr.jetzt = datetime.combine(
+            ausfuehrung + timedelta(days=1), datetime.min.time()
+        ).replace(hour=9)
+        client = lwelt.angemeldet("freigeber")
+        code = lwelt.personen["freigeber"].codes.pop()
+        daten = {
+            "csrf": csrf(client),
+            "einmalcode": code,
+            "freigabe_hash": freigabe_hash(client, 1),
+        }
+        r = client.post("/freigaben/zahlungslauf/1", data=daten)
+        assert r.status_code == 409, r.text
+        assert "Vergangenheit" in r.text
+        with fabrik() as s:
+            assert lade_lauf(s, 1).status is LaufStatus.ENTWURF
+        lwelt.uhr.jetzt = datetime.combine(ausfuehrung, datetime.min.time())
+        daten["csrf"] = csrf(client)
+        r = client.post("/freigaben/zahlungslauf/1", data=daten)
+        assert r.status_code == 200, r.text  # derselbe Code gilt noch
+    finally:
+        engine.dispose()
