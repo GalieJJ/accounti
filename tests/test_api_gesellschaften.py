@@ -33,23 +33,43 @@ def seiten_ohne_parameter(app):
     ]
 
 
+def _zur_pruefung(welt, kuerzel: str, anzahl: int) -> None:  # noqa: ANN001
+    from accounti.db import session_factory
+    from tests.uebersicht_hilfe import Welt, buchung_zur_pruefung
+
+    engine, fabrik = session_factory(welt.umgebung.db[kuerzel])
+    for _ in range(anzahl):
+        buchung_zur_pruefung(Welt(fabrik, welt.umgebung.config[kuerzel]))
+    engine.dispose()
+
+
+PRUEFEN_ZAHL = '<a class="kennzahl-wert" href="/pruefen">{}</a>'
+
+
 def test_akzeptanz_5_wechsel_aendert_alle_ansichten(welt):
+    """Umgestellt (Plan P2, Schritt 12): Merkmal auf ``/`` ist die Prüfen-Zahl der
+    Übersicht (1 in A, 2 in B) — die Posten-Tabelle gibt es nicht mehr (D21)."""
     from tests.gesellschaft_hilfe import zahlungslauf
 
     zahlungslauf(welt.umgebung, "a")
     zahlungslauf(welt.umgebung, "b")
+    _zur_pruefung(welt, "a", 1)
+    _zur_pruefung(welt, "b", 2)
     client = welt.angemeldet("jan")
     seite = client.get("/freigaben").text  # Befund B-N2: die Daten, nicht nur der Kopf
     assert "A-RE-1" in seite and "111,00" in seite and "B-RE-7" not in seite
     start = client.get("/")
-    assert "Alpha Papier GmbH" in start.text and "111,00" in start.text
+    assert "Alpha Papier GmbH" in start.text and PRUEFEN_ZAHL.format(1) in start.text
     # umgestellt (Plan P1, Schritt 7): gewechselt wird über /gesellschaft — der Kopf
     # zeigt die aktive Gesellschaft als Link dorthin, die andere steht nicht im Kopf
     assert (
         '<a class="kopf-gesellschaft" href="/gesellschaft" data-gesellschaft="a"'
         in (start.text)
     )
-    assert "Beta Rahmen KG" not in start.text
+    # Plan P2, Schritt 12 (A17): die andere steht nur in „In anderen Gesellschaften“
+    kopf, inhalt = start.text.split("<main", 1)
+    assert "Beta Rahmen KG" not in kopf
+    assert "In anderen Gesellschaften" in inhalt and "2 zu prüfen" in inhalt
     assert "Beta Rahmen KG" in client.get("/gesellschaft").text  # dort die Auswahl
     r = client.post(
         "/gesellschaft",
@@ -66,7 +86,8 @@ def test_akzeptanz_5_wechsel_aendert_alle_ansichten(welt):
         assert 'data-gesellschaft="b"' in seite.text, pfad
         assert " · Beta Rahmen KG · accounti</title>" in seite.text, pfad
     start = client.get("/")
-    assert "777,00" in start.text and "111,00" not in start.text
+    assert PRUEFEN_ZAHL.format(2) in start.text
+    assert PRUEFEN_ZAHL.format(1) not in start.text
     seite = client.get("/freigaben").text
     assert "B-RE-7" in seite and "777,00" in seite and "Beta Rahmen KG" in seite
     assert "A-RE-1" not in seite and "Alpha Papier GmbH" not in seite.split("<main")[-1]

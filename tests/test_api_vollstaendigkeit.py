@@ -93,9 +93,10 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("GET", "/anmelden"): ("ganze_seite", BESTAND),
     ("POST", "/anmelden"): ("weiterleitung", "303 auf weiter"),
     ("POST", "/abmelden"): ("weiterleitung", "303 auf /anmelden"),
-    ("POST", "/gesellschaft"): ("weiterleitung", "303 auf /"),
+    # Plan P2, Schritt 12 (D15): mit „weiter“ auf die Liste, sonst /
+    ("POST", "/gesellschaft"): ("weiterleitung", "303 auf weiter (Standard /)"),
     ("POST", "/einstellungen/sprache"): ("weiterleitung", "308 auf /konto/vorlieben"),
-    ("GET", "/"): ("ganze_seite", BESTAND),
+    ("GET", "/"): ("fragment", "neue Seite (P2, Schritt 12): Block inhalt"),
     ("GET", "/freigaben"): ("ganze_seite", BESTAND),
     # Ergebnis als Seite (meldung.html); Fehler als Seite, mit htmx als Fragment
     ("POST", "/freigaben/zahlungslauf/{nr}"): ("ganze_seite", "Ergebnis als Seite"),

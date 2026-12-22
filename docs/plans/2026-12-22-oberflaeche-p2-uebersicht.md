@@ -1860,7 +1860,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 12 — Übersicht `/` (A12–A21, AK9–AK12, AK63)
 
-- [ ] *Tests* `tests/test_api_uebersicht.py` (neu):
+- [x] *Tests* `tests/test_api_uebersicht.py` (neu):
   - `::test_ak9_rollen_matrix_auf_der_seite` — wie Schritt 7, im HTML: Knöpfe und Karten je Rolle
   - `::test_ak10_jede_zahl_ist_link_mit_gleicher_liste`: jedes `<a>` mit Zahl (Anzahl,
     Kennzahl, Zeilen-Zahl, A17-Knopf) öffnen. Die Zielliste hat genau so viele Einträge:
@@ -1897,7 +1897,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_ak14_cli_json_gleich_seite`: dieselbe Person und Rolle, `accounti uebersicht --json
     --rolle … --person … --stichtag …`. Alle Zahlen mit Ziel gleich den Links der Seite; die
     Kartenreihenfolge ist gleich.
-- [ ] *Tests* (umgestellt, Plan P2, Schritt 12):
+- [x] *Tests* (umgestellt, Plan P2, Schritt 12):
   - `tests/test_api_app.py::test_uebersicht_im_design` (:113–144) wird zu
     `::test_uebersicht_karten_im_design`: `.layout-karten`, `karte(ebene=3)`, Erledigt-Zeile
     statt vier Zahlen.
@@ -1908,7 +1908,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     („Prüfen starten“ für buchhalter).
   - `tests/test_betrieb_protokoll.py::test_geruest_ohne_personenbezug` (:763) bekommt `/` mit
     Marker im Namen eines Zahlungsempfängers und einer Aufgabe (AK59).
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `api/seiten/start.py`:
     - `kennzahlen` entfällt.
     - `start` lädt in **einem** `run_in_threadpool` `lade_uebersichtseinstellungen`,
@@ -1922,7 +1922,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     Einträge als `.karte-liste`, Beträge über `betrag` bzw. „•••“.
   - POST `/gesellschaft` + `weiter`.
   - Listen: `HTMX_FORMEN[("GET", "/")]` und `[("POST", "/gesellschaft")]`.
-- [ ] Prüfblock mit `tests/test_api_uebersicht.py tests/test_api_app.py
+- [x] Prüfblock mit `tests/test_api_uebersicht.py tests/test_api_app.py
   tests/test_api_gesellschaften.py tests/test_api_bestand_design.py tests/test_api_konto.py
   tests/test_betrieb_protokoll.py tests/test_api_vollstaendigkeit.py`; `mypy src/`. Commit
   „Oberfläche P2: Übersicht mit Karten nach Dringlichkeit“.
@@ -3319,6 +3319,119 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
     `test_i18n_katalog`, `test_api_navigation`, `test_uebersicht`, `test_cli_uebersicht`,
     `test_aufgaben_liste`, `test_api_app`, `test_komponenten`, `test_api_geruest`:
     251 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 12
+
+- **Gebaut:**
+  - `api/seiten/start.py` neu (`kennzahlen` entfällt):
+    - `lade_start(s, a, dienste, ziele, jetzt)` in **einem** `run_in_threadpool`: die
+      Systemlage (`lade_systemlage` über `dienste.system()`, nur mit `VERWALTEN`) und
+      `lade_uebersicht` mit `a.rechte`, `a.benutzer.name`,
+      `Uebersichtseinstellungen(a.gesellschaft.konfiguration)`, den Zielen aus
+      `registrierte_ziele(app.state.navigation, app.state.endpunkte)` und der Uhr der
+      Dienste. Parallel dazu (`asyncio.gather`) `gesellschaften_mit_zaehlern`, nur mit
+      mindestens zwei Gesellschaften. Dann `seite(…, teil="inhalt")`.
+    - Ansicht je Karte (`kartenansicht`): Titel, Anzahl, bei Prüfen die erste Zeile als
+      Kennzahl, Zeilen, Pille nach Stufe (überfällig/heute fällig, sonst die Warnung),
+      Hauptaktion, Meldungen. `begruessung` (D17), `satz` (überfällig, heute fällig).
+    - `KARTENTEXTE`: die 55 msgids aus `uebersicht/*.py`; nur sie werden übersetzt,
+      alles andere ist Freitext. `_Wert`, `_Frist`, `_Liste` formatieren Datum, Zeitpunkt,
+      Zeitraum und Fristnamen erst beim Rendern, in der Sprache der Seite.
+  - `start.html` neu: Seitenkopf mit `h1.begruessung`, Satz und `<time>` (`datum_lang`);
+    Hinweis „Einstellungen nicht lesbar — accounti einstellungen pruefen“; Abschnitt „Heute
+    zu tun“ mit `.layout-karten` und `karte(ebene=3)`, Einträge als `.karte-liste`, Zahlen
+    als Links, Beträge über `betrag` bzw. „•••“ mit unsichtbarem „Betrag verborgen“;
+    Schalter „Beträge verbergen/zeigen“; Erledigt-Zeile (`meldezeile` ok); „Alles erledigt“
+    (`leer`); „In anderen Gesellschaften“; Kennzahlen im `aufklapper` (nur mit
+    `/auswertungen`).
+  - `api/vorlagen.py`: Filter `datum_lang` mit den Wochentagen als msgids.
+  - `api/geruest.py`: `GesellschaftsZeile.vollstaendig` (aus `AndereGesellschaft`).
+  - `api/seiten/gesellschaft.py`: `POST /gesellschaft` mit `weiter` über `sicheres_ziel`
+    (D15).
+  - `i18n/en.yaml`: 60 Einträge neu, 4 verwaiste aus dem alten `start.html` entfernt. Kein
+    CSS (38 249 Byte).
+  - Listen: `HTMX_FORMEN[("GET", "/")]` „fragment“, `[("POST", "/gesellschaft")]` „303 auf
+    weiter (Standard /)“.
+- **Abweichungen:**
+  - W51 (D21a, T9) Der Plan verlangt in `::test_einstellungen_nicht_lesbar_…`, dass
+    `/freigaben` 500 bleibt. In Schritt 12 liest `/freigaben` die Einstellungen noch nicht
+    (200); der Test prüft hier `/aufgaben` und `/steuern/fristen` mit 500. Die Prüfung für
+    `/freigaben` kommt mit Schritt 13 (USt-VA-Karten mit Fristwerten) dazu.
+  - W52 (F5, AK10) `::test_zahllast_laut_freigabe_gleich_freigaben_seite` heißt hier
+    `::test_zahllast_laut_freigabe_auf_der_karte`: Zahl und „Zahllast laut Freigabe vom
+    05.10.2026“ bleiben nach einer Spätbuchung, der Link zeigt auf `/freigaben#ustva-…`.
+    Den Vergleich mit `/freigaben` ergänzt Schritt 13, denn erst dort zeigt die Seite die
+    USt-VA-Werte.
+  - W53 (D18) Die Systemlage lädt die Seite **nur** mit `VERWALTEN`, nicht nur deren
+    `abweichungen`. Sperren und Schlüssel braucht allein die Karte „Einrichtung & Betrieb“,
+    und die verlangt `VERWALTEN`. Ohne das Recht liest die Seite die Systemdatenbank nicht
+    zusätzlich.
+  - W54 Der Plan nennt `lade_uebersichtseinstellungen`. Im Code gibt es
+    `Uebersichtseinstellungen(pfad)`, das jeden Abschnitt erst beim Zugriff liest. So fängt
+    `lade_uebersicht` `EinstellungenNichtLesbar` je Karte (D21a).
+  - W55 (D28) Der Katalogtest liest nur `api/`. Darum führt `start.KARTENTEXTE` die msgids
+    der Fachschicht; `::test_kartentexte_vollstaendig` hält die Liste über den AST gleich.
+    Was nicht in der Liste steht, bleibt Freitext und unübersetzt: Titel von Aufgaben,
+    Namen von Bankkonten und `beschreibung` von Prüfläufen. Prüfhinweise nehmen den Text der
+    Art aus `ART_TEXT` (Schritt 11). Fristen stehen als Kurzform mit Zeitraum aus
+    `FRISTART_TEXT` da, also „USt-VA November 2026“ statt der deutschen `bezeichnung`
+    (F19).
+  - W56 (D17, AK63) Die Erledigt-Zeile nennt die Frist mit Zeitraum: „Fristen (nächste:
+    USt-VA November 2026 am 10.12.2026)“, verlinkt auf `/steuern/fristen`. „Alles erledigt“
+    ist `leer`: der Satz, als Nebensatz „Letzter Bankabruf: …“, als Link „Nächste
+    Steuerfrist: … am …“. Ohne Frist zeigt der Link auf `/hilfe/uebersicht` („Was die
+    Übersicht zeigt“), weil AK54 einen Link verlangt.
+  - W57 (D16) Wo der Schalter steht: Gibt es Kennzahlen, steht er im Kennzahlenblock über
+    dem Aufklapper, sonst unter den Karten. Er erscheint nur, wenn ein Betrag auf der Seite
+    steht. Der Wert dafür heißt `mit_schalter`, denn das Makro `schalter` hätte ihn
+    verdeckt (vom Test gefunden: der Schalter stand auch ohne Betrag da).
+  - W58 (A17, D15) „In anderen Gesellschaften“ ist ein Abschnitt mit `h2.etikett`, keine
+    Zeile mit Doppelpunkt. Je Gesellschaft gibt es ein Formular `POST /gesellschaft` mit
+    `kuerzel`; die Knöpfe tragen `name="weiter"`: der Name führt auf `/`, „n zu prüfen“ auf
+    `/pruefen`, „n Freigaben“ auf `/freigaben`. Dazu „nicht erreichbar“, „nichts offen“ und
+    „Zahlen unvollständig“ (neues Feld `GesellschaftsZeile.vollstaendig`).
+  - W59 `HAUPTAKTION["/"]` bleibt leer. Die Hauptaktionen der Karten sind Links
+    (`a.knopf`), und der AK49-Test sucht `<button>`. „Prüfen starten“ als `knopf-primaer`
+    prüft `::test_hauptaktion_link_und_knopf`.
+  - W60 (D17) Die Grenzen der Begrüßung: vor 11 Uhr „Guten Morgen“, vor 18 Uhr „Guten Tag“,
+    sonst „Guten Abend“. Der Vorname ist das erste Wort des Anzeigenamens. Das lange Datum
+    kommt über den neuen Filter `datum_lang`, auf Englisch „Friday, 20 November 2026“.
+  - W61 Die verwaisten msgids des alten `start.html` (laut Plan Schritt 14) entfallen schon
+    jetzt, weil der Katalogtest keine Waisen duldet: „Belege zur Prüfung“, „Fällige offene
+    Posten“, „Keine offenen Posten sind fällig.“ und „Rest“. Die Hilfe zur Übersicht
+    (Abschnitt `offene-posten`) schreibt Schritt 14 neu.
+  - W62 Umgestellt wurden auch Tests außerhalb der Liste des Plans:
+    - `test_api_geruest::test_hilfe_link_gleiche_stelle`, zwei in `test_api_htmx` und zwei
+      in `test_api_fehlerseiten` ersetzen jetzt `start.lade_start` statt `kennzahlen`.
+    - `test_api_gesellschaften`: Das Merkmal ist die Prüfen-Zahl (1 in A, 2 in B), denn
+      `jan` ist Buchhalter ohne Freigaberecht. „Beta Rahmen KG“ steht jetzt auf `/` unter
+      „In anderen Gesellschaften“, im Kopf weiterhin nicht.
+    - `_leere_posten` bleibt in `test_api_app` für die Fixture in
+      `test_api_bestand_design`.
+  - W63 Der Test macht die Einstellungen unlesbar, indem er den Trigger
+    `einstellungen_kein_update` (nur anfügen) löscht und dann `daten` überschreibt. Ein
+    `UPDATE` allein scheitert an dem Schutz.
+- **Tests:**
+  - `test_api_uebersicht.py` (32, neu): die 17 des Plans und
+    `::test_fristen_in_der_erledigt_zeile_mit_naechster_frist`,
+    `::test_andere_gesellschaft_nichts_offen`, `::test_kartentexte_vollstaendig`,
+    `::test_englisch_karten_und_freitext` und `::test_ohne_offenes_und_ohne_kennzahlen_kein_schalter`.
+    Gegen den Stand vor der Umsetzung (HEAD 149ad53) waren 27 rot und zeigten falsches
+    Verhalten: alte Seite, kein `weiter`, kein Schalter. Grün waren nur die fünf
+    `::test_wechsel_weiter_nur_sicheres_ziel`, denn der alte Handler führt immer auf `/`.
+    Mutationsbeweis: `weiter` ohne `sicheres_ziel` macht 4 von 5 rot; der fünfte Fall
+    (leer) führt in beiden Fällen auf `/`.
+  - Umgestellt: `test_api_app::test_uebersicht_karten_im_design`,
+    `test_api_gesellschaften::test_akzeptanz_5_…`,
+    `test_betrieb_protokoll::test_geruest_ohne_personenbezug` mit Marker im Empfänger und
+    in einer Rückfrage, `test_api_vollstaendigkeit` (HTMX_FORMEN) sowie die Tests aus W62.
+  - Prüfblock und Nachbarn (`test_api_uebersicht`, `test_api_app`, `test_api_gesellschaften`,
+    `test_api_bestand_design`, `test_api_konto`, `test_betrieb_protokoll`,
+    `test_api_vollstaendigkeit`, `test_i18n_katalog`, `test_uebersicht`,
+    `test_cli_uebersicht`, `test_api_navigation`, `test_api_geruest`, `test_komponenten`,
+    `test_design_token`, `test_api_rechte_matrix`, `test_api_htmx`, `test_api_fehlerseiten`,
+    `test_api_hilfe`): 604 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

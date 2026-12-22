@@ -20,6 +20,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
@@ -183,7 +184,30 @@ def zeitraum(wert: object, sprache: str | None = None) -> str:
     return str(z.jahr)
 
 
+# Wochentage für das lange Datum (Begrüßung der Übersicht, Plan P2, D17)
+WOCHENTAGE = (
+    N_("Montag"),
+    N_("Dienstag"),
+    N_("Mittwoch"),
+    N_("Donnerstag"),
+    N_("Freitag"),
+    N_("Samstag"),
+    N_("Sonntag"),
+)
+
+
+def datum_lang(wert: date, sprache: str | None = None) -> str:
+    """Das Datum der Begrüßung (Plan P2, D17): DE „Freitag, 20. November 2026“, EN
+    „Friday, 20 November 2026“."""
+    tag = i18n.gettext(WOCHENTAGE[wert.weekday()], sprache)
+    monat = i18n.monat(wert.month, sprache)
+    aktiv = sprache if sprache in i18n.SPRACHEN else i18n.aktive_sprache.get()
+    punkt = "" if aktiv == "en" else "."
+    return f"{tag}, {wert.day}{punkt} {monat} {wert.year}"
+
+
 UMGEBUNG.filters["zeitraum"] = _filter(zeitraum)
+UMGEBUNG.filters["datum_lang"] = _filter(datum_lang)
 UMGEBUNG.filters["datum_kurz"] = _filter(i18n.datum_kurz)
 UMGEBUNG.filters["uebersetzt"] = _filter(_uebersetzt)
 UMGEBUNG.filters["bezeichnung"] = _filter(bezeichnung)

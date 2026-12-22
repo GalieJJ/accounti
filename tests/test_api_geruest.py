@@ -214,7 +214,7 @@ def test_hilfe_link_gleiche_stelle(welt):
         with pytest.MonkeyPatch.context() as mp:
             from accounti.api.seiten import start
 
-            mp.setattr(start, "kennzahlen", _beschaeftigt)
+            mp.setattr(start, "lade_start", _beschaeftigt)
             r = client.get("/")
             assert r.status_code == 503
             seiten.append(r.text)

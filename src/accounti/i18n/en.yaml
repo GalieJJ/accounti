@@ -82,9 +82,7 @@ Buchungen zur Prüfung: Bookings to review
 "%(num)s Buchung":
   one: "%(num)s booking"
   other: "%(num)s bookings"
-Belege zur Prüfung: Documents to review
 Zahlungsläufe im Entwurf: Payment runs in draft
-Fällige offene Posten: Open items due
 Kennzahlen: Key figures
 Woher die Vorschläge kommen: Where the suggestions come from
 "accounti kontiert neue Umsätze und Belege selbst. Wo es nicht sicher genug ist, bucht es nicht, sondern legt hier einen Vorschlag ab.": "accounti assigns accounts to new transactions and documents itself. Where it is not certain enough, it does not book but leaves a suggestion here."
@@ -92,13 +90,11 @@ Neue Umsätze holt accounti bank abrufen von der Bank.: accounti bank abrufen fe
 Wie accounti Regeln lernt: How accounti learns rules
 "Beim Korrigieren eines Vorschlags „Regel daraus machen“ wählen: accounti kontiert künftige Umsätze mit diesem Muster dann selbst so.": "When correcting a suggestion, choose “Make a rule from this”: accounti then assigns future transactions with this pattern the same way itself."
 Gelernte Regeln lassen sich nicht bearbeiten, nur deaktivieren und neu lernen.: Learned rules cannot be edited, only deactivated and learned again.
-Keine offenen Posten sind fällig.: No open items are due.
 Woher die offenen Posten kommen: Where open items come from
 "Offene Posten sind gebuchte Rechnungen, die noch nicht ganz bezahlt sind. In der Kommandozeile zeigt sie accounti opos liste; in der Übersicht stehen die fälligen.": "Open items are booked invoices that are not yet fully paid. On the command line, accounti opos liste shows them; the overview lists those that are due."
 Fällig: Due
 Kontakt: Contact
 Beleg: Document
-Rest: Remaining
 
 # --- Freigaben (Baustein 10a) ----------------------------------------------------------
 Freigaben: Approvals
@@ -741,3 +737,64 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Aufgabe Nr. %(nr)s ist schon hinfällig.": "Task no. %(nr)s is already obsolete."
 "Bitte eine Begründung angeben — „Beleg fehlt“ wird nur mit Begründung erledigt (Belegprinzip).": "Please give a reason — “Document missing” is only completed with a reason (no posting without a document)."
 "Bitte einen Kommentar eingeben.": "Please enter a comment."
+# Plan P2, Schritt 12: Übersicht „Heute zu tun“ (D2, D15–D17, D21a, D28)
+"Wartet auf Freigabe": "Awaiting approval"
+"Forderungen": "Receivables"
+"Aufgaben & Rückfragen": "Tasks & queries"
+"Prüfhinweise": "Review notes"
+"Einrichtung & Betrieb": "Setup & operations"
+"wartet auf eine zweite Person (freigegeben von %(personen)s)": "waiting for a second person (approved by %(personen)s)"
+"1 von 2": "1 of 2"
+"bereit": "ready"
+"Freigabe in der Bank nötig": "approval needed at the bank"
+"Bankzugang abgelehnt": "bank access refused"
+"Fehler beim Abruf": "retrieval failed"
+"Dauerfristverlängerung %(zeitraum)s": "Dauerfristverlängerung %(zeitraum)s"
+"Antrag nur in der CLI: accounti ustva dauerfrist --jahr %(zeitraum)s --freigeben": "Application only on the command line: accounti ustva dauerfrist --jahr %(zeitraum)s --freigeben"
+"überfällig seit %(tage)s Tagen": "overdue for %(tage)s days"
+"an mich": "assigned to me"
+"an meine Rolle": "assigned to my role"
+"letzter Abruf älter als 3 Tage": "last retrieval older than 3 days"
+"%(anzahl)s Zahlungen · Ausführung %(ausfuehrung)s": "%(anzahl)s payments · execution %(ausfuehrung)s"
+"Berichtigung der Umsatzsteuer-Voranmeldung %(zeitraum)s": "Correction of the USt-VA %(zeitraum)s"
+"Umsatzsteuer-Voranmeldung %(zeitraum)s": "USt-VA %(zeitraum)s"
+"Zahllast laut Freigabe vom %(freigabe_am)s": "VAT payable as approved on %(freigabe_am)s"
+"fällig am %(faellig_am)s": "due on %(faellig_am)s"
+"fällig am %(faellig_am)s, in %(tage)s Tagen": "due on %(faellig_am)s, in %(tage)s days"
+"Achtung": "Attention"
+"Benutzer gesperrt — accounti benutzer liste, dann accounti benutzer entsperren NAME": "Users locked — accounti benutzer liste, then accounti benutzer entsperren NAME"
+"Bankzugang abgelehnt oder abgelaufen — accounti bank verbinde bzw. accounti fints zugang": "Bank access refused or expired — accounti bank verbinde or accounti fints zugang"
+"Bankabruf wartet auf Freigabe — accounti bank abrufen (mit TAN)": "Bank retrieval awaits approval — accounti bank abrufen (with TAN)"
+"Einstellungen: Datei weicht von der Datenbank ab — accounti einstellungen pruefen": "Settings: the file differs from the database — accounti einstellungen pruefen"
+"Freigaben ansehen": "View approvals"
+"angelegt von Ihnen – freigeben muss eine andere Person": "created by you – another person must approve"
+"neue Rückfrage": "new query"
+"Belege mit unsicherer Erkennung": "Documents with uncertain recognition"
+"letzter Abruf %(letzter_abruf)s, Stand %(abrufstand)s": "last retrieval %(letzter_abruf)s, as of %(abrufstand)s"
+"noch nie abgerufen": "never retrieved"
+"älteste seit %(tage)s Tag": "oldest for %(tage)s day"
+"älteste seit %(tage)s Tagen": "oldest for %(tage)s days"
+"Jahresabschluss %(jahr)s vorbereiten": "Prepare the annual accounts %(jahr)s"
+"Hallo": "Hello"
+"Guten Morgen, %(name)s": "Good morning, %(name)s"
+"Guten Tag, %(name)s": "Good afternoon, %(name)s"
+"Guten Abend, %(name)s": "Good evening, %(name)s"
+"Überfällig: %(karten)s.": "Overdue: %(karten)s."
+"Heute fällig: %(karten)s.": "Due today: %(karten)s."
+"nächste: %(frist)s am %(datum)s": "next: %(frist)s on %(datum)s"
+"Nächste Steuerfrist: %(frist)s am %(datum)s": "Next tax deadline: %(frist)s on %(datum)s"
+"Letzter Bankabruf: %(zeitpunkt)s": "Last bank retrieval: %(zeitpunkt)s"
+"Heute zu tun": "To do today"
+"Alles erledigt": "All done"
+"Was die Übersicht zeigt": "What the overview shows"
+"Einstellungen nicht lesbar — accounti einstellungen pruefen": "Settings not readable — accounti einstellungen pruefen"
+"Betrag verborgen": "amount hidden"
+"Beträge verbergen": "Hide amounts"
+"Beträge zeigen": "Show amounts"
+"In anderen Gesellschaften": "In other companies"
+"Zahlen unvollständig": "figures incomplete"
+"Montag": "Monday"
+"Dienstag": "Tuesday"
+"Mittwoch": "Wednesday"
+"Donnerstag": "Thursday"
+"Freitag": "Friday"

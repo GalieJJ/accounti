@@ -100,6 +100,8 @@ def test_vorlagen_escapen(tmp_path):
 
 
 def _leere_posten(welt) -> None:  # noqa: ANN001
+    """Ohne den offenen Posten der Welt (für die leeren Zustände,
+    ``tests/test_api_bestand_design.py``)."""
     from sqlalchemy import text
 
     from accounti.db import session_factory
@@ -111,35 +113,49 @@ def _leere_posten(welt) -> None:  # noqa: ANN001
     engine.dispose()
 
 
-def test_uebersicht_im_design(tmp_path):
-    """Plan P1, Schritt 12: die vier Zahlen aus 10a/10b als Kennzahl-Karten in
-    ``.layout-karten``, die fälligen Posten als Tabelle mit caption, leer ein Satz mit
-    Link."""
-    import re
+def test_uebersicht_karten_im_design(tmp_path):
+    """Umgestellt (Plan P2, Schritt 12; vorher die vier Zahlen aus 10a/10b und die
+    Posten-Tabelle, D21): die Karten in ``.layout-karten`` als ``karte(ebene=3)``, die
+    Prüfen-Zahl groß als Link, darunter die Erledigt-Zeile; ohne Offenes „Alles
+    erledigt“ mit der nächsten Frist als Link."""
+    from datetime import datetime
 
-    welt = webwelt(tmp_path)
+    from accounti.db import session_factory
+    from tests.api_hilfe import Uhr
+    from tests.uebersicht_hilfe import Welt, buchung_zur_pruefung
+
+    welt = webwelt(tmp_path, Uhr(datetime(2026, 11, 20, 9, 0)))
     welt.person("jan", Rolle.BUCHHALTER)
     client = welt.angemeldet("jan")
-    html = client.get("/").text
-    karten = html[html.index('<div class="layout-karten">') :]
-    karten = karten[: karten.index('aria-labelledby="posten-titel"')]
-    zahlen = re.findall(
-        r'<h3 class="karte-titel">([^<]+)</h3></div><p class="kennzahl">'
-        r'<span class="kennzahl-wert">([^<]+)</span> <span class="kennzahl-satz">'
-        r"([^<]*)</span>",
-        karten,
-    )
-    assert zahlen == [
-        ("Offene Posten", "1", "111,00\xa0€"),
-        ("Buchungen zur Prüfung", "0", ""),
-        ("Belege zur Prüfung", "0", ""),
-        ("Zahlungsläufe im Entwurf", "0", ""),
-    ], zahlen
-    assert '<table class="tabelle" role="table">' in html
-    assert '<caption class="unsichtbar">Fällige offene Posten</caption>' in html
-    assert "A-RE-1" in html and "Alpha Papier GmbH" in html
-    assert '<span class="betrag-wert">111,00\xa0€</span>' in html
-    _leere_posten(welt)
     leer = client.get("/").text
-    assert "<table" not in leer and 'class="leer"' in leer
-    assert 'href="/hilfe/uebersicht#offene-posten"' in leer
+    assert "<table" not in leer and 'class="layout-karten"' not in leer
+    assert (
+        '<div class="leer"><svg class="symbol symbol-28" aria-hidden="true" '
+        'focusable="false"><use href="/statisch/symbole.svg?v=' in leer
+    )
+    assert (
+        '<p class="leer-satz">Alles erledigt</p><a class="leer-aktion" '
+        'href="/steuern/fristen">Nächste Steuerfrist: USt-VA Oktober 2026 am '
+        "10.11.2026</a></div>"
+    ) not in leer  # die Frist für Oktober ist am 20.11. schon gemeldet …
+    assert "Nächste Steuerfrist: USt-VA" in leer  # … die nächste steht da
+    engine, fabrik = session_factory(welt.umgebung.db["a"])
+    buchung_zur_pruefung(Welt(fabrik, welt.umgebung.config["a"]))
+    engine.dispose()
+    html = client.get("/").text
+    abschnitt = html[
+        html.index('<section class="abschnitt" aria-labelledby="heute-titel">') :
+    ]
+    assert abschnitt.startswith(
+        '<section class="abschnitt" aria-labelledby="heute-titel">\n'
+        '<h2 class="etikett" id="heute-titel">Heute zu tun</h2>\n'
+        '<div class="layout-karten">\n'
+        '<section class="karte"><div class="karte-kopf"><h3 class="karte-titel">Prüfen'
+        '</h3></div><p class="kennzahl"><a class="kennzahl-wert" href="/pruefen">1</a> '
+        '<span class="kennzahl-satz">Buchungen zur Prüfung · älteste seit 18 Tagen'
+        '</span></p><div class="karte-fuss"><a class="knopf knopf-primaer" '
+        'href="/pruefen">Prüfen starten</a></div></section></div>'
+    ), abschnitt[:900]
+    assert '<p class="meldezeile meldezeile-ok">' in html
+    assert '<strong>Erledigt:</strong> Fristen (<a href="/steuern/fristen">' in html
+    assert "<table" not in html and "/konto/vorlieben" not in html.split("<main")[1]

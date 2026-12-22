@@ -120,7 +120,7 @@ def test_datenbank_beschaeftigt_503_mit_retry_after(welt, monkeypatch, caplog):
     from accounti.api.seiten import start
 
     client = welt.angemeldet("jan")
-    monkeypatch.setattr(start, "kennzahlen", _beschaeftigt("database is locked"))
+    monkeypatch.setattr(start, "lade_start", _beschaeftigt("database is locked"))
     r = client.get("/", headers={"Accept-Language": "en"})
     assert r.status_code == 503 and r.headers["retry-after"] == "5"
     assert "A run is currently writing" in r.text
@@ -132,7 +132,7 @@ def test_andere_operationalerror_bleiben_500(welt, monkeypatch, caplog):
     from accounti.api.seiten import start
 
     client = welt.angemeldet("jan")
-    monkeypatch.setattr(start, "kennzahlen", _beschaeftigt("no such table: x"))
+    monkeypatch.setattr(start, "lade_start", _beschaeftigt("no such table: x"))
     r = client.get("/")
     assert r.status_code == 500 and "<h1>Interner Fehler</h1>" in r.text
     assert "no such table" not in r.text and "no such table" not in caplog.text

@@ -375,6 +375,7 @@ class GesellschaftsZeile:
     erreichbar: bool
     aktiv: bool
     nichts_offen: bool
+    vollstaendig: bool = True  # jede Zahl der Zeile da (P2: „Zahlen unvollständig“)
 
 
 @dataclass(frozen=True)
@@ -511,6 +512,7 @@ async def gesellschaften_mit_zaehlern(
                 erreichbar=x is None or x.erreichbar,
                 aktiv=g.kuerzel == a.gesellschaft.kuerzel,
                 nichts_offen=x is not None and x.nichts_offen,
+                vollstaendig=x is None or x.vollstaendig,
             )
         )
     aktiv = gezaehlt.get(a.gesellschaft.kuerzel)

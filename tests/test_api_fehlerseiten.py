@@ -197,7 +197,7 @@ def test_htmx_fehler_als_fragment(welt, monkeypatch):
         ),
         404: fritz.get("/gibt/es/nicht", headers=HX),
     }
-    monkeypatch.setattr(start, "kennzahlen", _beschaeftigt)
+    monkeypatch.setattr(start, "lade_start", _beschaeftigt)
     antworten[503] = fritz.get("/", headers=HX)
     for status, r in antworten.items():
         assert r.status_code == status, (status, r.text[:200])
@@ -226,7 +226,7 @@ def test_statusseiten_mit_h1_je_status(welt, monkeypatch):
     daten = {"csrf": csrf(fritz), "zeitraum": "quatsch"}
     r = fritz.post("/freigaben/ustva", data=daten)  # HTTPException(422)
     assert r.status_code == 422 and "<h1>Angaben prüfen</h1>" in r.text
-    monkeypatch.setattr(start, "kennzahlen", _beschaeftigt)
+    monkeypatch.setattr(start, "lade_start", _beschaeftigt)
     r = jan.get("/")
     assert r.status_code == 503 and "<h1>Gerade beschäftigt</h1>" in r.text
     assert r.headers["retry-after"] == "5"
