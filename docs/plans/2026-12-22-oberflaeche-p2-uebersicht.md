@@ -2073,7 +2073,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 16 — Leistung AK13 (A19)
 
-- [ ] `tests/test_uebersicht_last.py::test_ak13_serverzeit_p95` (Marker `last`, D26):
+- [x] `tests/test_uebersicht_last.py::test_ak13_serverzeit_p95` (Marker `last`, D26):
   - Testdatenbank: 50 000 Buchungen, davon 2 000 zur Prüfung; 5 000 Belege, 300 Aufgaben,
     3 Bankkonten, 24 USt-VA-Freigaben. Erzeugt per `insert().execute(many)` in SQLite unter
     `--basetemp`.
@@ -2092,14 +2092,14 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - Neu `::test_post_ustva_serverzeit` — ein POST mit gültigem Code, gemessen, im PR genannt.
   - Neu `::test_abweichungen_kosten` (T17): `abweichungen(pfad)` als verwalter, p95 notiert;
     über 30 ms gilt der 60-s-Puffer aus D18.
-- [ ] `pyproject.toml`: `markers = ["last: Lasttest (AK13), nur mit ACCOUNTI_TEST_LAST=1"]`;
+- [x] `pyproject.toml`: `markers = ["last: Lasttest (AK13), nur mit ACCOUNTI_TEST_LAST=1"]`;
   `tests/conftest.py` mit `pytest_collection_modifyitems` (überspringen ohne Variable).
-- [ ] Lauf: `$A/schwer env PYTHONPATH=src ACCOUNTI_TEST_LAST=1 python -m pytest -q -p
+- [x] Lauf: `$A/schwer env PYTHONPATH=src ACCOUNTI_TEST_LAST=1 python -m pytest -q -p
   no:cacheprovider --basetemp=$A/p2/tmp/last tests/test_uebersicht_last.py`. Die Zahlen
   (p50/p95) kommen in den Plan, Abschnitt „Leistung“, und in den PR.
-- [ ] Liegt p95 über 300 ms, mit `cProfile` den Engpass suchen; erlaubt ist nur eine Änderung
+- [x] Liegt p95 über 300 ms, mit `cProfile` den Engpass suchen; erlaubt ist nur eine Änderung
   ohne Migration.
-- [ ] Commit „Oberfläche P2: Lasttest der Übersicht (AK13)“.
+- [x] Commit „Oberfläche P2: Lasttest der Übersicht (AK13)“.
 
 ### Schritt 17 — Browserprobe, Handy und Bildvergleich (AK1, AK2, AK63, AK101)
 
@@ -2396,6 +2396,19 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
   (D8, D22); POST: Proben ohne Prüfregeln, die Prüfregeln einmal beim Schreiben (T2). Ziel
   p95 ≤ 1 000 ms (Q25), mit Rückfall.
 - **Messen:** Schritt 16; Ziel p95 ≤ 300 ms Serverzeit für `/`.
+- **Gemessen in Schritt 16** (50 000 Buchungen, SQLite, 20 Aufrufe nach einem zum
+  Aufwärmen, `time.perf_counter` um den Aufruf):
+
+  | Messung | p50 | p95 | Ziel |
+  |---------|-----|-----|------|
+  | `GET /` (alle Rollen) | 85 ms | 96 ms | ≤ 300 ms ✓ |
+  | Zähler der Navigation auf `/pruefen` (`zaehle`, mit Freigaben-Zähler) | 23 ms | 33 ms | ≤ 100 ms ✓ |
+  | `abweichungen(pfad)` beim Aufbau von `/` | 4,5 ms | 4,9 ms | ≤ 30 ms, sonst 60-s-Puffer — nicht nötig ✓ |
+  | `GET /freigaben` (zwei bereite Zeiträume, zwei Läufe) | 26,9 s | 27,3 s | ≤ 1 000 ms ✗ (W86, N2) |
+  | `POST /freigaben/ustva` mit gültigem Code (ein Aufruf) | 20,0 s | — | genannt |
+
+  Erster Lauf (2 000 Buchungen zur Prüfung über alle Monate verteilt): `/` p95 105 ms,
+  Zähler p95 32 ms, `/freigaben` p95 27,5 s, `abweichungen` p95 7,8 ms.
 
 ## Rechte (A15)
 
@@ -3733,6 +3746,55 @@ Datei danach gleich, per SHA-256 geprüft).
     `test_api_bestand_design`, `test_api_vorlagen`, `test_api_rechte_matrix`,
     `test_api_vollstaendigkeit`, `test_abhaengigkeiten`, `test_betrieb_protokoll`):
     333 passed. `ruff`, `mypy` ×3 grün (keine Änderung unter `src/`).
+
+### Schritt 16
+
+- **Gebaut:**
+  - `tests/test_uebersicht_last.py`: Lastwelt (Gesellschaft a der Webwelt am 20.11.2026)
+    mit 50 000 Buchungen (2 000 zur Prüfung, alle im laufenden Monat), 5 000 Belegen,
+    300 Aufgaben, 3 Bankkonten, 24 USt-VA-Freigaben mit echten Übermittlungen und vollem
+    Datensatz-XML (09/2024–08/2026; je rund 5 KB), zwei Läufen im Entwurf mit je 50
+    Zahlungen. Tests `::test_lastwelt_hat_den_umfang`, `::test_ak13_serverzeit_p95`,
+    `::test_ak13_fristen_und_freigaben_zaehler`, `::test_freigaben_get_p95`,
+    `::test_abweichungen_kosten`, `::test_post_ustva_serverzeit` (alle Marker `last`) und
+    `::test_marker_last_nur_mit_schalter` (ohne Marker, läuft in CI).
+  - `pyproject.toml`: `markers = ["last: …"]`; `tests/conftest.py`:
+    `pytest_collection_modifyitems` setzt ohne `ACCOUNTI_TEST_LAST=1` `skip` auf jeden
+    Lasttest.
+- **Abweichungen:**
+  - W86 **`/freigaben` verfehlt das Ziel deutlich (offen, N2).** p95 27,3 s statt 1 000 ms.
+    `cProfile` (`vorbereitungen` für 09 und 10/2026): 44 s, davon 40 s in den Prüfregeln von
+    Baustein 7 (`fuehre_regeln_aus`; `richtigkeit._belege` 10 s Eigenzeit, `lade_journal`
+    und `lade_buchungen` dreimal über alle 50 000 Buchungen). Ohne Prüfregeln bleiben 4,6 s,
+    davon 3,5 s für `lade_buchungen` aller Buchungen in `_Daten` (Grunddaten der
+    Voranmeldung). Der Rückfall aus dem Plan (Prüfregeln nur für die erste Karte) brächte
+    rund 4,6 + 20 s — das Ziel bleibt unerreichbar, und die zweite Karte zeigte dann ihre
+    Befunde nicht (F21). Darum nicht gebaut. Der Engpass liegt in Baustein 6/7
+    (Voranmeldung und Prüfregeln laden alles statt des Zeitraums); die CLI `accounti ustva
+    --period` hat dieselben Kosten. Eine Änderung dort ist mehr als „eine Änderung ohne
+    Migration“ an der Übersicht und gehört nicht in P2. `::test_freigaben_get_p95` steht mit
+    `xfail(strict=True)` und Verweis auf W86/N2: Wird die Seite schnell genug, meldet der
+    Test das.
+  - W87 Die Buchungen entstehen einzeln über die Sitzung (`speichere_buchung`, je 5 000 in
+    einem Commit, mit Journal), nicht per `insert().execute(many)` wie im Plan:
+    `buchungssaetze` ist gegen Massenwege gesperrt (`db.GESCHUETZT`,
+    `pruefung/ereignisse._keine_massenaenderung`), auch gegen Core-DML über die Sitzung.
+    Belege per `executemany` aus einer Musterzeile. Aufbau rund 16 s.
+  - W88 Die 2 000 Buchungen zur Prüfung liegen im laufenden Monat (11/2026). Im ersten Lauf
+    lagen sie über alle Monate verteilt; dann sperrte der Prüfbefund „Buchungen zur Prüfung
+    im Zeitraum“ die bereite Voranmeldung, und der POST endete mit 409 — fachlich richtig,
+    aber keine Messung einer Freigabe.
+  - W89 Gemessen wird `time.perf_counter` um den Aufruf des `TestClient` nach einem Aufruf
+    zum Aufwärmen (Vorlagen, Verbindungen); 20 Messungen, p95 nach nächstem Rang (19. Wert).
+    Der Zähler wird um `geruest.zaehle` gemessen (eine Sitzung, alle Zähler der Navigation
+    samt `zaehlquelle`), `abweichungen` um `einstellungen.pruefung.abweichungen` beim
+    Aufbau von `/`.
+- **Leistung** (Lauf über `schwer`, SQLite, 11 min 35 s): siehe Abschnitt „Leistung“,
+  „Gemessen in Schritt 16“.
+- **Tests:** `test_uebersicht_last.py` mit `ACCOUNTI_TEST_LAST=1`: 6 passed, 1 xfailed.
+  Ohne Schalter: 1 passed, 6 skipped. `::test_marker_last_nur_mit_schalter` war vor dem
+  Eintrag in `pyproject.toml` rot (`'last'` nicht registriert). `ruff` grün; keine Änderung
+  unter `src/`.
 
 ---
 

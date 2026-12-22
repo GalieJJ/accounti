@@ -96,3 +96,4 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["last: Lasttest (AK13), nur mit ACCOUNTI_TEST_LAST=1"]
