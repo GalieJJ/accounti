@@ -21,6 +21,7 @@ import itertools
 import math
 import os
 import statistics
+import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -54,11 +55,57 @@ JETZT = datetime(2026, 11, 20, 9, 0)
 # --- Marker ------------------------------------------------------------------------
 
 
-def test_marker_last_nur_mit_schalter(request):
+class _Eintrag:
+    """Ein gesammelter Test, so weit ``pytest_collection_modifyitems`` ihn braucht."""
+
+    def __init__(self, name: str, marken: list[Any]) -> None:
+        self.nodeid = name
+        self.marken = list(marken)
+
+    def get_closest_marker(self, name: str) -> Any:
+        return next((m for m in self.marken if m.name == name), None)
+
+    def add_marker(self, marke: Any) -> None:
+        self.marken.append(getattr(marke, "mark", marke))
+
+
+def _lasttests_dieser_datei() -> list[_Eintrag]:
+    """Die Lasttests dieser Datei per Name (Marker ``last`` an der Funktion) —
+    unabhängig davon, was in dieser Sitzung gesammelt wurde (Prüfung D, D-6)."""
+    modul = sys.modules[__name__]
+    eintraege = []
+    for name in dir(modul):
+        marken = getattr(getattr(modul, name), "pytestmark", [])
+        if name.startswith("test_") and any(m.name == "last" for m in marken):
+            eintraege.append(_Eintrag(name, marken))
+    return eintraege
+
+
+def test_marker_last_nur_mit_schalter(request, monkeypatch):
     """D26: Der Marker ist registriert, und ohne ``ACCOUNTI_TEST_LAST=1`` trägt jeder
-    gesammelte Lasttest einen ``skip``-Marker (CI ruft ``pytest`` ohne ``-m`` auf)."""
+    gesammelte Lasttest einen ``skip``-Marker (CI ruft ``pytest`` ohne ``-m`` auf).
+
+    Geprüft an den Lasttests dieser Datei per Name über den Haken aus
+    ``tests/conftest.py`` selbst — auch wenn dieser Test allein läuft und die Sitzung
+    keinen Lasttest gesammelt hat (D-6) — und zusätzlich an der Sitzung."""
+    from tests import conftest
+
     marker = [m.split(":")[0].strip() for m in request.config.getini("markers")]
     assert "last" in marker
+    namen = {e.nodeid for e in _lasttests_dieser_datei()}
+    assert {"test_ak13_serverzeit_p95", "test_freigaben_get_p95"} <= namen, namen
+
+    monkeypatch.delenv("ACCOUNTI_TEST_LAST", raising=False)
+    ohne = _lasttests_dieser_datei()
+    conftest.pytest_collection_modifyitems(request.config, ohne)
+    for e in ohne:
+        assert e.get_closest_marker("skip") is not None, e.nodeid
+    monkeypatch.setenv("ACCOUNTI_TEST_LAST", "1")
+    mit = _lasttests_dieser_datei()
+    conftest.pytest_collection_modifyitems(request.config, mit)
+    assert all(e.get_closest_marker("skip") is None for e in mit)
+    monkeypatch.undo()
+
     lasttests = [
         i for i in request.session.items if i.get_closest_marker("last") is not None
     ]
@@ -359,6 +406,12 @@ def _messe(tun: Callable[[], Any], n: int = AUFRUFE) -> list[float]:
     return zeiten
 
 
+def _dauer(tun: Callable[[], Any]) -> float:
+    anfang = time.perf_counter()
+    tun()
+    return time.perf_counter() - anfang
+
+
 def _get(client: Any, pfad: str) -> Callable[[], Any]:
     def tun() -> Any:
         r = client.get(pfad)
@@ -405,20 +458,38 @@ def test_ak13_fristen_und_freigaben_zaehler(lastwelt, monkeypatch):
 
 
 @LAST
-@pytest.mark.xfail(
-    strict=True,
-    reason="offen (Plan P2, W86/N2): Vorbereitung lädt alle Buchungen, Prüfregeln "
-    "von Baustein 7 über das ganze Journal — gemessen p95 rund 27 s",
-)
-def test_freigaben_get_p95(lastwelt):
-    """T2, Q25: ``GET /freigaben`` mit zwei bereiten Zeiträumen (zwei Karten mit
-    Werten und Prüfregeln) und zwei Läufen, 20 Aufrufe, p95 ≤ 1 000 ms."""
+def test_freigaben_struktur(lastwelt):
+    """Voraussetzung der Messung von ``GET /freigaben``: zwei bereite Zeiträume mit
+    Werten und zwei Läufe mit Formular — ohne ``xfail``, damit ein Wegfall der Karten
+    auffällt (Prüfung D, D-6)."""
     client = lastwelt.web.angemeldet("alle")
     seite = client.get("/freigaben").text
     for anker in ('id="ustva-2026-09"', 'id="ustva-2026-10"'):
         assert anker in seite, anker
     assert seite.count('action="/freigaben/zahlungslauf/') == 2
-    _, p95 = _bericht("GET /freigaben", _messe(_get(client, "/freigaben")))
+    assert seite.count('action="/freigaben/ustva"') == 2
+
+
+@LAST
+def test_freigaben_get_p95(lastwelt):
+    """T2, Q25: ``GET /freigaben`` mit zwei bereiten Zeiträumen (zwei Karten mit
+    Werten) und zwei Läufen, 20 Aufrufe, p95 ≤ 1 000 ms.
+
+    Offen (Plan P2, W86/N2): Liegt schon der erste gemessene Aufruf über 1 s, misst
+    der Test nur drei Aufrufe, nennt die Zahlen und endet mit ``xfail`` statt 20-mal
+    zu messen (D-6); wird die Seite schnell genug, misst er voll und prüft das Ziel."""
+    client = lastwelt.web.angemeldet("alle")
+    tun = _get(client, "/freigaben")
+    erste = _messe(tun, n=1)
+    if erste[0] > 1.000:
+        zeiten = erste + [_dauer(tun), _dauer(tun)]
+        p50, _ = _bericht("GET /freigaben (verkürzt)", zeiten)
+        pytest.xfail(
+            f"offen (Plan P2, W86/N2): GET /freigaben p50 {p50:.1f} s über 1 s — "
+            "die Vorbereitung lädt alle Buchungen (Baustein 6)"
+        )
+    zeiten = erste + [_dauer(tun) for _ in range(AUFRUFE - 1)]
+    _, p95 = _bericht("GET /freigaben", zeiten)
     assert p95 <= 1.000
 
 
