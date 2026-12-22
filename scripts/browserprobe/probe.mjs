@@ -745,7 +745,8 @@ const TASTATUR = new Set(['/pruefen', '/pruefen/{buchung_id:uuid}', '/konto']);
 async function ak101(browser, welt, stand) {
   const kontext = await browser.newContext({ storageState: stand, viewport: { width: 390, height: 844 }, hasTouch: true });
   const seite = await kontext.newPage();
-  await seite.goto(`${welt.basis}/freigaben`);
+  // nach dem Nachladen der Prüfregeln (Prüfung D, D-1): der Endzustand der Karte zählt
+  await seite.goto(`${welt.basis}/freigaben`, { waitUntil: 'networkidle' });
   const m = await seite.evaluate(() => {
     const karte = document.querySelector('main .karte');
     if (!karte) return { karte: null };
@@ -801,21 +802,54 @@ async function ak63handy(browser, welt, stand) {
 // AK43, Teil 1: nur Tastatur (Tab, Umschalt+Tab, Enter, Leertaste) — Aufgabe zuweisen,
 // kommentieren, erledigen; Lauf und USt-VA mit Code freigeben; „Beträge verbergen“;
 // Gesellschaft über eine Zahl wechseln. Je Schritt: Ziel erreicht, :focus-visible, keine
-// Falle (Umschalt+Tab verlässt das Ziel, Tab kehrt zurück).
+// Falle (Umschalt+Tab verlässt das Ziel, Tab kehrt zurück) und die Reihenfolge der
+// Fokusziele auf dem Weg (Prüfung D, D-8): in Dokumentreihenfolge, ohne positiven
+// tabindex, und in `main` in Lesereihenfolge — das nächste Ziel liegt nicht höher als das
+// vorige, außer es steht rechts daneben (nächste Spalte); Toleranz 4 px.
+const LESE_TOLERANZ = 4;
+
+function lesereihenfolge(weg) {
+  const verstoesse = [];
+  for (let i = 1; i < weg.length; i += 1) {
+    const a = weg[i - 1];
+    const b = weg[i];
+    if (b.index <= a.index) verstoesse.push({ von: a.text, nach: b.text, grund: 'gegen die Dokumentreihenfolge' });
+    if (b.tabindex > 0) verstoesse.push({ nach: b.text, grund: `tabindex ${b.tabindex}` });
+    if (a.main && b.main && b.y < a.y - LESE_TOLERANZ && b.x < a.rechts - LESE_TOLERANZ) {
+      verstoesse.push({ von: `${a.text} (${a.x}/${a.y})`, nach: `${b.text} (${b.x}/${b.y})`, grund: 'nach oben links' });
+    }
+  }
+  return verstoesse;
+}
+
 async function tabBis(seite, selektor, text = '', max = 200) {
+  const weg = [];
   for (let i = 1; i <= max; i += 1) {
     await seite.keyboard.press('Tab');
     const info = await seite.evaluate(([sel, t]) => {
       const e = document.activeElement;
       if (!e || e === document.body) return null;
-      return { passt: e.matches(sel) && (!t || (e.textContent || '').includes(t)), sichtbar: e.matches(':focus-visible'), text: (e.textContent || e.id || e.name || '').trim().slice(0, 40) };
+      const r = e.getBoundingClientRect();
+      return {
+        passt: e.matches(sel) && (!t || (e.textContent || '').includes(t)),
+        sichtbar: e.matches(':focus-visible'),
+        text: (e.textContent || e.id || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        index: [...document.querySelectorAll('*')].indexOf(e),
+        tabindex: e.tabIndex,
+        main: Boolean(e.closest('main')),
+        x: Math.round(r.left + window.scrollX),
+        y: Math.round(r.top + window.scrollY),
+        rechts: Math.round(r.right + window.scrollX),
+      };
     }, [selektor, text]);
+    if (info) weg.push(info);
     if (info?.passt) {
       await seite.keyboard.press('Shift+Tab');
-      const weg = await seite.evaluate(([sel, t]) => { const e = document.activeElement; return !(e && e.matches(sel) && (!t || (e.textContent || '').includes(t))); }, [selektor, text]);
+      const weg2 = await seite.evaluate(([sel, t]) => { const e = document.activeElement; return !(e && e.matches(sel) && (!t || (e.textContent || '').includes(t))); }, [selektor, text]);
       await seite.keyboard.press('Tab');
       const zurueck = await seite.evaluate(([sel]) => document.activeElement?.matches(sel) ?? false, [selektor]);
-      return { ziel: selektor + (text ? ` „${text}“` : ''), tabs: i, sichtbar: info.sichtbar, falle: !(weg && zurueck), ok: info.sichtbar && weg && zurueck };
+      const reihenfolge = lesereihenfolge(weg);
+      return { ziel: selektor + (text ? ` „${text}“` : ''), tabs: i, sichtbar: info.sichtbar, falle: !(weg2 && zurueck), reihenfolge: reihenfolge.length ? reihenfolge : 'ok', ok: info.sichtbar && weg2 && zurueck && reihenfolge.length === 0 };
     }
   }
   return { ziel: selektor + (text ? ` „${text}“` : ''), tabs: max, ok: false, fehler: 'nicht erreicht' };
@@ -966,7 +1000,7 @@ async function main() {
               if (/Content[ -]Security[ -]Policy|Refused to/i.test(m.text())) konsole.push(m.text());
             });
             seite.on('pageerror', (e) => konsole.push(`Fehler: ${e.message}`));
-            const antwort = await seite.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+            const antwort = await seite.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
             eintrag.status = antwort?.status();
             const fenster = await seite.evaluate(() => window.innerWidth);
             if (fenster !== breite) throw new Error(`Fenster ${fenster} statt ${breite} px`);
@@ -999,7 +1033,7 @@ async function main() {
                 const z = await umgangen.newPage();
                 await z.setViewportSize(viewport);
                 await z.emulateMedia({ colorScheme });
-                await z.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+                await z.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
                 eintrag.messungen.abschnitt_abstand = await abschnitt(z, true);
                 await z.close();
               }
@@ -1015,7 +1049,7 @@ async function main() {
               const p = await umgangen.newPage();
               await p.setViewportSize(viewport);
               await p.emulateMedia({ colorScheme });
-              await p.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await p.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak2 = await MESSUNGEN.ak2(p, { axe });
               await p.close();
             }
@@ -1024,7 +1058,7 @@ async function main() {
               const t = await normal.newPage();
               await t.setViewportSize(viewport);
               await t.emulateMedia({ colorScheme });
-              await t.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await t.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak55 = await tastatur(t);
               await t.close();
             }
@@ -1032,7 +1066,7 @@ async function main() {
             if (grob && breite === 390 && !auslassen.has('seite')) {
               const g = await grob.newPage();
               await g.emulateMedia({ colorScheme });
-              await g.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await g.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ziele_grob = await zielgroessen(g, 44);
               await g.close();
             }
@@ -1041,7 +1075,7 @@ async function main() {
               const z = await umgangen.newPage();
               await z.setViewportSize({ width: 640, height: 400 });
               await z.emulateMedia({ colorScheme });
-              await z.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await z.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak56 = await zoom(z);
               await z.close();
             }
@@ -1055,8 +1089,9 @@ async function main() {
       await umgangen.close();
       if (grob) await grob.close();
     }
-    if (opt.ablaeufe) ergebnisse.push(...(await ablaeufe(browser, welt)));
+    // der Bildvergleich vor den Abläufen: sie geben Lauf und Voranmeldung frei (D-2)
     if (opt.vergleich) await vergleich(browser, welt, opt.vergleich, tag, benutzer[0]);
+    if (opt.ablaeufe) ergebnisse.push(...(await ablaeufe(browser, welt)));
   } finally {
     await browser.close();
   }
@@ -1081,8 +1116,9 @@ const VERGLEICH = [
   { pfad: '/', breite: 390, themen: ['hell', 'dunkel'], leinwand: 'Handy-Uebersicht', satz: 'P2: Karten untereinander, Hauptaktion volle Breite (LA26); sonst wie Main.' },
   { pfad: '/pruefen', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Pruefen-Liste', satz: 'P1: Reiter und Tabelle in der Optik der Leinwand; Gruppen, Auswahl und Sammelleiste P3.' },
   { pfad: '/pruefen', breite: 390, themen: ['hell', 'dunkel'], leinwand: 'Handy-Pruefen', satz: 'P1: Tabelle als Karten; geteilte Reiter und Aktionsleiste P3.' },
-  { pfad: '/freigaben', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Freigaben', satz: 'P2: Karten in allen Breiten (LA11), Codefeld statt Modaldialog (LA10), Stand je Karte statt eigenem Abschnitt (LA23), Prüfsumme als Satz (LA24, LA25).' },
-  { pfad: '/freigaben', breite: 390, themen: ['hell'], leinwand: 'Handy-Freigaben', satz: 'P2: Lauf- und USt-VA-Karte mit gleichem Markup wie breit, Codefeld und Knopf (LA14); Angaben als Paare (N1).' },
+  // als fritz (Freigaberecht): mit Codefeld und Knopf wie die Leinwand (Prüfung D, D-2)
+  { pfad: '/freigaben', breite: 1440, themen: ['hell', 'dunkel'], benutzer: 'fritz', leinwand: 'Freigaben', satz: 'P2, als fritz (Freigaberecht): Karten in allen Breiten (LA11), Codefeld statt Modaldialog (LA10), Stand je Karte statt eigenem Abschnitt (LA23), Prüfsumme als Satz (LA24, LA25); Befunde der Prüfregeln nachgeladen (D-1).' },
+  { pfad: '/freigaben', breite: 390, themen: ['hell'], benutzer: 'fritz', leinwand: 'Handy-Freigaben', satz: 'P2, als fritz (Freigaberecht): Lauf- und USt-VA-Karte mit gleichem Markup wie breit, Codefeld und Knopf (LA14); Angaben als Paare (N1).' },
   { pfad: '/aufgaben', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Aufgaben', satz: 'P2: eigener Bereich, Freigaben nicht als Reiter (LA1, LA2), Filter in der Reihenfolge der Spec (LA21), Kommentar ohne Rückfrage-Haken (LA22).' },
   { pfad: '/aufgaben', breite: 390, themen: ['hell'], leinwand: 'Handy-Aufgaben', satz: 'P2: Kartenstapel, Filter umbrechend statt abgeschnitten, ohne Rückpfeil und roten Rand (LA13).' },
   { pfad: '/menue', breite: 390, themen: ['hell'], leinwand: 'Handy-Mehr', satz: 'P1 vollständig; P2: „Steuern“ führt auf die Fristenliste (LA19), „Aufgaben“ dazu.' },
@@ -1093,31 +1129,40 @@ const VERGLEICH = [
 async function vergleich(browser, welt, leinwandOrdner, tag, name) {
   const ordner = path.join(opt.ziel, `${tag}-vergleich`);
   mkdirSync(ordner, { recursive: true });
-  const stand = await anmelden(browser, welt.basis, name, welt.benutzer[name]);
-  const kontext = await browser.newContext({ storageState: stand });
+  // je Person ein Kontext (Eintrag mit „benutzer“, sonst die erste der Probe; D-2)
+  const kontexte = new Map();
+  const kontextFuer = async (wer) => {
+    if (!kontexte.has(wer)) {
+      const stand = await anmelden(browser, welt.basis, wer, welt.benutzer[wer]);
+      kontexte.set(wer, await browser.newContext({ storageState: stand }));
+    }
+    return kontexte.get(wer);
+  };
   const zeilen = [];
   for (const eintrag of VERGLEICH) {
     const v = eintrag.vorlage ? { ...eintrag, pfad: welt.seiten.find((s) => s.vorlage === eintrag.vorlage).pfad } : eintrag;
+    const wer = v.benutzer ?? name;
+    const kontext = await kontextFuer(wer);
     for (const thema of v.themen) {
       const seite = await kontext.newPage();
       await seite.setViewportSize({ width: v.breite, height: HOEHEN[v.breite] ?? 900 });
       await seite.emulateMedia({ colorScheme: thema === 'dunkel' ? 'dark' : 'light' });
-      const antwort = await seite.goto(welt.basis + v.pfad);
+      const antwort = await seite.goto(welt.basis + v.pfad, { waitUntil: 'networkidle' });
       const bild = `${datei(v.pfad)}-${v.breite}-${thema}.png`;
       if (antwort?.status() === 200) await seite.screenshot({ path: path.join(ordner, bild), fullPage: true });
       await seite.close();
       const referenzen = (thema === 'beide' ? ['hell', 'dunkel'] : [thema])
         .map((t) => path.resolve(leinwandOrdner, `${v.leinwand}-${t}.png`))
         .filter((p) => existsSync(p));
-      zeilen.push({ ...v, thema, bild: antwort?.status() === 200 ? bild : null, status: antwort?.status(), referenzen });
+      zeilen.push({ ...v, wer, thema, bild: antwort?.status() === 200 ? bild : null, status: antwort?.status(), referenzen });
     }
   }
-  await kontext.close();
+  for (const k of kontexte.values()) await k.close();
   const html = ['<!doctype html><meta charset="utf-8"><title>Vergleich Leinwand – Umsetzung</title>',
     '<style>body{font-family:system-ui;margin:24px}figure{margin:0}img{max-width:100%;border:1px solid #ccc}.paar{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0 48px}</style>',
     `<h1>Leinwand | Umsetzung (${tag})</h1>`];
   for (const z of zeilen) {
-    html.push(`<h2>${z.pfad} · ${z.breite} px · ${z.thema}</h2><p>${z.satz}</p><div class="paar"><figure>`);
+    html.push(`<h2>${z.pfad} · ${z.breite} px · ${z.thema} · als ${z.wer}</h2><p>${z.satz}</p><div class="paar"><figure>`);
     for (const r of z.referenzen) html.push(`<img src="${pathToFileURL(r).href}" alt="Leinwand ${z.leinwand}">`);
     html.push(`<figcaption>Leinwand: ${z.leinwand}</figcaption></figure><figure>`);
     html.push(z.bild ? `<img src="${z.bild}" alt="Umsetzung ${z.pfad}">` : `<p>nicht vorhanden (Status ${z.status})</p>`);
