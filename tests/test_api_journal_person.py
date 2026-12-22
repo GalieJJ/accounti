@@ -26,9 +26,18 @@ SPALTEN = (
     "SELECT person FROM buchungskorrekturen",
     "SELECT angelegt_von FROM kontierungsregeln WHERE angelegt_von <> 't'",
     "SELECT deaktiviert_von FROM kontierungsregeln WHERE deaktiviert_von IS NOT NULL",
-    "SELECT autor FROM aufgaben_kommentare",
-    "SELECT erzeugt_von FROM aufgaben WHERE art = 'rueckfrage'",
 )
+
+# Umgestellt (Gesamtprüfung P2, N-2): nur Zeilen, die nach dem Aufbau entstanden sind —
+# dieser legt die Aufgabe Nr. 1 als „system“ an (test_api_rechte_matrix.aufgabe_nr_1)
+NEUE_ZEILEN = (
+    ("aufgaben_kommentare", "autor", "1 = 1"),
+    ("aufgaben", "erzeugt_von", "art = 'rueckfrage'"),
+)
+
+
+def _kennungen(s, tabelle: str) -> set[str]:  # noqa: ANN001
+    return {str(i) for i in s.execute(text(f"SELECT id FROM {tabelle}")).scalars()}
 
 
 def test_kein_web_eintrag_ohne_angemeldeten_benutzer(tmp_path, monkeypatch):
@@ -49,6 +58,7 @@ def test_kein_web_eintrag_ohne_angemeldeten_benutzer(tmp_path, monkeypatch):
     engine, fabrik = session_factory(url)
     with fabrik() as s:
         start = s.execute(text("SELECT max(nr) FROM journal")).scalar() or 0
+        aufbau = {t: _kennungen(s, t) for t, _, _ in NEUE_ZEILEN}
     client = welt.angemeldet("jan")
     welt.personen["buchhalter"] = welt.personen["jan"]  # Codes von jan
     posts = [
@@ -73,6 +83,17 @@ def test_kein_web_eintrag_ohne_angemeldeten_benutzer(tmp_path, monkeypatch):
         werte: list[str] = []
         for abfrage in SPALTEN:
             werte += [str(w) for w in s.execute(text(abfrage), {"nr": start}).scalars()]
+        for tabelle, spalte, bedingung in NEUE_ZEILEN:
+            zeilen = s.execute(
+                text(f"SELECT id, {spalte} FROM {tabelle} WHERE {bedingung}")
+            ).all()
+            neu = [
+                str(wer)
+                for kennung, wer in zeilen
+                if str(kennung) not in aufbau[tabelle]
+            ]
+            assert neu, f"{tabelle}: nichts geschrieben"
+            werte += neu
         vorgaenge = set(
             s.execute(
                 text("SELECT vorgang FROM journal WHERE nr > :nr"), {"nr": start}
