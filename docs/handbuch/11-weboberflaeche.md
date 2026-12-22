@@ -111,8 +111,8 @@ nichts offen, steht dort „Alles erledigt“.
 - **In anderen Gesellschaften:** je Gesellschaft mit Rolle die Zahlen der anderen
   Gesellschaften; ein Klick auf eine Zahl wechselt dorthin. „nichts offen“, „Zahlen
   unvollständig“ (eine Zahl kam nicht rechtzeitig) oder „nicht erreichbar“.
-- **Beträge verbergen:** „Mein Konto“ → „Beträge verbergen“ blendet Beträge der Übersicht
-  aus (z. B. am Empfang). Freitexte wie Aufgabentitel bleiben; `/freigaben` zeigt Beträge
+- **Beträge verbergen:** der Schalter auf der Übersicht oder „Mein Konto“ → „Beträge
+  verbergen“ blendet ihre Beträge aus (z. B. am Empfang). Freitexte wie Aufgabentitel bleiben; `/freigaben` zeigt Beträge
   immer, denn dort wird über sie entschieden.
 - **Jahresabschluss:** Ab dem ersten Tag des letzten Monats des Wirtschaftsjahres erinnert
   ein Prüfhinweis an den Abschluss, bis das Jahr gesperrt ist, längstens bis sechs Monate
@@ -270,11 +270,11 @@ Codefeld und Knopf unten — auf dem Handy wie am Schreibtisch.
 
 1. Auf der Karte des Laufs prüfen: Ausführungsdatum, Anzahl, wer ihn
    angelegt hat, und jede Zahlung mit Empfänger, IBAN, Betrag und Verwendungszweck.
-2. Code aus der Authenticator-App eingeben, „Freigeben“.
+2. Code aus der Authenticator-App eingeben, „Zahlungslauf freigeben“.
 
 Freigegeben wird **genau der angezeigte Inhalt**: Hat sich der Lauf seitdem geändert,
-lehnt accounti ab (409) und zeigt ihn neu. Wer den Lauf angelegt hat, gibt ihn nicht frei
-(außer `zahlung.ersteller_darf_freigeben: true` für Ein-Personen-Betriebe); mit
+lehnt accounti ab (409); nach „Zurück“ steht der neue Stand da. Wer den Lauf angelegt
+hat, gibt ihn nicht frei (außer `zahlung.ersteller_darf_freigeben: true` für Ein-Personen-Betriebe); mit
 `zahlung.vier_augen: true` braucht er zwei verschiedene Freigeber. Zahlungsläufe legt die
 Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anlegen`).
 
@@ -282,7 +282,8 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
 
 1. Jede Voranmeldung, die auf Freigabe wartet, steht als Karte da; höchstens zwei mit
    Kennziffern, Zahllast und Befunden, weitere als Zeile mit „Ansehen und freigeben“.
-   „Anderer Zeitraum …“ wählt einen der letzten 24 Monate. Die Befunde der Prüfregeln
+   „Anderer Zeitraum …“ wählt einen der letzten 24 Monate; er steht danach als erste Karte
+   dieses Abschnitts. Die Befunde der Prüfregeln
    lädt jede Karte getrennt nach (bei sehr vielen Buchungen dauert das länger); ohne
    JavaScript führt „Befunde der Prüfregeln ansehen“ zu ihnen. Sie sperren die Freigabe
    nicht.
@@ -300,7 +301,8 @@ es nur einschalten) verlangt eine zweite Person.“); eine zweite Person gibt di
 mit ihrem eigenen Code frei, dieselbe Person ein zweites Mal wird
 abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)). Die
 Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Mit Vier-Augen-Prinzip zeigt
-die Karte den Stand „1 von 2 Freigaben“ und wer schon freigab. Ändern sich die Werte nach
+die Karte den Stand „wartet auf eine zweite Person (freigegeben von …)“, die Fristenliste
+„1 von 2 Freigaben“. Ändern sich die Werte nach
 einer Freigabe, steht sie unter „Freigegeben, noch nicht übermittelt“ mit „Werte geändert —
 neu freigeben“. Ist ein Zeitraum schon übermittelt, sagt die Karte vor dem Codefeld, dass
 eine Freigabe eine berichtigte Voranmeldung (Kz 10) erzeugt und ob sich die Zahllast
@@ -398,7 +400,7 @@ Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
 | Anmelden geht lokal ohne HTTPS nicht | Das Cookie ist `Secure`: TLS über den Proxy, oder zum Ausprobieren `server.cookie_sicher: false`. |
 | Hinter dem Proxy klappt die Anmeldung nicht | `server.vertrauenswuerdige_proxies` nennt die Adresse des Proxys nicht — dann gelten dessen `X-Forwarded-*`-Angaben nicht ([Betrieb › Reverse-Proxy](../betrieb.md#reverse-proxy-mit-tls)). |
 | „Diese Buchung ist nicht mehr in der Prüfung“ | Schon entschieden; Korrektur nur noch per Storno auf der Buchungsseite. |
-| Freigabe abgelehnt, Lauf neu angezeigt (409) | Der Zahlungslauf hat sich nach dem Öffnen geändert; neu prüfen und erneut freigeben. |
+| „Inzwischen geändert“ bei einer Freigabe (409) | Der Zahlungslauf bzw. die Voranmeldung hat sich nach dem Öffnen geändert; „Zurück“, neu prüfen und erneut freigeben. |
 | „Werte geändert — neu freigeben“ | Nach der Freigabe kam eine Buchung im Zeitraum hinzu; die Voranmeldung mit den neuen Werten erneut freigeben. |
 | „Inzwischen geändert“ bei einer Aufgabe (409) | Jemand hat die Aufgabe seit dem Öffnen geändert; neu laden. |
 | Steuerfrist ohne „überfällig“ | Vor dem Meldeweg über accounti (erste Übermittlung bzw. Freigabe) zählt accounti keine Frist als überfällig. |

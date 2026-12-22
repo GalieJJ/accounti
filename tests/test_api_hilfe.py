@@ -316,6 +316,27 @@ def test_hilfe_freigaben_ergaenzt(welt):
     assert "Zahlungsläufe" in teile["einstellungen"]
 
 
+def test_hilfe_nennt_was_die_seiten_zeigen(welt):
+    """Gesamtprüfung GA-7: Nach einer Änderung (409) zeigt accounti nur eine Meldung,
+    die neuen Werte stehen erst nach „Zurück“; auf der Karte steht „wartet auf eine
+    zweite Person“, „1 von 2 Freigaben“ nur in der Fristenliste; Karten mit einer
+    Frist in den nächsten 7 Tagen kommen vor den übrigen (Stufe ``BALD``)."""
+    client = welt.client()
+    seite = client.get("/hilfe/freigaben").text
+    ustva = _abschnitte(seite)["ustva"]
+    assert "zeigt die neuen Werte" not in ustva
+    assert "nach „Zurück“ stehen die neuen Werte da" in ustva
+    assert "zeigt accounti ihn neu an" not in seite
+    assert "nach „Zurück“ steht der neue Stand da" in seite
+    vier_augen = _abschnitte(seite)["vier-augen"]
+    assert "auf der Karte „wartet auf eine zweite Person" in vier_augen
+    assert "in der Fristenliste „1 von 2 Freigaben“" in vier_augen
+    karten = _abschnitte(client.get("/hilfe/uebersicht").text)["karten"]
+    assert "dann in den nächsten 7 Tagen fällige" in karten
+    englisch = client.get("/hilfe/uebersicht", headers={"Accept-Language": "en"}).text
+    assert "due in the next 7 days" in _abschnitte(englisch)["karten"]
+
+
 def _sprungziele() -> set[str]:
     """Jeder Link ``/hilfe/<thema>#<abschnitt>`` in Vorlagen und Code der Seiten."""
     quelle = Path(__file__).resolve().parents[1] / "src" / "accounti"

@@ -464,8 +464,8 @@ sich über einen [Antrag](#a) mit zweiter Person abschalten. Schaltet die Datenb
 den Schalter für Steuermeldungen ein, kann eine Konfigurationsdatei ihn nicht abschalten.
 
 **„1 von 2 Freigaben“** — Stand einer Voranmeldung unter dem [Vier-Augen-Prinzip](#v):
-eine Person hat die Werte freigegeben, eine zweite fehlt; die Freigabeseite nennt, wer schon
-freigab.
+eine Person hat die Werte freigegeben, eine zweite fehlt. So steht es in der Fristenliste;
+die Freigabeseite sagt „wartet auf eine zweite Person (freigegeben von …)“.
 
 **Vorschlag** — Kontierung, die accounti selbst gefunden hat, mit Sicherheit und
 Begründung (aus Beleg, Kontakt, Regel oder KI); wird erst mit der [Freigabe](#f) endgültig.

@@ -573,7 +573,14 @@ def test_anderer_zeitraum_per_auswahl(uwelt):
     optionen = re.findall(r'<option value="([^"]+)"', html)
     assert len(optionen) == 24
     assert optionen[0] == "2026-10" and optionen[-1] == "2024-11"
-    assert '<form method="get" action="/freigaben"' in html
+    # umgestellt (Gesamtprüfung GA-7): die Karten der Voranmeldung stehen mit einem
+    # Zahlungslauf unter ihm — das Formular springt zu ihrem Abschnitt und sagt es
+    assert '<form method="get" action="/freigaben#ustva-titel"' in html
+    assert 'id="ustva-titel"' in html
+    assert (
+        "die letzten 24 Monate; die Werte stehen danach als erste Karte im Abschnitt "
+        "Umsatzsteuer-Voranmeldung" in html
+    )
     html = _main(chef.get("/freigaben?zeitraum=2026-07").text)
     assert _karten_ids(html)[0] == "ustva-2026-07"
     for falsch in ("2026-13", "quatsch", "2024-10", "２０２６-09", "2026-Q3"):

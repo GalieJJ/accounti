@@ -108,8 +108,9 @@ HILFE: dict[Hilfethema, Hilfe] = {
                 (
                     N_(
                         "Karten mit überfälligen Einträgen stehen zuerst (rot), dann "
-                        "heute fällige (gelb), dann die übrigen; bei gleicher "
-                        "Dringlichkeit in der Reihenfolge Prüfen, Wartet auf Freigabe, "
+                        "heute fällige (gelb), dann in den nächsten 7 Tagen fällige, "
+                        "dann die übrigen; bei gleicher Dringlichkeit in der "
+                        "Reihenfolge Prüfen, Wartet auf Freigabe, "
                         "Fristen, Aufgaben, Bank, Prüfhinweise und — nur für die "
                         "Verwaltung — Einrichtung & Betrieb."
                     ),
@@ -253,7 +254,8 @@ HILFE: dict[Hilfethema, Hilfe] = {
             N_("Den Lauf prüfen: Empfänger, Beträge und Summe."),
             N_(
                 "Den Code aus der Authenticator-App eingeben und freigeben. Hat sich "
-                "der Lauf inzwischen geändert, zeigt accounti ihn neu an."
+                "der Lauf inzwischen geändert, lehnt accounti ab; nach „Zurück“ "
+                "steht der neue Stand da."
             ),
             N_("Ohne Freigaberecht ist die Seite nur zum Lesen da."),
         ),
@@ -284,10 +286,10 @@ HILFE: dict[Hilfethema, Hilfe] = {
                     N_(
                         "Freigegeben werden genau die Werte, die auf der Karte stehen: "
                         "Ändern sie sich zwischen Anzeige und Freigabe, etwa durch "
-                        "eine neue Buchung, lehnt accounti ab und zeigt die neuen "
-                        "Werte. Das betrifft die Werte, nicht die Befunde: Eine "
-                        "Warnung, die erst danach entsteht, steht trotzdem bei der "
-                        "Freigabe."
+                        "eine neue Buchung, lehnt accounti ab; nach „Zurück“ stehen "
+                        "die neuen Werte da. Das betrifft die Werte, nicht die "
+                        "Befunde: Eine Warnung, die erst danach entsteht, steht "
+                        "trotzdem bei der Freigabe."
                     ),
                     N_(
                         "Ohne Zahlungslauf steht die Umsatzsteuer-Voranmeldung oben, "
@@ -310,9 +312,9 @@ HILFE: dict[Hilfethema, Hilfe] = {
                 (
                     N_(
                         "Verlangt die Gesellschaft zwei Personen, steht nach der "
-                        "ersten Freigabe „1 von 2“ und „wartet auf eine zweite Person“ "
-                        "mit dem Namen der ersten. Freigeben muss dann eine andere "
-                        "Person."
+                        "ersten Freigabe auf der Karte „wartet auf eine zweite Person "
+                        "(freigegeben von …)“ und in der Fristenliste „1 von 2 "
+                        "Freigaben“. Freigeben muss dann eine andere Person."
                     ),
                     N_(
                         "Wird das Vier-Augen-Prinzip eingeschaltet, zählen nur "

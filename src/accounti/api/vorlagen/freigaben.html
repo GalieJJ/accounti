@@ -102,8 +102,8 @@
 {{ k.leer(_("Keine Voranmeldung wartet auf Freigabe."), aktion_text=_("Fristen ansehen"), aktion_href="/steuern/fristen") }}
 {% endif %}
 {% call k.aufklapper(_("Anderer Zeitraum …"), offen=d.zeitraum_fehler is not none) %}
-<form method="get" action="/freigaben" class="formular">
-  {{ k.auswahl("zeitraum", _("Voranmeldungszeitraum"), d.zur_wahl, gewaehlt=d.gewaehlt, hilfe=_("die letzten 24 Monate; die Werte stehen danach als erste Karte da"), fehler=d.zeitraum_fehler) }}
+<form method="get" action="/freigaben#ustva-titel" class="formular">
+  {{ k.auswahl("zeitraum", _("Voranmeldungszeitraum"), d.zur_wahl, gewaehlt=d.gewaehlt, hilfe=_("die letzten 24 Monate; die Werte stehen danach als erste Karte im Abschnitt Umsatzsteuer-Voranmeldung"), fehler=d.zeitraum_fehler) }}
   <div class="knopfreihe">{{ k.knopf(_("Anzeigen"), art="sekundaer") }}</div>
 </form>
 {% endcall %}

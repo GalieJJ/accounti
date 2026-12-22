@@ -15,9 +15,9 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   `/steuern/fristen` (Fristenliste mit Meldestand), `/aufgaben` mit Filtern und
   `/aufgaben/<nr>` mit Verlauf, Erledigen, „Mir zuweisen“ und Kommentieren (gleich `accounti
   aufgaben liste --filter … --json` und den Befehlen der CLI). `/freigaben` zeigt Läufe und
-  Voranmeldungen als Karten mit Kennziffern, Zahllast, Befunden und „1 von 2 Freigaben“,
-  „Anderer Zeitraum …“ (24 Monate) und „Freigegeben, noch nicht übermittelt“. Die
-  Navigation zählt bei Freigaben auch die Voranmeldungen, die auf Freigabe warten. Hilfe und
+  Voranmeldungen als Karten mit Kennziffern, Zahllast, Befunden und „wartet auf eine
+  zweite Person“, „Anderer Zeitraum …“ (24 Monate) und „Freigegeben, noch nicht
+  übermittelt“. Die Navigation zählt bei Freigaben auch die Voranmeldungen, die auf Freigabe warten. Hilfe und
   Englisch für alle neuen Seiten.
 - **CLI:** `accounti fristen --monate N [--ab JJJJ-MM-TT] [--json]` (Fristen mit Stand und
   überfälligen), `accounti aufgaben liste --filter … --person … --json`, `accounti ustva

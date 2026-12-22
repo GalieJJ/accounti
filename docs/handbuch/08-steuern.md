@@ -30,7 +30,7 @@ und die Zuordnung der Konten zu Kennziffern mit dem Steuerberater abstimmen.
 
 **Im Browser** (Baustein 10c, P2): Fristenliste mit Stand (`/steuern/fristen`), Fristen-Karte
 in der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Kennziffern, Befunden,
-Zeitraumwahl und dem Stand „1 von 2 Freigaben“ beim Vier-Augen-Prinzip
+Zeitraumwahl und dem Stand „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip
 ([Kapitel 11](11-weboberflaeche.md#umsatzsteuer-voranmeldung)).
 
 ## Grundlagen
@@ -590,7 +590,8 @@ accounti fristen --monate 6 --ab 2026-11-20 --json
 | `--ab JJJJ-MM-TT` | Stichtag statt heute |
 | `--json` | maschinenlesbar, mit Stand je Frist |
 
-Der **Meldestand** je Frist: `offen`, `vorbereitet` (Werte liegen vor), `1 von 2 Freigaben`
+Der **Meldestand** je Frist: `offen`, `vorbereitet` (Zeitraum abgelaufen, noch keine
+zählende Freigabe), `1 von 2 Freigaben`
 (Vier-Augen-Prinzip), `freigegeben`, `übermittelt` (mit Berichtigung daneben: „Berichtigung:
 …“, in `--json` das Feld `berichtigung`) und für ZM und OSS „Abgabe im BZSt-Portal“
 (accounti gibt sie nicht selbst ab). Überfällig zählt eine Frist
