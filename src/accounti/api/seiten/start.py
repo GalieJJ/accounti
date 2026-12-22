@@ -82,6 +82,8 @@ KARTENTEXTE = frozenset(
         N_("1 von 2"),
         N_("freigegeben"),
         N_("übermittelt"),
+        N_("übermittelt · Berichtigung 1 von 2"),
+        N_("übermittelt · Berichtigung freigegeben, noch nicht übermittelt"),
         N_("Abgabe im BZSt-Portal"),
         N_("bereit"),
         N_("Freigabe in der Bank nötig"),
@@ -109,6 +111,7 @@ KARTENTEXTE = frozenset(
         N_("heute fällig"),
         N_("fällig am %(faellig_am)s, in %(tage)s Tag"),
         N_("fällig am %(faellig_am)s, in %(tage)s Tagen"),
+        N_("Frist war am %(faellig_am)s"),
         N_("Achtung"),
         N_(
             "ACCOUNTI_SCHLUESSEL fehlt — einen Schlüssel erzeugt accounti bank "

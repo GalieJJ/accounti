@@ -31,6 +31,7 @@ from accounti.uebersicht import (
     lade_uebersicht,
 )
 from tests.gesellschaft_hilfe import zahlungslauf, zwei_gesellschaften
+from tests.meldestand_hilfe import frei, gemeldet
 from tests.uebersicht_hilfe import (
     ALLE,
     HEUTE,
@@ -368,3 +369,31 @@ def test_text_ausgabe_nennt_ziele(welt: Welt, tmp_path):
     assert "Erledigt: Fristen, Aufgaben & Rückfragen, Prüfhinweise" in ausgabe
     assert "ACCOUNTI_SCHLUESSEL fehlt" in ausgabe  # Einrichtung & Betrieb
     assert date(2026, 11, 20).strftime("%d.%m.%Y") in ausgabe
+
+
+def _abschnitt(ausgabe: str, titel: str) -> list[str]:
+    """Die Zeilen einer Karte in der Textausgabe (bis zur Hauptaktion)."""
+    zeilen = [z.strip() for z in click.unstyle(ausgabe).splitlines()]
+    beginn = next(i for i, z in enumerate(zeilen) if z.split(" (")[0].startswith(titel))
+    ende = next(i for i, z in enumerate(zeilen) if i > beginn and not z.startswith("•"))
+    return zeilen[beginn + 1 : ende]
+
+
+def test_berichtigung_nach_der_frist_mit_stand(welt: Welt, tmp_path):
+    """Gesamtprüfung FA-1, GA-1: wie die Startseite „Frist war am …“ und der Stand der
+    Berichtigung, nie negative Tage."""
+
+    def geschichte(s) -> None:  # noqa: ANN001
+        gemeldet(s, "2026-08", frei(s, "2026-08", "anna"))
+        frei(s, "2026-08", "anna", 60, zahllast="1300.00")
+
+    welt.mit(geschichte)
+    e = uebersicht(url(tmp_path), welt.pfad, "--stichtag", "2026-10-20")
+    assert e.exit_code == 0, e.output
+    zeile = next(z for z in _abschnitt(e.output, "Fristen") if "10.09.2026" in z)
+    assert "Frist war am 10.09.2026" in zeile
+    assert (
+        "übermittelt · Berichtigung freigegeben, noch nicht übermittelt "
+        "— → /freigaben#ustva-2026-08" in zeile
+    )
+    assert "in -" not in text(e)

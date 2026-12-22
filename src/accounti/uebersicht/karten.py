@@ -368,6 +368,11 @@ STAND_TEXT = {
     "uebermittelt": N_("übermittelt"),
     "im_portal": N_("Abgabe im BZSt-Portal"),
 }
+# übermittelt, danach neu freigegeben: der Stand der Berichtigung (D6, D7; FA-1)
+STAND_BERICHTIGUNG = {
+    "eine_von_zwei": N_("übermittelt · Berichtigung 1 von 2"),
+    "freigegeben": N_("übermittelt · Berichtigung freigegeben, noch nicht übermittelt"),
+}
 
 
 def _fristen(lage: Lage) -> Karte | Erledigt:
@@ -425,6 +430,8 @@ def naechste_frist(alle: Sequence[Fristeintrag], heute: date) -> Fristeintrag | 
 
 
 def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
+    """Frist und Stand. Eine laufende Berichtigung hat Stufe „übrig“ (W3), auch wenn
+    ihre Frist vorbei ist: dann „Frist war am …“, nie negative Tage (FA-1, GA-1)."""
     f = e.frist
     werte: dict[str, object] = {
         "art": f.art,
@@ -432,6 +439,7 @@ def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
         "faellig_am": f.faellig_am,
         "stand": e.stand.value,
     }
+    stand = STAND_TEXT[e.stand.value]
     if e.stufe is Stufe.UEBERFAELLIG:
         werte["tage"] = -e.resttage
         neben = (
@@ -439,7 +447,9 @@ def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
             if e.resttage == -1
             else N_("überfällig seit %(tage)s Tagen")
         )
-    elif e.stufe is Stufe.HEUTE:
+    elif e.resttage < 0:
+        neben = N_("Frist war am %(faellig_am)s")
+    elif e.resttage == 0:
         neben = N_("heute fällig")
     else:
         werte["tage"] = e.resttage
@@ -452,6 +462,7 @@ def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
         werte["personen"] = e.erste_person
     if e.berichtigung is not None:
         werte["berichtigung"] = e.berichtigung.value
+        stand = STAND_BERICHTIGUNG[e.berichtigung.value]
     return Eintrag(
         titel=f.bezeichnung,
         neben=neben,
@@ -460,7 +471,7 @@ def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
         stufe=stufe,
         faellig_am=f.faellig_am,
         ziel=e.ziel or FRISTEN_ZIEL,
-        stand=STAND_TEXT[e.stand.value],
+        stand=stand,
     )
 
 

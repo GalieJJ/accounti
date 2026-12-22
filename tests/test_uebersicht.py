@@ -531,6 +531,70 @@ def test_berichtigung_eine_von_zwei_wartet(welt):
     assert e.werte["personen"] == "carl"
 
 
+@pytest.mark.parametrize("stand", ["eine_von_zwei", "freigegeben"])
+def test_fristen_karte_nennt_berichtigung_und_vergangene_frist(welt, stand):
+    """Gesamtprüfung FA-1, GA-1: Eine laufende Berichtigung nach Fristablauf steht mit
+    „Frist war am …“ (nie „in -41 Tagen“) und ihrem Stand auf der Karte „Fristen“ —
+    freigegeben, aber nicht übermittelt, nennt sie sonst keine Karte (D5, D22)."""
+    vier = stand == "eine_von_zwei"
+    if vier:
+        welt.konfiguration("elster:\n  vier_augen: true\n")
+
+    def geschichte(s: Session) -> None:
+        frei(s, "2026-08", "anna", vermerk=vier)
+        zweite = frei(s, "2026-08", "bert", 1, vermerk=vier)
+        gemeldet(s, "2026-08", zweite)
+        frei(s, "2026-08", "carl", 60, vermerk=vier, zahllast="1300.00")
+
+    welt.mit(geschichte)
+    u = welt.lade(heute=date(2026, 10, 1))
+    e = karte(u, Kartenart.FRISTEN).eintraege[0]
+    assert (e.werte["zeitraum"], e.werte["berichtigung"]) == ("2026-08", stand)
+    assert e.neben == "Frist war am %(faellig_am)s"
+    assert e.werte["faellig_am"] == date(2026, 9, 10) and "tage" not in e.werte
+    assert (
+        e.stand
+        == {
+            "eine_von_zwei": "übermittelt · Berichtigung 1 von 2",
+            "freigegeben": "übermittelt · Berichtigung freigegeben, noch nicht "
+            "übermittelt",
+        }[stand]
+    )
+    assert e.ziel == "/freigaben#ustva-2026-08"
+    # freigegeben wartet nicht auf Freigabe (D5): dann nennt nur „Fristen“ sie
+    freigabe = [
+        x.werte["zeitraum"]
+        for k in u.karten
+        if k.art is Kartenart.FREIGABE
+        for x in k.eintraege
+    ]
+    assert ("2026-08" in freigabe) is vier
+
+
+@pytest.mark.parametrize(
+    ("heute", "neben", "tage"),
+    [
+        (date(2026, 11, 8), "fällig am %(faellig_am)s, in %(tage)s Tagen", 2),
+        (date(2026, 11, 9), "fällig am %(faellig_am)s, in %(tage)s Tag", 1),
+        (date(2026, 11, 10), "heute fällig", None),
+        (date(2026, 11, 11), "Frist war am %(faellig_am)s", None),
+    ],
+)
+def test_fristen_karte_berichtigung_vor_und_nach_der_frist(welt, heute, neben, tage):
+    """FA-1: der Berichtigungsstand auch vor der Frist; am Fristtag nie „in 0
+    Tagen“, danach nie negative Tage."""
+
+    def geschichte(s: Session) -> None:
+        gemeldet(s, "2026-10", frei(s, "2026-10", "anna"))
+        frei(s, "2026-10", "carl", 60, zahllast="1300.00")
+
+    welt.mit(geschichte)
+    eintraege = karte(welt.lade(heute=heute), Kartenart.FRISTEN).eintraege
+    (e,) = [e for e in eintraege if e.werte["zeitraum"] == "2026-10"]
+    assert (e.neben, e.werte.get("tage")) == (neben, tage)
+    assert e.stand is not None and "Berichtigung freigegeben" in e.stand
+
+
 # ---------------------------------------------------------------------------
 # Aufgaben & Rückfragen (D11a)
 # ---------------------------------------------------------------------------

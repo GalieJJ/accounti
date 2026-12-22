@@ -550,6 +550,33 @@ def test_zahllast_laut_freigabe_auf_der_karte(welt, daten):
     assert f"laut Freigabe vom {T0:%d.%m.%Y} von anna: Zahllast 1.987,65\xa0€" in karte
 
 
+def test_berichtigung_nach_der_frist_auf_der_startseite(welt, daten):
+    """Gesamtprüfung FA-1, GA-1: Eine freigegebene, noch nicht übermittelte
+    Berichtigung ist auf der Startseite erkennbar — „Frist war am …“ statt „in -71
+    Tagen“, deutsch wie englisch."""
+
+    def geschichte(s) -> None:  # noqa: ANN001
+        gemeldet(s, "2026-08", frei(s, "2026-08", "anna"))
+        frei(s, "2026-08", "anna", 60, zahllast="1300.00")
+
+    daten.mit(geschichte)
+    html = " ".join(
+        re.sub(r"<[^>]+>", " ", _main(welt.angemeldet("alle").get("/").text)).split()
+    )
+    assert (
+        "USt-VA August 2026 Frist war am 10.09.2026 · übermittelt · Berichtigung "
+        "freigegeben, noch nicht übermittelt" in html
+    ), html
+    assert "in -" not in html
+    with welt.system() as s:
+        s.execute(sql("UPDATE auth_benutzer SET sprache = 'en' WHERE name = 'alle'"))
+        s.commit()
+    html = _main(welt.angemeldet("alle").get("/").text)
+    assert "transmitted · correction approved, not yet transmitted" in html
+    assert "Berichtigung" not in html and "Frist war" not in html
+    assert "in -" not in html
+
+
 # ---------------------------------------------------------------------------
 # Einstellungen nicht lesbar (D21a, T9), Einrichtung ohne Namen (T17)
 # ---------------------------------------------------------------------------
