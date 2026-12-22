@@ -92,6 +92,7 @@ KARTENTEXTE = frozenset(
             "Antrag nur in der CLI: accounti ustva dauerfrist --jahr %(zeitraum)s "
             "--freigeben"
         ),
+        N_("überfällig seit %(tage)s Tag"),
         N_("überfällig seit %(tage)s Tagen"),
         N_("an mich"),
         N_("an meine Rolle"),
@@ -99,12 +100,14 @@ KARTENTEXTE = frozenset(
         N_("überfällig"),
         N_("letzter Abruf älter als 3 Tage"),
         N_("Zahlungslauf %(nr)s"),
+        N_("%(anzahl)s Zahlung · Ausführung %(ausfuehrung)s"),
         N_("%(anzahl)s Zahlungen · Ausführung %(ausfuehrung)s"),
         N_("Berichtigung der Umsatzsteuer-Voranmeldung %(zeitraum)s"),
         N_("Umsatzsteuer-Voranmeldung %(zeitraum)s"),
         N_("Zahllast laut Freigabe vom %(freigabe_am)s"),
         N_("fällig am %(faellig_am)s"),
         N_("heute fällig"),
+        N_("fällig am %(faellig_am)s, in %(tage)s Tag"),
         N_("fällig am %(faellig_am)s, in %(tage)s Tagen"),
         N_("Achtung"),
         N_(

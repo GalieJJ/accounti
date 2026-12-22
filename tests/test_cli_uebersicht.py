@@ -360,6 +360,7 @@ def test_text_ausgabe_nennt_ziele(welt: Welt, tmp_path):
     assert "Prüfen" in ausgabe and "→ /pruefen" in ausgabe
     assert "Prüfen starten" in ausgabe
     assert "Zahlungslauf " + str(nr) in ausgabe
+    assert "1 Zahlung · Ausführung" in ausgabe  # Einzahl (Prüfung C, C-6)
     assert f"250,00 € → /freigaben#lauf-{nr}" in ausgabe
     assert "überfällig" in ausgabe
     # umgestellt (Plan P2, Schritt 9): /steuern/fristen und /aufgaben sind registriert,

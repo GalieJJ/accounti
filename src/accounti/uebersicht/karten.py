@@ -293,7 +293,12 @@ def _lauf_eintrag(
     ziel = f"{FREIGABEN_ZIEL}#lauf-{lauf.nr}"
     return Eintrag(
         titel=N_("Zahlungslauf %(nr)s"),
-        neben=N_("%(anzahl)s Zahlungen · Ausführung %(ausfuehrung)s"),
+        # Einzahl nach der Zahl wie „älteste seit %(tage)s Tag“ (Prüfung C, C-6, W79)
+        neben=(
+            N_("%(anzahl)s Zahlung · Ausführung %(ausfuehrung)s")
+            if len(lauf.zahlungen) == 1
+            else N_("%(anzahl)s Zahlungen · Ausführung %(ausfuehrung)s")
+        ),
         werte=werte,
         zahl=Zahl(lauf.summe, ziel, betrag=True),
         stufe=stufe_zum(lauf.ausfuehrung, heute),
@@ -429,12 +434,20 @@ def _frist_eintrag(e: Fristeintrag, stufe: Stufe) -> Eintrag:
     }
     if e.stufe is Stufe.UEBERFAELLIG:
         werte["tage"] = -e.resttage
-        neben = N_("überfällig seit %(tage)s Tagen")
+        neben = (
+            N_("überfällig seit %(tage)s Tag")
+            if e.resttage == -1
+            else N_("überfällig seit %(tage)s Tagen")
+        )
     elif e.stufe is Stufe.HEUTE:
         neben = N_("heute fällig")
     else:
         werte["tage"] = e.resttage
-        neben = N_("fällig am %(faellig_am)s, in %(tage)s Tagen")
+        neben = (
+            N_("fällig am %(faellig_am)s, in %(tage)s Tag")
+            if e.resttage == 1
+            else N_("fällig am %(faellig_am)s, in %(tage)s Tagen")
+        )
     if e.erste_person:
         werte["personen"] = e.erste_person
     if e.berichtigung is not None:

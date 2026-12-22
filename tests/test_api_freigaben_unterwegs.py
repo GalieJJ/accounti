@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 from markupsafe import escape
+from sqlalchemy import text as sql
 from typer.testing import CliRunner
 
 from accounti import i18n
@@ -874,3 +875,17 @@ def test_freigegebene_auf_der_seite_ohne_pruefregeln(uwelt, monkeypatch):
     aufrufe.clear()
     chef.get("/freigaben?zeitraum=2026-08")
     assert len(aufrufe) == 2
+
+
+def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):
+    """C-6 (W79): Der Lauf mit einer Zahlung heißt auf ``/`` „1 Zahlung“ bzw.
+    „1 payment“, nicht „1 Zahlungen“."""
+    html = _main(lwelt.angemeldet("freigeber").get("/").text)
+    assert "1 Zahlung · Ausführung" in html and "1 Zahlungen" not in html
+    with lwelt.system() as s:
+        s.execute(
+            sql("UPDATE auth_benutzer SET sprache = 'en' WHERE name = 'freigeber'")
+        )
+        s.commit()
+    html = _main(lwelt.angemeldet("freigeber").get("/").text)
+    assert "1 payment · execution" in html and "1 payments" not in html

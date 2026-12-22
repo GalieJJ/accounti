@@ -916,3 +916,25 @@ def test_stufe_der_fristenliste_ist_die_der_uebersicht():
     from accounti.steuer import fristenliste
 
     assert fristenliste.Stufe is Stufe
+
+
+def test_einzahl_bei_einer_zahlung_und_einem_tag(welt):
+    """C-6 (W79): eine Zahlung bzw. ein Tag in der Einzahl — die Fachschicht wählt die
+    msgid nach der Zahl (wie „älteste seit %(tage)s Tag“), Deutsch und Englisch
+    unterscheiden beide nur 1 und den Rest."""
+    lauf(welt, person="bert")
+    lauf_e = karte(welt.lade(), Kartenart.FREIGABE).eintraege[0]
+    assert lauf_e.werte["anzahl"] == 1
+    assert lauf_e.neben == "%(anzahl)s Zahlung · Ausführung %(ausfuehrung)s"
+    welt.mit(lambda s: gemeldet(s, "2026-09", frei(s, "2026-09", "anna")))
+    buchhalter = ROLLEN_RECHTE[Rolle.BUCHHALTER]
+    for heute, tage, neben in (
+        (date(2026, 11, 11), 1, "überfällig seit %(tage)s Tag"),
+        (date(2026, 11, 12), 2, "überfällig seit %(tage)s Tagen"),
+        (date(2026, 11, 9), 1, "fällig am %(faellig_am)s, in %(tage)s Tag"),
+        (date(2026, 11, 8), 2, "fällig am %(faellig_am)s, in %(tage)s Tagen"),
+    ):
+        u = welt.lade(heute=heute, rechte=buchhalter)
+        erste = karte(u, Kartenart.FRISTEN).eintraege[0]
+        assert erste.werte["zeitraum"] == "2026-10", heute
+        assert (erste.werte["tage"], erste.neben) == (tage, neben), heute
