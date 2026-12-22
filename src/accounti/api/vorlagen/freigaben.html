@@ -87,7 +87,7 @@
 {% call k.hinweis("fehler") %}{{ _("Einstellungen nicht lesbar — accounti einstellungen pruefen") }}{% endcall %}
 {% else %}
 {% for m in d.karten %}
-{% call k.karte(ustva_titel(m), summe=m.v.voranmeldung.kz83, ebene=3, id="ustva-" ~ m.zeitraum) %}
+{% call k.karte(ustva_titel(m), summe=m.v.voranmeldung.kz83, summe_text=_("Überschuss (Kz 83)") if m.v.voranmeldung.kz83 < 0 else _("Zahllast (Kz 83)"), ebene=3, id="ustva-" ~ m.zeitraum) %}
 {% call k.angaben(paare=true) %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% call k.angabe(_("Stand")) %}{{ stand(m) }}{% endcall %}{% endcall %}
 {% if m.erste_abweichend %}<p class="neben">{{ _("laut Freigabe vom %(datum)s von %(person)s: Zahllast %(betrag)s", datum=m.info.freigabe_am.date() | datum, person=m.wartet, betrag=m.info.zahllast | betrag_anzeige) }}</p>{% endif %}
 {{ mit_werten(m) }}

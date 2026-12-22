@@ -572,6 +572,28 @@ def _ohne_aufklapper(karte: str) -> str:
     return re.sub(r"<details.*?</details>", "", karte, flags=re.S)
 
 
+def test_betrag_im_kartenkopf_ist_beschriftet(uwelt):
+    """Gesamtprüfung GA-5 (A126): Der Kopf der Karte sagt, was der Betrag ist —
+    „Zahllast (Kz 83)“, bei Vorsteuerüberhang „Überschuss (Kz 83)“, ohne einen
+    Aufklapper zu öffnen."""
+
+    def kopf() -> str:
+        html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+        karte = _karte(html, "ustva-2026-08")
+        kopf = re.sub(r"<[^>]+>", " ", karte.split(">", 1)[1].split("</div>")[0])
+        return " ".join(kopf.split())
+
+    uwelt.gemeldet("2026-07")
+    titel = "Umsatzsteuer-Voranmeldung August 2026"
+    assert kopf() == f"{titel} Zahllast (Kz 83) {ZAHLLAST_AUGUST} €"
+    uwelt.mit(
+        lambda s: speichere_buchung(
+            s, buchung("4930", "70001", "50000.00", 9, "9500.00")
+        )
+    )
+    assert kopf() == f"{titel} Überschuss (Kz 83) −7.354,82 €"
+
+
 def test_schon_uebermittelt_nennt_die_berichtigung(uwelt):
     """Gesamtprüfung GA-4: Ein schon übermittelter Zeitraum über „Anderer Zeitraum …“
     sagt vor dem Formular, dass eine Freigabe eine berichtigte Voranmeldung erzeugt,

@@ -807,6 +807,8 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Nur lesbar — freigeben dürfen Personen mit dem Recht „%(recht)s“.": "Read only — approving requires the right “%(recht)s”."
 "Frist": "Deadline"
 "laut Freigabe vom %(datum)s von %(person)s: Zahllast %(betrag)s": "according to the approval of %(datum)s by %(person)s: amount payable %(betrag)s"
+"Zahllast (Kz 83)": "Amount payable (Kz 83)"
+"Überschuss (Kz 83)": "Surplus (Kz 83)"
 "Kennziffern ansehen": "View boxes"
 "Kennziffern %(zeitraum)s": "Boxes %(zeitraum)s"
 "Kz": "Box"
