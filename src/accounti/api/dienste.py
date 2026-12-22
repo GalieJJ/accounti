@@ -44,6 +44,9 @@ class SchemaError(RuntimeError):
 # gesperrte SQLite-Datei bzw. den Verbindungsaufbau zu PostgreSQL (Sekunden; wie die
 # Frist des Lesezugriffs, P1)
 QUELLE_WARTEN = 3
+# Zählquelle (Plan P2, D14, T5): kürzer als die Frist des Lesezugriffs, damit ein
+# gesperrter Schnappschuss nur die Zahl wegnimmt, die Einstellungen braucht
+ZAEHLER_QUELLE_WARTEN = 1
 
 # Spalten, die ``init_db`` (create_all) in einer bestehenden Tabelle nicht anlegt —
 # ohne sie scheitert jede Anmeldung mit einem SQL-Fehler
@@ -77,6 +80,7 @@ class Dienste:
     _anmeldeplaetze: threading.BoundedSemaphore | None = field(default=None, repr=False)
     _einlieferung: dict[str, threading.Lock] = field(default_factory=dict, repr=False)
     _quellen: dict[str, DatenbankQuelle] = field(default_factory=dict, repr=False)
+    _zaehlquellen: dict[str, DatenbankQuelle] = field(default_factory=dict, repr=False)
 
     def _fabrik(self, url: str) -> sessionmaker[Session]:
         with self._sperre:
@@ -111,6 +115,19 @@ class Dienste:
                     url, wartezeit=QUELLE_WARTEN, behalten=True
                 )
             return self._quellen[url]
+
+    def zaehlquelle(self, kuerzel: str) -> DatenbankQuelle:
+        """Einstellungen der Gesellschaft für Zähler der Navigation (Plan P2, D14):
+        eine zweite, behaltene Quelle je Datenbank, deren Schnappschuss höchstens
+        ``ZAEHLER_QUELLE_WARTEN`` Sekunden wartet — getrennt von der Quelle der
+        Anfragen (``quelle``), die die ganze Frist warten darf."""
+        url = self.gesellschaften[kuerzel].datenbank
+        with self._sperre:  # DatenbankQuelle(…) verbindet noch nicht
+            if url not in self._zaehlquellen:
+                self._zaehlquellen[url] = DatenbankQuelle(
+                    url, wartezeit=ZAEHLER_QUELLE_WARTEN, behalten=True
+                )
+            return self._zaehlquellen[url]
 
     def pruefe_schema(self) -> None:
         """Systemdatenbank auf dem Stand dieser Version? Sonst ``SchemaError`` mit
@@ -169,8 +186,9 @@ class Dienste:
             for engine, _ in self._engines.values():
                 engine.dispose()
             self._engines.clear()
-            quellen = list(self._quellen.values())
+            quellen = [*self._quellen.values(), *self._zaehlquellen.values()]
             self._quellen.clear()
+            self._zaehlquellen.clear()
         for quelle in quellen:
             quelle.schliesse()
 

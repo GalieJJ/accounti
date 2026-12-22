@@ -98,7 +98,7 @@ def uebersicht(
             )
     finally:
         engine.dispose()
-    andere = _andere(punkte, rechte_je)
+    andere = _andere(punkte, rechte_je, heute)
     if als_json:
         from accounti.anzeige import json_ohne_steuerzeichen
 
@@ -226,19 +226,31 @@ def _registry() -> tuple[frozenset[str], list[Navigationspunkt]]:
 
 
 def _andere(
-    punkte: Sequence[Navigationspunkt], rechte_je: dict[str, frozenset[Recht]]
+    punkte: Sequence[Navigationspunkt],
+    rechte_je: dict[str, frozenset[Recht]],
+    heute: date,
 ) -> list[AndereGesellschaft]:
+    """Die Zähler der anderen Gesellschaften wie im Web (D30), auch die mit
+    Einstellungen (D14): je Gesellschaft ihre Konfiguration und eine eigene Quelle mit
+    kurzer Wartezeit (``ZAEHLER_QUELLE_WARTEN``)."""
     if not rechte_je:
         return []
     import asyncio
 
+    from accounti.api.dienste import ZAEHLER_QUELLE_WARTEN
     from accounti.api.geruest import zaehle_andere
     from accounti.api.lesezugriff import Lesezugriff
+    from accounti.api.registry import Zaehlkontext
+    from accounti.einstellungen.leser import DatenbankQuelle
+
+    def kontext(g: Gesellschaft) -> Zaehlkontext:
+        quelle = DatenbankQuelle(g.datenbank, wartezeit=ZAEHLER_QUELLE_WARTEN)
+        return Zaehlkontext(g.konfiguration, quelle, heute)
 
     lesezugriff = Lesezugriff()
     try:
         return asyncio.run(
-            zaehle_andere(lesezugriff, punkte, _gesellschaften(), rechte_je)
+            zaehle_andere(lesezugriff, punkte, _gesellschaften(), rechte_je, kontext)
         )
     finally:
         lesezugriff.schliesse()

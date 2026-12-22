@@ -1715,7 +1715,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 9 — Registry: Steuern, Aufgaben, Freigaben-Zähler mit USt-VA (A1, A2, A4, AK44, AK47)
 
-- [ ] *Tests* `tests/test_api_navigation.py`:
+- [x] *Tests* `tests/test_api_navigation.py`:
   - **umgestellt (Plan P2, Schritt 9):** In `STUBS` (:25–42) entfällt der Stub `/steuern`, der
     echte Punkt ist `/steuern/fristen`. `OHNE_FREIGABE`/`MIT_FREIGABE` (:41–42) werden
     `["/", "/pruefen", "/belege", "/steuern/fristen", "/auswertungen", "/aufgaben"]` bzw. mit
@@ -1740,20 +1740,20 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - neu `::test_aufgaben_zaehler_alle_aktiven`
   - **umgestellt (Plan P2, Schritt 9):** `::test_bereich_ohne_seite_entfaellt` (:106–116)
     erwartet `["/", "/pruefen", "/steuern/fristen", "/freigaben", "/aufgaben"]` (T14).
-- [ ] *Tests* `tests/test_api_lesezugriff.py` (erweitert, T5):
+- [x] *Tests* `tests/test_api_lesezugriff.py` (erweitert, T5):
   - `::test_teilergebnis_bei_fristablauf` — zwei Zähler, der zweite hängt: Ergebnis enthält
     den ersten
   - `::test_frist_bei_haengender_verbindung` (:90–115) bleibt unverändert grün (einziger
     Zähler hängt → `None`)
-- [ ] *Tests* `tests/test_api_hilfe.py`:
+- [x] *Tests* `tests/test_api_hilfe.py`:
   - **umgestellt:** `::test_jeder_bereich_hat_eine_hilfeseite` (:43–55) erwartet
     `{UEBERSICHT, PRUEFEN, STEUERN, FREIGABEN, AUFGABEN}`.
   - Die Hilfetexte selbst folgen in Schritt 14; hier reicht ein Eintrag je Thema mit einem
     Abschnitt, damit `fehlende_hilfe` grün bleibt.
-- [ ] *Tests* `tests/test_api_gesellschaften.py`:
+- [x] *Tests* `tests/test_api_gesellschaften.py`:
   - neu `::test_zaehler_anderer_gesellschaft_mit_eigenen_einstellungen` — zwei Gesellschaften
     mit verschiedenem Voranmeldungszeitraum
-- [ ] *Tests* Aufgabe Nr. 1 für die Matrix (T7):
+- [x] *Tests* Aufgabe Nr. 1 für die Matrix (T7):
   - `tests/test_api_rechte_matrix.py::fachdaten` (:105–129) legt eine aktive Aufgabe Nr. 1 der
     Art `rueckfrage` (ohne Begründungspflicht) an. Damit prüfen die POSTs auf `/aufgaben/1/…`
     mehr als 404.
@@ -1762,7 +1762,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `tests/test_api_bestand_design.py` kommt in den Prüfblock dieses Schritts, denn die neuen
     GET-Routen fallen sofort unter `test_alle_seiten_im_querschnitt` (:434–439) und `html_von`
     (200 verlangt, :157–161).
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `Bereich.AUFGABEN` (`api/registry.py:29–41`), `Zaehlkontext`, `Navigationspunkt.zaehler_fuer`.
   - `zaehlfunktionen(…, kontext)` (`api/geruest.py:221–228`), Zähler mit Kontext zuletzt;
     `geruest()` und `gesellschaften_mit_zaehlern` reichen den Kontext durch, letztere über
@@ -1777,7 +1777,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     mit dem Leerzustand an; die Inhalte folgen in 10/11.
   - Diese Routen kommen in `SEITEN`, `HTMX_FORMEN` und `UMGESTELLT`.
   - `Hilfethema.AUFGABEN` (`api/hilfe_inhalt.py:38–52`).
-- [ ] Prüfblock mit `tests/test_api_navigation.py tests/test_api_hilfe.py
+- [x] Prüfblock mit `tests/test_api_navigation.py tests/test_api_hilfe.py
   tests/test_api_gesellschaften.py tests/test_api_geruest.py tests/test_api_lesezugriff.py
   tests/test_api_rechte_matrix.py tests/test_api_vollstaendigkeit.py
   tests/test_api_bestand_design.py`; `mypy src/`. Commit
@@ -3038,6 +3038,99 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
   - Prüfblock (`test_api_vorlagen`, `test_design_token`, `test_api_bestand_design`,
     `test_komponenten`, `test_api_muster`, `test_symbole`, `test_i18n_katalog`,
     `test_api_gesellschaften`): 223 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 9
+
+- **Gebaut:**
+  - `registry`: `Bereich.AUFGABEN` (nach Freigaben), `Zaehlkontext(konfiguration, quelle,
+    heute)`, `Navigationspunkt.zaehler_fuer` (letztes Feld) und die Eigenschaft `zaehlt`
+    (Zähler oder Zähler mit Kontext).
+  - `geruest`: `zaehlfunktionen(punkte, rechte, kontext=None)` mit den Kontext-Zählern
+    zuletzt; `zaehlkontext(dienste, g)`; `geruest()` gibt den Kontext der aktiven
+    Gesellschaft mit; `gesellschaften_mit_zaehlern` zählt über `zaehle_andere(…,
+    kontext_fuer)` (je Gesellschaft ihre Konfiguration und Zählquelle) und setzt weiter
+    `ZAHLEN_AKTIV`.
+  - `dienste`: `ZAEHLER_QUELLE_WARTEN = 1`, `zaehlquelle(kuerzel)` (zweite, behaltene
+    Quelle je Datenbank), in `schliesse` freigegeben.
+  - `lesezugriff.zaehle`: `lauf()` unter `neuer_stand(web=True)`, fertige Zähler unter einer
+    Sperre; bei Fristablauf die Kopie, `None` nur ohne fertigen Zähler.
+  - `freigaben.freigaben_zaehler(kontext)`: Läufe im Entwurf + `bereite_meldungen` der
+    Fristenliste (Fenster `uebersicht.karten.MONATE`), Fristwerte unter `mit_quelle`.
+    `laeufe_im_entwurf` bleibt der Zähler ohne Kontext.
+  - Neu `api/seiten/steuern.py` (Steuern → `/steuern/fristen`, `calendar`, `LESEN`, ohne
+    Zähler) und `api/seiten/aufgaben.py` (Aufgaben → `/aufgaben`, `clipboard-check`,
+    `LESEN`, Zähler `aktive_aufgaben` per `COUNT` über das neue
+    `repo_aufgaben.anzahl_aufgaben`); beide GET-Routen mit `erfordert(Recht.LESEN)`, Vorlagen
+    `steuern_fristen.html` (`h1` „Fristen“, Leerzustand mit Link `/hilfe/steuern#fristen`)
+    und `aufgaben.html` (Leerzustand mit `/hilfe/aufgaben#aufgaben` bzw. die Zahl der
+    aktiven Aufgaben).
+  - `Hilfethema.AUFGABEN`; `HILFE[STEUERN]` und `HILFE[AUFGABEN]` mit je einem Abschnitt
+    (`fristen`, `aufgaben`); englische Texte in `i18n/en.yaml`.
+  - `accounti uebersicht`: die anderen Gesellschaften zählen mit Kontext (je Gesellschaft
+    `DatenbankQuelle(g.datenbank, wartezeit=ZAEHLER_QUELLE_WARTEN)` und der Stichtag), wie
+    das Web (D30).
+- **Abweichungen:**
+  - W30 Leistung (D14): `freigaben_zaehler` nimmt **keinen** Schnappschuss der Einstellungen,
+    wenn keine Meldeart eine Geschichte hat (`erster_zeitraum()` überall `None`). Dann ist
+    jeder Eintrag der Fristenliste neutral (`meldeweg` aus, `_ueber_accounti`), und
+    `bereite_meldungen` wäre leer. So kostet der Zähler ohne Meldeweg über accounti nur die
+    Abfragen der Läufe und der Geschichte, keine Wartezeit auf eine gesperrte
+    Einstellungen-Datenbank. Test `::test_freigaben_zaehler_ohne_meldeweg_liest_keine_einstellungen`.
+  - W31 `zaehle_andere` baut **alle** Kontexte, bevor das erste Zählen beginnt.
+    `zaehlquelle` hält kurz `Dienste._sperre`; liefe das in den Koroutinen nach dem ersten
+    `await`, verbände ein Pool-Thread der vorigen Gesellschaft, während die Sperre gehalten
+    wird. `tests/test_bindung_web.py::test_binden_ohne_init_db_und_ohne_globale_sperre` hat
+    genau das gefunden (rot, danach dreimal grün).
+  - W32 Die Seiten `/steuern/fristen` und `/aufgaben` zeigen bis Schritt 10/11 einen
+    Platzhalter mit Leerzustand. `/aufgaben` nennt bei aktiven Aufgaben deren Zahl und den
+    Befehl `accounti aufgaben`, damit die Seite nicht „keine Aufgabe“ sagt, während der
+    Zähler eine Zahl zeigt. `LEERE_LISTEN` bleibt für Schritt 10/11.
+  - W33 Der Zähler „Freigaben“ zählt Läufe und USt-VA ohne Blick auf die Rechte der Person
+    (wie die Sammelseite `/freigaben`, die alle mit `LESEN` lesen; `Zaehlkontext` hat keine
+    Rechte, D14). Die Karte „Wartet auf Freigabe“ zeigt Läufe nur mit
+    `ZAHLUNG_FREIGEBEN` und Meldungen nur mit `STEUER_FREIGEBEN`. Für eine Rolle mit nur
+    einem der beiden Rechte kann der Zähler also größer sein als die Karte. Mit den
+    Standardrollen (Freigeber und Verwalter haben beide Rechte) sind die Zahlen gleich.
+  - Umgestellt statt gelöscht: `test_api_navigation` (`STUBS` ohne `/steuern`,
+    `OHNE_FREIGABE`/`MIT_FREIGABE`, `::test_bereich_ohne_seite_entfaellt`,
+    `::test_zaehler_im_geruest`, `::test_zaehler_fehler_laesst_nur_den_zaehler_weg`,
+    `::test_menue_ohne_js`), `test_api_hilfe` (`::test_jeder_bereich_hat_eine_hilfeseite`,
+    `::test_fehlende_hilfe_wird_gemeldet` mit dem Stub „Bank & Zahlungen“ statt Steuern),
+    `test_api_gesellschaften::test_kaputte_datenbank_ist_nicht_erreichbar` (die Tabelle
+    `aufgaben` fällt mit weg, sonst bliebe der Aufgaben-Zähler und die Gesellschaft wäre
+    erreichbar), `test_api_app::test_navigation_nur_mit_recht` (Betrachter sieht jetzt
+    auch Steuern und Aufgaben), `test_cli_uebersicht::test_text_ausgabe_nennt_ziele`
+    („Erledigt: Fristen, Aufgaben & Rückfragen, Prüfhinweise“, weil beide Ziele jetzt
+    registriert sind).
+- **Tests:**
+  - `test_api_navigation.py` (34): 10 neue Funktionen (13 Fälle), dazu 9 umgestellte
+    Fälle. Rot vor der Umsetzung: 23 Fälle, im Verhalten (Reihenfolge, Zahlen, fehlende
+    Seiten) bzw. bei `zaehlquelle`/`Zaehlkontext` als fehlendes Attribut.
+  - `test_api_lesezugriff.py` (10): `::test_teilergebnis_bei_fristablauf` und
+    `::test_zaehler_ohne_stand_liest_keine_datenbank_einstellungen` neu, beide rot im
+    Verhalten; `::test_frist_bei_haengender_verbindung` unverändert grün.
+  - `test_api_hilfe.py` (12), `test_api_gesellschaften.py` (19, davon
+    `::test_zaehler_anderer_gesellschaft_mit_eigenen_einstellungen` neu, rot),
+    `test_cli_uebersicht.py` (9, `::test_andere_zaehlen_ustva_mit_eigenen_einstellungen`
+    neu, rot: 0 statt 1).
+  - Matrix: `SEITEN` mit `GET /steuern/fristen` und `GET /aufgaben` (`LESEN`); `fachdaten`
+    und `browserprobe_welt._bestand` legen die aktive Aufgabe Nr. 1 (`rueckfrage`) an,
+    `_pfad` ersetzt `{nr}`. `HTMX_FORMEN` und `UMGESTELLT` mit beiden Routen.
+  - Mutationen, alle getötet: ohne Schnellweg, Kontext-Zähler zuerst, kein Teilergebnis,
+    ohne `neuer_stand`, Kontext der aktiven statt der eigenen Gesellschaft, Aufgaben-Zähler
+    ohne Statusfilter.
+  - Prüfblock (`test_api_navigation`, `test_api_hilfe`, `test_api_gesellschaften`,
+    `test_api_geruest`, `test_api_lesezugriff`, `test_api_rechte_matrix`,
+    `test_api_vollstaendigkeit`, `test_api_bestand_design`, `test_cli_uebersicht`,
+    `test_uebersicht`, `test_i18n_katalog`, `test_api_app`, `test_bindung_web`): 311 passed,
+    1 skipped. Nachbarn (`test_api_einstellungsstand`, `test_api_konto`, `test_api_rest`,
+    `test_api_statisch`, `test_api_web_nachpruefung`, `test_api_htmx`, `test_api_sprache`,
+    `test_api_server`, `test_aufgaben_repository`, `test_aufgaben_liste`,
+    `test_einstellungen_leser`, `test_komponenten`, `test_api_muster`, `test_api_vorlagen`,
+    `test_symbole`, `test_api_fehlerseiten`, `test_api_pruefen`, `test_bindung_struktur`,
+    `test_api_anmeldung`, `test_api_csrf`, `test_api_belege`, `test_api_buchungen`,
+    `test_design_token`, `test_api_schema`) grün.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

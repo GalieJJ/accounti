@@ -310,11 +310,37 @@ def test_kaputte_datenbank_ist_nicht_erreichbar(welt, fall):
         v = sqlite3.connect(datei)
         v.execute("DROP TABLE buchungssaetze")
         v.execute("DROP TABLE zahlungslaeufe")
+        v.execute("DROP TABLE aufgaben")  # umgestellt (Plan P2, Schritt 9): Zähler
         v.commit()
         v.close()
     zeilen = _zeilen(welt.angemeldet("jan").get("/gesellschaft").text)
     assert "nicht erreichbar" in zeilen["b"], zeilen["b"]
     assert "nicht erreichbar" not in zeilen["a"] and "0 zu prüfen" in zeilen["a"]
+
+
+def test_zaehler_anderer_gesellschaft_mit_eigenen_einstellungen(welt):
+    """Plan P2, D14: Der Freigaben-Zähler liest die Einstellungen **seiner**
+    Gesellschaft. Beide melden ab 08/2026 über accounti; a monatlich (09/2026 ist
+    vorbereitet), b vierteljährlich (Q3 beginnt vor der Untergrenze, nichts bereit)."""
+    from accounti.db import session_factory
+    from tests.meldestand_hilfe import frei, gemeldet
+
+    for kuerzel in ("a", "b"):
+        engine, fabrik = session_factory(welt.umgebung.db[kuerzel])
+        with fabrik() as s:
+            gemeldet(s, "2026-08", frei(s, "2026-08", "anna"))
+            s.commit()
+        engine.dispose()
+    pfad = welt.umgebung.config["b"]
+    pfad.write_text(
+        pfad.read_text(encoding="utf-8")
+        + "elster:\n  voranmeldungszeitraum: quartal\n",
+        encoding="utf-8",
+    )
+    welt.rolle("ole", "b", Rolle.FREIGEBER)
+    zeilen = _zeilen(welt.angemeldet("ole").get("/gesellschaft").text)
+    assert "1 Freigabe<" in zeilen["a"], zeilen["a"]
+    assert "0 Freigaben" in zeilen["b"], zeilen["b"]
 
 
 @pytest.mark.parametrize("pfad", ["/gesellschaft", "/menue"])

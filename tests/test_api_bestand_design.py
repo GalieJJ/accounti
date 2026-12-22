@@ -41,6 +41,9 @@ UMGESTELLT: list[str] = [
     "/hilfe",
     "/hilfe/{thema}",
     "/muster",
+    # P2 (Schritt 9: Leerzustand; Inhalte in Schritt 10/11)
+    "/steuern/fristen",
+    "/aufgaben",
 ]
 
 # Seiten mit Codefeld (A109) und der Hauptaktion je Seite (AK49 I12): Text des Knopfs

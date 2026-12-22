@@ -44,7 +44,14 @@ def test_jeder_bereich_hat_eine_hilfeseite(welt):
     from accounti.api.hilfe_inhalt import HILFE, Hilfethema
 
     bereiche = {p.bereich for p in navigation(routermodule(seiten))}
-    assert bereiche == {Bereich.UEBERSICHT, Bereich.PRUEFEN, Bereich.FREIGABEN}
+    # umgestellt (Plan P2, Schritt 9): Steuern und Aufgaben sind Bereiche mit Seite
+    assert bereiche == {
+        Bereich.UEBERSICHT,
+        Bereich.PRUEFEN,
+        Bereich.STEUERN,
+        Bereich.FREIGABEN,
+        Bereich.AUFGABEN,
+    }
     client = welt.client()
     for bereich in bereiche:
         assert Hilfethema(bereich.value) in HILFE, bereich
@@ -60,7 +67,8 @@ def test_fehlende_hilfe_wird_gemeldet():
 
     stubs = [
         Navigationspunkt(N_("Belege"), "/belege", Bereich.BELEGE, "file-text"),
-        Navigationspunkt(N_("Steuern"), "/steuern", Bereich.STEUERN, "calendar"),
+        # umgestellt (Plan P2, Schritt 9): Steuern hat jetzt Seite und Hilfe
+        Navigationspunkt(N_("Bank & Zahlungen"), "/bank", Bereich.BANK, "landmark"),
         Navigationspunkt(
             N_("Auswertungen"), "/a", Bereich.AUSWERTUNGEN, "chart-column"
         ),
@@ -75,7 +83,7 @@ def test_fehlende_hilfe_wird_gemeldet():
     punkte = [*navigation(routermodule(seiten)), *stubs]
     assert fehlende_hilfe(punkte) == [
         Bereich.BELEGE,
-        Bereich.STEUERN,
+        Bereich.BANK,
         Bereich.AUSWERTUNGEN,
         Bereich.EINSTELLUNGEN,
     ]

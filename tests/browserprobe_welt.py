@@ -108,8 +108,10 @@ def _bestand(w: Webwelt, ziel: Path) -> dict[str, str]:
     frei = qw.buchung(status=BuchungStatus.GEPRUEFT, datum=date(2026, 10, 2))
     with qw.fabrik()() as s:
         from accounti.klassifikation.lernen import lerne_regex
+        from tests.test_api_rechte_matrix import aufgabe_nr_1
 
         lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "t")
+        aufgabe_nr_1(s)  # Plan P2, Schritt 9 (T7): /aufgaben/{nr} mit Nr. 1
         s.commit()
     zahlungslauf(w.umgebung, "a")
     return {
@@ -127,6 +129,7 @@ def _pfad(vorlage: str, ids: dict[str, str]) -> str:
         vorlage.replace("{buchung_id:uuid}", buchung)
         .replace("{beleg_id:uuid}", beleg)
         .replace("{n}", "1")
+        .replace("{nr}", "1")
         .replace("{thema}", "pruefen")
     )
 

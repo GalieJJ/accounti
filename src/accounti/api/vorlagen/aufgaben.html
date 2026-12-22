@@ -1,0 +1,15 @@
+{#- Aufgaben (/aufgaben, Plan P2 D11). Schritt 9: Seite mit Leerzustand bzw. der Zahl
+    der aktiven Aufgaben; Filter, Liste, Detail und Aktionen folgen in Schritt 11. -#}
+{% extends "basis.html" %}
+{% block titel %}{{ _("Aufgaben") }}{% endblock %}
+{% block inhalt %}
+{% import "_komponenten.html" as k with context %}
+<div class="seite">
+<div class="seitenkopf"><h1>{{ _("Aufgaben") }}</h1></div>
+{% if anzahl %}
+<p>{{ ngettext("%(num)s aktive Aufgabe — bearbeiten mit accounti aufgaben.", "%(num)s aktive Aufgaben — bearbeiten mit accounti aufgaben.", anzahl) }}</p>
+{% else %}
+{{ k.leer(_("Keine offene Aufgabe."), aktion_text=_("Wie Aufgaben entstehen"), aktion_href="/hilfe/aufgaben#aufgaben", symbol="clipboard-check") }}
+{% endif %}
+</div>
+{% endblock %}

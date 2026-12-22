@@ -127,6 +127,9 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/konto/vorlieben"): ("neu_laden", "HX-Refresh; ohne htmx 303 auf weiter"),
     ("GET", "/hilfe"): ("fragment", "neue Seite: Block inhalt"),
     ("GET", "/hilfe/{thema}"): ("fragment", "neue Seite: Block inhalt"),
+    # Baustein 10c P2
+    ("GET", "/steuern/fristen"): ("fragment", "neue Seite: Block inhalt"),
+    ("GET", "/aufgaben"): ("fragment", "neue Seite: Block inhalt"),
 }
 
 

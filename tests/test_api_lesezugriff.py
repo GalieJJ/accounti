@@ -117,6 +117,48 @@ def test_frist_bei_haengender_verbindung(lz, tmp_path, db):
     assert threads and threads[0].startswith("zaehler")
 
 
+def test_teilergebnis_bei_fristablauf(lz, db, caplog):
+    """Plan P2, D14/T5: Hängt der zweite Zähler, liefert ``zaehle`` nach der Frist den
+    ersten — nur die hängende Zahl fehlt, die Datenbank gilt als erreichbar."""
+    frei = threading.Event()
+
+    def haengt(s):  # noqa: ANN001, ANN202
+        frei.wait(10)
+        return 1
+
+    try:
+        beginn = time.monotonic()
+        ergebnis = asyncio.run(
+            zaehle(lz, db, {"erst": lambda s: 4, "haengt": haengt}, frist=0.5)
+        )
+        dauer = time.monotonic() - beginn
+    finally:
+        frei.set()
+    assert ergebnis == {"erst": 4}
+    assert dauer < 1.5 and "Zeitüberschreitung" in caplog.text
+
+
+def test_zaehler_ohne_stand_liest_keine_datenbank_einstellungen(lz, db, tmp_path):
+    """Plan P2, D14/T5: Im Thread des Lesezugriffs gilt ein Web-Stand ohne Bindung —
+    wer Einstellungen ohne ``mit_quelle`` liest, scheitert, statt still die Datei zu
+    nehmen; nur seine Zahl fehlt."""
+    from accounti.einstellungen.leser import EinstellungsquelleFehlt, lies_abschnitt
+
+    konfig = tmp_path / "k.yaml"
+    konfig.write_text("elster:\n  voranmeldungszeitraum: quartal\n", encoding="utf-8")
+    gesehen: list[type[BaseException]] = []
+
+    def liest(s):  # noqa: ANN001, ANN202
+        try:
+            return len(lies_abschnitt(konfig, "elster"))
+        except EinstellungsquelleFehlt as fehler:
+            gesehen.append(type(fehler))
+            raise
+
+    ergebnis = asyncio.run(zaehle(lz, db, {"liest": liest, "gut": lambda s: 2}))
+    assert ergebnis == {"gut": 2} and gesehen == [EinstellungsquelleFehlt]
+
+
 def test_schliessen_wartet_nicht_auf_haengende_zaehler(db):
     zugriff = Lesezugriff()
     frei = threading.Event()

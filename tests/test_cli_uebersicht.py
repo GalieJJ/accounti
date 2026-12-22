@@ -197,6 +197,26 @@ def test_andere_gesellschaften_aus_der_registry(tmp_path, monkeypatch):
     assert "Beta Rahmen KG: 1 Freigaben" in ausgabe
 
 
+def test_andere_zaehlen_ustva_mit_eigenen_einstellungen(tmp_path, monkeypatch):
+    """Plan P2, D14, D30: Auch die CLI zählt bei anderen Gesellschaften die bereite
+    USt-VA — mit den Einstellungen **der** Gesellschaft (b monatlich: 10/2026 ist am
+    20.11. vorbereitet), wie das Web."""
+    from accounti.db import session_factory
+    from tests.meldestand_hilfe import frei, gemeldet
+
+    u = _registry(tmp_path, monkeypatch)
+    engine, fabrik = session_factory(u.db["b"])
+    with fabrik() as s:
+        gemeldet(s, "2026-09", frei(s, "2026-09", "anna"))
+        s.commit()
+    engine.dispose()
+    d = als_json(
+        uebersicht(u.db["a"], u.config["a"], "--json", "--stichtag", "2026-11-20")
+    )
+    (b,) = d["andere_gesellschaften"]
+    assert (b["kuerzel"], b["freigaben"], b["erreichbar"]) == ("b", 1, True)
+
+
 def test_andere_fehlende_datei_bleibt_fehlend(tmp_path, monkeypatch):
     """T11: die fehlende SQLite-Datei einer anderen Gesellschaft entsteht nicht."""
     u = _registry(tmp_path, monkeypatch)
@@ -260,6 +280,8 @@ def test_text_ausgabe_nennt_ziele(welt: Welt, tmp_path):
     assert "Zahlungslauf " + str(nr) in ausgabe
     assert f"250,00 € → /freigaben#lauf-{nr}" in ausgabe
     assert "überfällig" in ausgabe
-    assert "Erledigt: Prüfhinweise" in ausgabe
+    # umgestellt (Plan P2, Schritt 9): /steuern/fristen und /aufgaben sind registriert,
+    # ihre Karten stehen jetzt (erledigt) in der Zeile
+    assert "Erledigt: Fristen, Aufgaben & Rückfragen, Prüfhinweise" in ausgabe
     assert "ACCOUNTI_SCHLUESSEL fehlt" in ausgabe  # Einrichtung & Betrieb
     assert date(2026, 11, 20).strftime("%d.%m.%Y") in ausgabe

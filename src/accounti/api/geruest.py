@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING
@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from accounti.api.hilfe_inhalt import HILFE, Hilfethema
 from accounti.api.lesezugriff import Lesezugriff, Zaehler, zaehle
-from accounti.api.registry import UNTEN, Bereich, Navigationspunkt
+from accounti.api.registry import UNTEN, Bereich, Navigationspunkt, Zaehlkontext
 from accounti.api.sicherheit import FEHLER
 from accounti.auth.dienst import rechte_in
 from accounti.i18n import N_
@@ -30,6 +30,7 @@ from accounti.models.auth import Recht
 if TYPE_CHECKING:
     from fastapi import Request
 
+    from accounti.api.dienste import Dienste
     from accounti.api.sitzung import Angemeldet
     from accounti.betrieb.gesellschaften import Gesellschaft
 
@@ -194,7 +195,7 @@ def _eintrag(
         pfad=p.pfad,
         symbol=p.symbol,
         kurztitel=p.kurztitel or "",
-        zaehler=zahlen.get(p.bereich.value) if p.zaehler is not None else None,
+        zaehler=zahlen.get(p.bereich.value) if p.zaehlt else None,
         betont=p.zaehler_betont,
         aktiv=p.bereich is aktiv,
     )
@@ -219,13 +220,31 @@ def navigation_des_geruests(
 
 
 def zaehlfunktionen(
-    punkte: Sequence[Navigationspunkt], rechte: Collection[Recht]
+    punkte: Sequence[Navigationspunkt],
+    rechte: Collection[Recht],
+    kontext: Zaehlkontext | None = None,
 ) -> dict[str, Zaehler]:
-    return {
-        b.value: p.zaehler
-        for b, p in bereichspunkte(punkte, rechte).items()
-        if p.zaehler is not None
-    }
+    """Je erlaubtem Bereich sein Zähler; mit ``kontext`` die Zähler aus
+    ``zaehler_fuer`` (Einstellungen der Gesellschaft, Plan P2, D14) — sie stehen
+    **zuletzt**, denn ``zaehle`` arbeitet in dieser Reihenfolge und gibt bei
+    Fristablauf die fertigen zurück: Ein hängender Schnappschuss nimmt dann nur ihre
+    Zahl weg."""
+    ohne: dict[str, Zaehler] = {}
+    mit: dict[str, Zaehler] = {}
+    for b, p in bereichspunkte(punkte, rechte).items():
+        if kontext is not None and p.zaehler_fuer is not None:
+            mit[b.value] = p.zaehler_fuer(kontext)
+        elif p.zaehler is not None:
+            ohne[b.value] = p.zaehler
+    return {**ohne, **mit}
+
+
+def zaehlkontext(dienste: Dienste, g: Gesellschaft) -> Zaehlkontext:
+    """Kontext der Zähler einer Gesellschaft: ihre Konfiguration, ihre Zählquelle
+    (kurze Wartezeit) und der Tag der Uhr (Plan P2, D14, D23)."""
+    return Zaehlkontext(
+        g.konfiguration, dienste.zaehlquelle(g.kuerzel), dienste.uhr().date()
+    )
 
 
 def hilfe_pfad(aktiv: Bereich | None, pfad: str) -> str:
@@ -291,7 +310,9 @@ async def geruest(
     dienste = request.app.state.dienste
     punkte: Sequence[Navigationspunkt] = getattr(request.app.state, "navigation", [])
     zahlen: dict[str, int] = {}
-    funktionen = zaehlfunktionen(punkte, a.rechte)
+    funktionen = zaehlfunktionen(
+        punkte, a.rechte, zaehlkontext(dienste, a.gesellschaft)
+    )
     lesezugriff = getattr(request.app.state, "lesezugriff", None)
     if zaehler and funktionen and lesezugriff is not None:
         if hasattr(request.state, ZAHLEN_AKTIV):
@@ -365,15 +386,21 @@ async def zaehle_andere(
     punkte: Sequence[Navigationspunkt],
     gesellschaften: Iterable[Gesellschaft],
     rechte_je: Mapping[str, Collection[Recht]],
+    kontext_fuer: Callable[[Gesellschaft], Zaehlkontext] | None = None,
 ) -> list[AndereGesellschaft]:
     """Je Gesellschaft mit Rechten in ``rechte_je`` (Reihenfolge von
     ``gesellschaften``) die Zähler der Registry — parallel über den Lesezugriff: nur
     lesend, mit Frist; eine fehlende SQLite-Datei entsteht nicht, eine hängende hält
-    die anderen nicht auf. Ohne Recht in einer Gesellschaft fehlt sie (F9). Gemeinsamer
-    Kern von Web und ``accounti uebersicht`` (Plan P2, D30)."""
+    die anderen nicht auf. Ohne Recht in einer Gesellschaft fehlt sie (F9). Mit
+    ``kontext_fuer`` zählen auch die Zähler mit Einstellungen, jede Gesellschaft mit
+    ihren eigenen (D14). Gemeinsamer Kern von Web und ``accounti uebersicht`` (Plan P2,
+    D30). Die Kontexte entstehen alle **vor** dem ersten Zählen (``zaehlquelle``
+    nimmt kurz die Sperre der Dienste; ein Zähler verbindet nie, während sie gehalten
+    wird)."""
 
-    async def eine(g: Gesellschaft) -> AndereGesellschaft:
-        funktionen = zaehlfunktionen(punkte, rechte_je[g.kuerzel])
+    async def eine(
+        g: Gesellschaft, funktionen: Mapping[str, Zaehler]
+    ) -> AndereGesellschaft:
         zahlen: dict[str, int] | None
         try:
             zahlen = await zaehle(lesezugriff, g.datenbank, funktionen)
@@ -383,7 +410,18 @@ async def zaehle_andere(
         return AndereGesellschaft(g, zahlen)
 
     mit_rechten = [g for g in gesellschaften if rechte_je.get(g.kuerzel)]
-    return list(await asyncio.gather(*(eine(g) for g in mit_rechten)))
+    auftraege = [
+        (
+            g,
+            zaehlfunktionen(
+                punkte,
+                rechte_je[g.kuerzel],
+                kontext_fuer(g) if kontext_fuer is not None else None,
+            ),
+        )
+        for g in mit_rechten
+    ]
+    return list(await asyncio.gather(*(eine(g, f) for g, f in auftraege)))
 
 
 async def gesellschaften_mit_zaehlern(
@@ -405,29 +443,29 @@ async def gesellschaften_mit_zaehlern(
 
     rechte = await run_in_threadpool(rechte_lesen)
     alle = marken(dienste.gesellschaften)
-
-    aktiv: dict[str, int] | None = None
-
-    async def zeile(g: Gesellschaft) -> GesellschaftsZeile:
-        nonlocal aktiv
-        funktionen = zaehlfunktionen(punkte, rechte[g.kuerzel])
-        zahlen: dict[str, int] | None
-        try:
-            zahlen = await zaehle(lesezugriff, g.datenbank, funktionen)
-        except Exception as fehler:  # noqa: BLE001 - die Seite bleibt, nur die Zahlen fehlen
-            FEHLER.warning("Zähler nicht verfügbar (%s)", type(fehler).__name__)
-            zahlen = None
-        if g.kuerzel == a.gesellschaft.kuerzel:
-            aktiv = zahlen
-        return GesellschaftsZeile(
-            gesellschaft=g,
-            marke=alle[g.kuerzel],
-            pruefen=(zahlen or {}).get(Bereich.PRUEFEN.value),
-            freigaben=(zahlen or {}).get(Bereich.FREIGABEN.value),
-            erreichbar=zahlen is not None,
-            aktiv=g.kuerzel == a.gesellschaft.kuerzel,
+    gezaehlt = {
+        x.gesellschaft.kuerzel: x.zahlen
+        for x in await zaehle_andere(
+            lesezugriff,
+            punkte,
+            a.gesellschaften,
+            rechte,
+            lambda g: zaehlkontext(dienste, g),
         )
-
-    zeilen = list(await asyncio.gather(*(zeile(g) for g in a.gesellschaften)))
-    setattr(request.state, ZAHLEN_AKTIV, aktiv)
+    }
+    zeilen = []
+    for g in a.gesellschaften:
+        zahlen = gezaehlt.get(g.kuerzel, {})  # ohne Recht: ohne Zähler, erreichbar
+        zeilen.append(
+            GesellschaftsZeile(
+                gesellschaft=g,
+                marke=alle[g.kuerzel],
+                pruefen=(zahlen or {}).get(Bereich.PRUEFEN.value),
+                freigaben=(zahlen or {}).get(Bereich.FREIGABEN.value),
+                erreichbar=zahlen is not None,
+                aktiv=g.kuerzel == a.gesellschaft.kuerzel,
+            )
+        )
+    aktiv = gezaehlt.get(a.gesellschaft.kuerzel)
+    setattr(request.state, ZAHLEN_AKTIV, dict(aktiv) if aktiv is not None else None)
     return zeilen

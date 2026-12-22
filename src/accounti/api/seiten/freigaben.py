@@ -31,7 +31,8 @@ from accounti.api.einmalcode import (
     freigabesperre,
 )
 from accounti.api.formular import formular
-from accounti.api.registry import Bereich, Navigationspunkt
+from accounti.api.lesezugriff import Zaehler
+from accounti.api.registry import Bereich, Navigationspunkt, Zaehlkontext
 from accounti.api.sitzung import (
     Angemeldet,
     dienste_von,
@@ -50,8 +51,42 @@ ERGEBNIS = N_("Ergebnis der Freigabe")  # Titel der Seite nach einer Freigabe
 
 
 def laeufe_im_entwurf(s: Session) -> int:
-    """Zähler der Navigation: Zahlungsläufe, die auf Freigabe warten (USt-VA: P2)."""
+    """Zähler der Navigation ohne Kontext: Zahlungsläufe, die auf Freigabe warten."""
     return anzahl_laeufe(s, [LaufStatus.ENTWURF])
+
+
+def freigaben_zaehler(kontext: Zaehlkontext) -> Zaehler:
+    """Zähler der Navigation mit Kontext (Plan P2, D14): Läufe im Entwurf plus die
+    USt-VA, die auf Freigabe warten (``bereite_meldungen``) — so viele Einträge wie
+    „Wartet auf Freigabe“. Die Fristwerte samt wirksamem Vier-Augen-Schalter liest er
+    unter ``mit_quelle`` mit der Zählquelle **seiner** Gesellschaft.
+
+    Leistung: Ohne Meldegeschichte (keine Meldeart über accounti) ist keine Meldung
+    bereit — dann kein Schnappschuss der Einstellungen."""
+    from accounti.einstellungen.leser import mit_quelle
+    from accounti.steuer.fristenliste import (
+        bereite_meldungen,
+        fristenliste,
+        fristwerte,
+        jahre_im_fenster,
+        lade_meldegeschichten,
+    )
+    from accounti.uebersicht.karten import MONATE  # Fenster wie die Karte
+
+    def zaehler(s: Session) -> int:
+        laeufe = laeufe_im_entwurf(s)
+        geschichte = lade_meldegeschichten(s)
+        if all(g.erster_zeitraum() is None for g in geschichte.values()):
+            return laeufe
+        jahre = jahre_im_fenster(kontext.heute, MONATE, geschichte)
+        with mit_quelle(kontext.quelle, kontext.konfiguration):
+            werte = fristwerte(kontext.konfiguration, jahre)
+        eintraege = fristenliste(
+            s, kontext.heute, werte, monate=MONATE, geschichte=geschichte
+        )
+        return laeufe + len(bereite_meldungen(eintraege))
+
+    return zaehler
 
 
 # sichtbar nur mit Freigaberecht (eines genügt); die Seite selbst lesen alle (LESEN)
@@ -64,6 +99,7 @@ NAVIGATION = [
         frozenset({Recht.ZAHLUNG_FREIGEBEN, Recht.STEUER_FREIGEBEN}),
         50,
         zaehler=laeufe_im_entwurf,
+        zaehler_fuer=freigaben_zaehler,
     )
 ]
 

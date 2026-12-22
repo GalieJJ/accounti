@@ -192,6 +192,17 @@ def lade_aufgaben(
     return [_row_zu_aufgabe(r) for r in session.scalars(abfrage)]
 
 
+def anzahl_aufgaben(
+    session: Session, *, status: Collection[AufgabenStatus] | None = None
+) -> int:
+    """Die Anzahl der Aufgaben (``COUNT``, ohne sie zu laden) — Zähler der Navigation
+    (Plan P2, D11)."""
+    abfrage = select(func.count()).select_from(AufgabeRow)
+    if status is not None:
+        abfrage = abfrage.where(AufgabeRow.status.in_([s.value for s in status]))
+    return int(session.scalar(abfrage) or 0)
+
+
 # ---------------------------------------------------------------------------
 # Kommentare und Verlauf (nur anfügen)
 # ---------------------------------------------------------------------------

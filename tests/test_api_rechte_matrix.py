@@ -66,6 +66,9 @@ SEITEN: dict[tuple[str, str], object] = {
     # Schritt 10: Hilfe (ohne Anmeldung, ohne Daten der Gesellschaft)
     ("GET", "/hilfe"): OFFEN,
     ("GET", "/hilfe/{thema}"): OFFEN,
+    # Baustein 10c P2 (Schritt 9): Steuern und Aufgaben
+    ("GET", "/steuern/fristen"): Recht.LESEN,
+    ("GET", "/aufgaben"): Recht.LESEN,
 }
 # Endpunkte mit frischem Einmalcode — nur für sie zieht ``anfrage()`` einen der zehn
 # Wiederherstellungscodes der Person (sonst gingen sie bei vielen Endpunkten aus)
@@ -119,6 +122,7 @@ def fachdaten(w, tmp_path) -> dict[str, str]:  # noqa: ANN001
     with qw.fabrik()() as s:
         speichere_kontierungsgrund(s, vorschlag.id, quelle="llm", begruendung="x")
         regel = lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "t")
+        aufgabe_nr_1(s)
         s.commit()
     return {
         "vorschlag": str(vorschlag.id),
@@ -127,6 +131,18 @@ def fachdaten(w, tmp_path) -> dict[str, str]:  # noqa: ANN001
         "bild": str(bild.id),
         "regel": str(regel.id),
     }
+
+
+def aufgabe_nr_1(s) -> None:  # noqa: ANN001
+    """Aktive Aufgabe Nr. 1 der Art ``rueckfrage`` (ohne Begründungspflicht) — damit
+    die Aufgaben-Routen mehr als 404 prüfen (Plan P2, Schritt 9, T7)."""
+    from accounti.aufgaben.erzeugung import RUECKFRAGE, melde_aufgabe
+    from accounti.models.aufgaben import Objekt
+
+    meldung = melde_aufgabe(
+        s, RUECKFRAGE, Objekt("notiz", "matrix"), "Rückfrage zur Rechte-Matrix"
+    )
+    assert meldung.aufgabe is not None and meldung.aufgabe.nr == 1
 
 
 def stand_in(welt, buchung_id: str) -> str:  # noqa: ANN001

@@ -47,6 +47,7 @@ class Hilfethema(str, enum.Enum):
     STEUERN = "steuern"
     AUSWERTUNGEN = "auswertungen"
     FREIGABEN = "freigaben"
+    AUFGABEN = "aufgaben"
     EINSTELLUNGEN = "einstellungen"
     ANMELDUNG = "anmeldung"
     KONTO = "konto"
@@ -188,6 +189,63 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "accounti zahlung anlegen macht daraus einen Lauf im Entwurf."
                     ),
                     N_("Danach steht der Lauf hier zur Freigabe."),
+                ),
+            ),
+        ),
+    ),
+    # Plan P2, Schritt 9: je ein Eintrag mit einem Abschnitt (Sprungziel der
+    # Leerzustände); die Texte schreibt Schritt 14 aus
+    Hilfethema.STEUERN: Hilfe(
+        N_("Steuern"),
+        N_(
+            "Hier stehen die Steuerfristen der nächsten zwölf Monate mit ihrem Stand — "
+            "Umsatzsteuer-Voranmeldung, Zusammenfassende Meldung und Dauerfrist."
+        ),
+        (
+            N_("Die Liste zeigt je Frist Art, Zeitraum, Datum und Stand."),
+            N_(
+                "Wartet eine Voranmeldung auf Freigabe, führt der Stand zu den "
+                "Freigaben."
+            ),
+        ),
+        (
+            Abschnitt(
+                "fristen",
+                N_("Wie Steuerfristen entstehen"),
+                (
+                    N_(
+                        "accounti berechnet die Fristen aus den Einstellungen der "
+                        "Gesellschaft: Voranmeldungszeitraum, Dauerfristverlängerung "
+                        "und Bundesland."
+                    ),
+                    N_("In der Kommandozeile zeigt accounti fristen dieselbe Liste."),
+                ),
+            ),
+        ),
+    ),
+    Hilfethema.AUFGABEN: Hilfe(
+        N_("Aufgaben"),
+        N_(
+            "Hier stehen die offenen Aufgaben und Rückfragen der Gesellschaft — "
+            "fehlende Belege, Rückfragen und Erinnerungen."
+        ),
+        (
+            N_("Die Zahl in der Navigation nennt alle aktiven Aufgaben."),
+            N_(
+                "Eine Aufgabe ist aktiv, solange sie offen ist, bearbeitet wird "
+                "oder wartet."
+            ),
+        ),
+        (
+            Abschnitt(
+                "aufgaben",
+                N_("Wie Aufgaben entstehen"),
+                (
+                    N_(
+                        "accounti legt Aufgaben selbst an, etwa wenn ein Beleg fehlt "
+                        "oder eine Rückfrage offen ist; in der Kommandozeile auch "
+                        "accounti aufgaben."
+                    ),
                 ),
             ),
         ),

@@ -74,7 +74,8 @@ def test_navigation_nur_mit_recht(tmp_path):
     welt.anmelden(client, "jan")
     r = client.get("/")
     pfade = [e.pfad for e in r.context["geruest"].bereiche]
-    assert pfade == ["/", "/pruefen"]
+    # umgestellt (Plan P2, Schritt 9): Steuern und Aufgaben liest jede Rolle
+    assert pfade == ["/", "/pruefen", "/steuern/fristen", "/aufgaben"]
     assert 'href="/freigaben"' not in r.text and "/geheim" not in r.text
     fritz = welt.angemeldet("fritz")
     assert 'href="/freigaben"' in fritz.get("/").text

@@ -1,0 +1,11 @@
+{#- Steuern: Fristen (/steuern/fristen, Plan P2 D12). Schritt 9: Seite mit Leerzustand;
+    die Fristenliste mit Stand und Meldezeile folgt in Schritt 10. -#}
+{% extends "basis.html" %}
+{% block titel %}{{ _("Fristen") }}{% endblock %}
+{% block inhalt %}
+{% import "_komponenten.html" as k with context %}
+<div class="seite">
+<div class="seitenkopf"><h1>{{ _("Fristen") }}</h1></div>
+{{ k.leer(_("Die Fristenliste steht noch in der Kommandozeile: accounti fristen."), aktion_text=_("Wie Steuerfristen entstehen"), aktion_href="/hilfe/steuern#fristen", symbol="calendar") }}
+</div>
+{% endblock %}
