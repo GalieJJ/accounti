@@ -241,7 +241,8 @@ def zaehlfunktionen(
 
 def zaehlkontext(dienste: Dienste, g: Gesellschaft) -> Zaehlkontext:
     """Kontext der Zähler einer Gesellschaft: ihre Konfiguration, ihre Zählquelle
-    (kurze Wartezeit) und der Tag der Uhr (Plan P2, D14, D23)."""
+    (kurze Wartezeit) und der Tag der Uhr (Plan P2, D14, D23). Verbindet nicht und
+    nimmt nie ``Dienste._sperre`` — darf im Event-Loop laufen (Prüfung B, B1)."""
     return Zaehlkontext(
         g.konfiguration, dienste.zaehlquelle(g.kuerzel), dienste.uhr().date()
     )
@@ -310,17 +311,20 @@ async def geruest(
     dienste = request.app.state.dienste
     punkte: Sequence[Navigationspunkt] = getattr(request.app.state, "navigation", [])
     zahlen: dict[str, int] = {}
-    funktionen = zaehlfunktionen(
-        punkte, a.rechte, zaehlkontext(dienste, a.gesellschaft)
-    )
     lesezugriff = getattr(request.app.state, "lesezugriff", None)
-    if zaehler and funktionen and lesezugriff is not None:
+    if zaehler and lesezugriff is not None:
         if hasattr(request.state, ZAHLEN_AKTIV):
             zahlen = getattr(request.state, ZAHLEN_AKTIV) or {}
         else:
-            zahlen = (
-                await zaehle(lesezugriff, a.gesellschaft.datenbank, funktionen) or {}
+            # der Kontext nur, wenn gezählt wird (Prüfung B, B1)
+            funktionen = zaehlfunktionen(
+                punkte, a.rechte, zaehlkontext(dienste, a.gesellschaft)
             )
+            if funktionen:
+                zahlen = (
+                    await zaehle(lesezugriff, a.gesellschaft.datenbank, funktionen)
+                    or {}
+                )
     bereiche, einstellungen, unten = navigation_des_geruests(
         punkte, a.rechte, pfad, zahlen
     )
@@ -394,9 +398,9 @@ async def zaehle_andere(
     die anderen nicht auf. Ohne Recht in einer Gesellschaft fehlt sie (F9). Mit
     ``kontext_fuer`` zählen auch die Zähler mit Einstellungen, jede Gesellschaft mit
     ihren eigenen (D14). Gemeinsamer Kern von Web und ``accounti uebersicht`` (Plan P2,
-    D30). Die Kontexte entstehen alle **vor** dem ersten Zählen (``zaehlquelle``
-    nimmt kurz die Sperre der Dienste; ein Zähler verbindet nie, während sie gehalten
-    wird)."""
+    D30). Die Kontexte entstehen alle **vor** dem ersten Zählen, im Event-Loop:
+    ``zaehlquelle`` nimmt nur die Quellensperre der Dienste, die nie über I/O gehalten
+    wird (Prüfung B, B1)."""
 
     async def eine(
         g: Gesellschaft, funktionen: Mapping[str, Zaehler]

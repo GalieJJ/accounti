@@ -632,3 +632,27 @@ def test_freigaben_zaehler_ohne_meldeweg_liest_keine_einstellungen(welt, monkeyp
     zahlungslauf(welt.umgebung, "a")
     monkeypatch.setattr(welt.dienste, "zaehlquelle", lambda kuerzel: Verboten())
     assert _zahlen(welt.angemeldet("freigeber"))["/freigaben"] == 1
+
+
+def test_zaehlkontext_nur_wenn_gezaehlt_wird(welt, monkeypatch):
+    """Prüfung B, B1: Den Kontext der Zähler (``Dienste.zaehlquelle``) bildet das
+    Gerüst nur, wenn es zählt — nicht für Fragmente und Fehlerseiten, und nicht ein
+    zweites Mal, wenn die Seite die Gesellschaften schon gezählt hat."""
+    welt.rolle("freigeber", "b", Rolle.FREIGEBER)
+    echte = welt.dienste.zaehlquelle
+    aufrufe: list[str] = []
+
+    def zaehlquelle(kuerzel: str):  # noqa: ANN202
+        aufrufe.append(kuerzel)
+        return echte(kuerzel)
+
+    monkeypatch.setattr(welt.dienste, "zaehlquelle", zaehlquelle)
+    client = welt.angemeldet("freigeber")
+    assert client.get("/konto", headers={"HX-Request": "true"}).status_code == 200
+    assert client.get("/gibt/es/nicht").status_code == 404
+    assert aufrufe == []
+    assert client.get("/konto").status_code == 200
+    assert aufrufe == ["a"]
+    aufrufe.clear()
+    assert client.get("/gesellschaft").status_code == 200
+    assert sorted(aufrufe) == ["a", "b"]  # je Gesellschaft einmal, das Gerüst nicht
