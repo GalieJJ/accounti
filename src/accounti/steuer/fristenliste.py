@@ -9,12 +9,13 @@ und Uhr dazu.
   Jahres — vom früheren aus ``heute.year − 1`` und dem Jahr der Untergrenze bis zum
   Jahr von ``heute + monate``. Künftig ist ``heute ≤ faellig_am < heute + monate``.
 - **Meldeweg über accounti** (D6b): je Meldeart (USt-VA, Sondervorauszahlung) erst mit
-  einer Freigabe oder echten Übermittlung. Ohne ihn stehen nur die künftigen Fristen
-  da, neutral (``OFFEN``, ohne Stufe) — accounti kann „noch nie abgegeben“ nicht von
-  „woanders abgegeben“ unterscheiden.
-- **Überfällig** (nur mit Meldeweg): abgelaufen und nicht übermittelt, ab dem ersten
-  Zeitraum mit Geschichte (Untergrenze). Abgelaufene, übermittelte Zeiträume bleiben nur
-  mit laufender Berichtigung in der Liste (Plan P2, W3).
+  einer Freigabe oder echten Übermittlung, und erst ab dem ersten Zeitraum mit
+  Geschichte (Untergrenze, D6). Ohne ihn, auch für einen Zeitraum vor der Untergrenze,
+  stehen nur die künftigen Fristen da, neutral (``OFFEN``, ohne Stufe): accounti kann
+  „noch nie abgegeben“ nicht von „woanders abgegeben“ unterscheiden.
+- **Überfällig** (nur mit Meldeweg): abgelaufen und nicht übermittelt, ab der
+  Untergrenze. Abgelaufene, übermittelte Zeiträume bleiben nur mit laufender
+  Berichtigung in der Liste (Plan P2, W3).
 - **ZM und OSS** gibt man im BZSt-Portal ab: ``OFFEN``, solange der Zeitraum läuft,
   danach ``IM_PORTAL``; überfällig bis sieben Tage nach der Frist, dann nicht mehr in
   der Liste.
@@ -100,7 +101,7 @@ class Fristeintrag:
     zahllast: Decimal | None  # nur aus einer Freigabe (Kz 83)
     freigabe_am: datetime | None  # „laut Freigabe vom …“ (F5)
     berichtigung: Meldestand | None  # „1 von 2“ bzw. freigegeben nach der Abgabe
-    meldeweg: bool  # Meldeart über accounti aktiv (D6b); ZM und OSS nie
+    meldeweg: bool  # Stand über accounti: Meldeart aktiv, ab der Untergrenze (D6b, D6)
     ziel: str | None  # Freigabe auf /freigaben, sonst None
 
 
@@ -282,10 +283,14 @@ def _ueber_accounti(
     geschichte: Meldegeschichte | None,
     vier_augen: bool,
 ) -> Fristeintrag | None:
-    """USt-VA und Sondervorauszahlung (Zeitraum = Jahr, vorbereitet ab 1. Januar)."""
+    """USt-VA und Sondervorauszahlung (Zeitraum = Jahr, vorbereitet ab 1. Januar).
+    Ohne Meldeweg und vor der Untergrenze (D6, D6b): nur künftige Fristen, neutral —
+    ``OFFEN``, ohne Stufe, ``meldeweg`` aus (Plan P2, Prüfung A, F2)."""
     resttage = (frist.faellig_am - heute).days
     kuenftig = heute <= frist.faellig_am < ende
-    if geschichte is None or not geschichte.aktiv:
+    erster = geschichte.erster_zeitraum() if geschichte is not None else None
+    zeitraum = Zeitraum.lies(frist.zeitraum)
+    if geschichte is None or erster is None or zeitraum.von < Zeitraum.lies(erster).von:
         if not kuenftig:
             return None
         return Fristeintrag(
@@ -300,14 +305,8 @@ def _ueber_accounti(
             meldeweg=False,
             ziel=None,
         )
-    zeitraum = Zeitraum.lies(frist.zeitraum)
-    if not kuenftig:
-        erster = geschichte.erster_zeitraum()
-        untergrenze = Zeitraum.lies(erster).von if erster is not None else None
-        if frist.faellig_am >= ende or untergrenze is None:
-            return None
-        if zeitraum.von < untergrenze:
-            return None
+    if frist.faellig_am >= ende:
+        return None
     info = meldestand(geschichte, frist.zeitraum, vier_augen=vier_augen)
     if not kuenftig and info.stand is Meldestand.UEBERMITTELT and not info.berichtigung:
         return None

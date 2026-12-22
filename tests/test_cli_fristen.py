@@ -270,6 +270,23 @@ def test_wirksamer_schalter_aus_der_datenbank(umgebung, tmp_path, monkeypatch):
     assert stand(konfig) == "vorbereitet"
 
 
+def test_vor_der_untergrenze_neutral_ohne_meldezeile(umgebung):
+    """D6, D6b (Prüfung A, F2): September vor der ersten Freigabe (Oktober) steht mit
+    Dauerfrist neutral als „offen“ da; die Zeile „noch keine Freigabe“ erscheint nicht,
+    denn die USt-VA hat einen Meldeweg über accounti."""
+    url, konfig, s = umgebung
+    frei(s, "2026-10", "anna")
+    s.commit()
+    r, ausgabe = _fristen(
+        url, konfig, "--monate", "2", "--ab", "2026-11-05", "--dauerfrist"
+    )
+    assert r.exit_code == 0, r.output
+    assert "10.11.2026 UStVA 2026-09 offen" in ausgabe
+    assert "2026-09 vorbereitet" not in ausgabe
+    assert "10.12.2026 UStVA 2026-10 freigegeben" in ausgabe
+    assert "noch keine Freigabe" not in ausgabe
+
+
 def test_json_nennt_meldeweg(umgebung):
     """D6b: Ohne Geschichte keine überfälligen, ``meldeweg`` false — mit Hinweis im
     Textmodus."""

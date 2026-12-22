@@ -308,9 +308,10 @@ def _tabelle(
     console.print(tabelle)
     if not eintraege:
         console.print("Keine Fristen in diesem Zeitraum.")
-    ohne_meldeweg = sorted(
-        {e.frist.art for e in eintraege if e.frist.art in MELDEARTEN and not e.meldeweg}
-    )
+    # Meldearten ganz ohne Meldeweg (D6b); ein Zeitraum vor der Untergrenze ist neutral,
+    # die Meldeart hat aber einen Meldeweg
+    arten = {e.frist.art for e in eintraege if e.frist.art in MELDEARTEN}
+    ohne_meldeweg = sorted(arten - {e.frist.art for e in eintraege if e.meldeweg})
     if ohne_meldeweg:
         console.print(
             f"[dim]{', '.join(ohne_meldeweg)}: noch keine Freigabe oder Übermittlung "

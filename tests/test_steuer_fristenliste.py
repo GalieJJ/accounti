@@ -240,6 +240,29 @@ def test_fenster_beginnt_bei_untergrenze(s):
     assert "2025-10" not in eintraege
 
 
+def test_vor_der_untergrenze_neutral_auch_kuenftig(s):
+    """D6, D6b (Prüfung A, F2): Ein Zeitraum vor der Untergrenze hat keinen Stand über
+    accounti — auch wenn seine Frist noch läuft (Dauerfrist). Er steht neutral da wie
+    ohne Meldeweg: nicht „vorbereitet“, nicht „wartet auf Freigabe“, nicht offen; nach
+    der Frist fehlt er wie jede Frist vor der Untergrenze."""
+    frei(s, "2026-10", "anna")  # erste Freigabe: Oktober, Untergrenze 2026-10
+    w = werte(dauerfrist=True)
+    liste = fristenliste(s, date(2026, 11, 5), w)
+    september = ustva(liste)["2026-09"]  # fällig 10.11.2026
+    assert september.stand is Meldestand.OFFEN
+    assert september.stufe is Stufe.UEBRIG
+    assert (september.meldeweg, september.ziel) == (False, None)
+    assert september.erste_person is None and september.zahllast is None
+    assert september not in bereite_meldungen(liste)
+    assert september not in offene_fristen(liste)
+    oktober = ustva(liste)["2026-10"]  # ab der Untergrenze wie bisher
+    assert oktober.meldeweg and oktober.stand is Meldestand.FREIGEGEBEN
+    assert art_zeitraum(bereite_meldungen(liste)) == []
+    assert art_zeitraum(offene_fristen(liste)) == [("UStVA", "2026-10")]
+    nachher = ustva(fristenliste(s, date(2026, 11, 11), w))
+    assert "2026-09" not in nachher
+
+
 def _geschichte(s):
     from accounti.elster.meldestand import lade_geschichte
 
