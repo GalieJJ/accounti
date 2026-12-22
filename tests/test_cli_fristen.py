@@ -322,3 +322,125 @@ def test_json_nennt_meldeweg(umgebung):
     r, ausgabe = _fristen(url, konfig, "--monate", "2", "--ab", "2026-12-05")
     assert r.exit_code == 0, r.output
     assert "noch keine Freigabe" in ausgabe
+
+
+# ---------------------------------------------------------------------------
+# Prüfung A, F4: Optionen und Textform der Liste
+# ---------------------------------------------------------------------------
+
+
+def _json(url, konfig, *args):
+    r = runner.invoke(
+        app, ["fristen", *args, "--json", "--db", url, "--config", str(konfig)]
+    )
+    assert r.exit_code == 0, r.output
+    return json.loads(r.output)
+
+
+def test_ab_und_json_ohne_monate_sind_zwoelf(umgebung):
+    """``--ab``/``--json`` ohne ``--monate`` zeigen zwölf Monate: bis vor den
+    01.12.2027."""
+    url, konfig, _ = umgebung
+    daten = _json(url, konfig, "--ab", "2026-12-01")
+    ustva = [d["zeitraum"] for d in daten if d["art"] == "UStVA"]
+    assert ustva[0] == "2026-11" and ustva[-1] == "2027-10"
+    assert max(d["faellig_am"] for d in daten) < "2027-12-01"
+
+
+def test_dauerfrist_und_bundesland_fuer_alle_jahre(umgebung):
+    """F23: ``--ohne-dauerfrist``/``--dauerfrist`` und ``--bundesland`` gelten in der
+    Liste für alle Jahre des Fensters."""
+    url, konfig, _ = umgebung
+    konfig.write_text(
+        "elster:\n  voranmeldungszeitraum: monat\n"
+        "  dauerfristverlaengerung: {2026: true, 2027: true}\n",
+        encoding="utf-8",
+    )
+
+    def faellig(*args):
+        daten = _json(url, konfig, "--ab", "2026-12-01", *args)
+        return {d["zeitraum"]: d["faellig_am"] for d in daten if d["art"] == "UStVA"}
+
+    mit = faellig()
+    assert (mit["2026-12"], mit["2027-05"]) == ("2027-02-10", "2027-07-12")
+    ohne = faellig("--ohne-dauerfrist")
+    # 10.01.2027 ist ein Sonntag
+    assert (ohne["2026-12"], ohne["2027-05"]) == ("2027-01-11", "2027-06-10")
+    konfig.write_text("elster:\n  voranmeldungszeitraum: monat\n", encoding="utf-8")
+    assert faellig("--dauerfrist") == mit
+    r, ausgabe = _fristen(url, konfig, "--ab", "2026-12-01", "--bundesland", "by")
+    assert r.exit_code == 0, r.output
+    assert "Fristen ab 01.12.2026 – 12 Monate (Bayern)" in ausgabe
+
+
+def test_oss_aus_mandant_je_quartal_ohne_option(umgebung):
+    """Ohne ``--oss`` gilt ``mandant.oss`` je Quartal (auch in der Liste); ``--oss``
+    schaltet alle Quartale an."""
+    url, konfig, _ = umgebung
+    konfig.write_text(
+        "mandant:\n  name: X\n  oss: {2026-Q1: false, 2026-Q3: true}\n"
+        "elster:\n  voranmeldungszeitraum: monat\n",
+        encoding="utf-8",
+    )
+    oss = [
+        d["zeitraum"]
+        for d in _json(url, konfig, "--ab", "2026-07-01")
+        if d["art"] == "OSS"
+    ]
+    assert oss == ["2026-Q3", "2026-Q4", "2027-Q1"]
+    alle = [
+        d["zeitraum"]
+        for d in _json(url, konfig, "--ab", "2026-07-01", "--oss")
+        if d["art"] == "OSS"
+    ]
+    assert alle == ["2026-Q2", "2026-Q3", "2026-Q4", "2027-Q1"]
+
+
+def test_stand_text_mit_erster_person_und_berichtigung(umgebung):
+    """A125: „1 von 2 (anna)“; nach der Abgabe „übermittelt, Berichtigung 1 von 2
+    (anna)“ (Vier-Augen-Prinzip in der Konfiguration)."""
+    url, konfig, s = umgebung
+    konfig.write_text(
+        "elster:\n  voranmeldungszeitraum: monat\n  vier_augen: true\n",
+        encoding="utf-8",
+    )
+    frei(s, "2026-05", "anna", 1, vermerk=True)
+    zweite = frei(s, "2026-05", "bert", 2, vermerk=True)
+    gemeldet(s, "2026-05", zweite, 40)
+    frei(s, "2026-05", "anna", 60, vermerk=True, zahllast="99.00")
+    frei(s, "2026-08", "anna", 70, vermerk=True)
+    s.commit()
+    r, ausgabe = _fristen(url, konfig, "--ab", "2026-11-05")
+    assert r.exit_code == 0, r.output
+    assert "10.09.2026 UStVA 2026-08 1 von 2 (anna) überfällig" in ausgabe
+    assert (
+        "10.06.2026 UStVA 2026-05 übermittelt, Berichtigung 1 von 2 (anna)" in ausgabe
+    )
+
+
+def test_farben_ueberfaellig_rot_heute_gelb(umgebung, monkeypatch):
+    """Überfällige Zeilen rot, heute fällige gelb, übrige ohne Farbe."""
+    from rich.console import Console
+
+    monkeypatch.setattr(
+        "accounti.befehle.fristen.console",
+        Console(force_terminal=True, color_system="standard", width=200),
+    )
+    url, konfig, s = umgebung
+    frei(s, "2026-10", "anna")
+    s.commit()
+    r = runner.invoke(
+        app,
+        ["fristen", "--monate", "2", "--ab", "2026-12-10"]
+        + ["--db", url, "--config", str(konfig)],
+    )
+    assert r.exit_code == 0, r.output
+
+    def zeile(zeitraum):
+        (treffer,) = [z for z in r.output.splitlines() if zeitraum in z]
+        return treffer
+
+    rot, gelb = "\x1b[31m", "\x1b[33m"
+    assert rot in zeile("2026-10") and gelb not in zeile("2026-10")
+    assert gelb in zeile("2026-11") and rot not in zeile("2026-11")
+    assert rot not in zeile("2026-12") and gelb not in zeile("2026-12")
