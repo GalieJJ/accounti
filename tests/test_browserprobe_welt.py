@@ -66,3 +66,56 @@ def test_ziel_muss_neu_oder_leer_sein(tmp_path):
     (tmp_path / "alt.txt").write_text("x", encoding="utf-8")
     with pytest.raises(SystemExit, match="nicht leer"):
         baue(tmp_path)
+
+
+def _mit_wiederherstellungscode(welt, name: str):  # noqa: ANN001, ANN202
+    """Anmelden mit einem Wiederherstellungscode: Die Uhr der Welt ist echt, ein
+    TOTP-Code derselben 30 s gilt nur einmal (der erste Test meldete schon an)."""
+    client = welt.web.client()
+    r = welt.web.anmelden(client, name, welt.web.personen[name].codes.pop())
+    assert r.status_code == 303, name
+    return client
+
+
+def test_p2_welt(welt):
+    """Plan P2, Schritt 17: die Welt trägt alles, was die Probe auf den Seiten von P2
+    misst — vorbereitete USt-VA (Buchungen im Vormonat, Elster-Abschnitt, Meldeweg),
+    Zahlungslauf im Entwurf mit 12 Zahlungen und langen Verwendungszwecken, Aufgaben
+    aller Filter samt Rückfrage, Bankkonto mit altem Abruf, zweite Gesellschaft mit
+    Rolle und Zahl, ZM-Zeitraum gesetzt."""
+    from datetime import date
+
+    from tests.api_hilfe import zaehle
+
+    url = welt.web.umgebung.db["a"]
+    vormonat = (date.today().replace(day=1) - date.resolution).strftime("%Y-%m")
+    gebucht = (
+        "SELECT COUNT(*) FROM buchungssaetze"
+        f" WHERE strftime('%Y-%m', datum) = '{vormonat}'"
+    )
+    assert zaehle(url, gebucht) >= 3
+    assert zaehle(url, "SELECT COUNT(*) FROM zahlungen") == 12
+    lang = "SELECT MAX(LENGTH(verwendungszweck)) FROM zahlungen"
+    assert zaehle(url, lang) >= 100
+    assert zaehle(url, "SELECT COUNT(*) FROM aufgaben WHERE art = 'rueckfrage'") >= 1
+    konfig = welt.web.umgebung.config["a"].read_text(encoding="utf-8")
+    assert "zm_zeitraum: monat" in konfig and "rollen:" in konfig
+    fritz = _mit_wiederherstellungscode(welt, "fritz")
+    freigaben = fritz.get("/freigaben").text
+    assert 'id="ustva-' in freigaben and "Voranmeldung freigeben" in freigaben
+    assert "Zahlungslauf freigeben" in freigaben
+    start = fritz.get("/").text
+    assert "Beta Rahmen KG" in start  # Zahl der zweiten Gesellschaft (Rolle in b)
+    alle = _mit_wiederherstellungscode(welt, "alle")
+    assert "Hausbank" in alle.get("/").text  # Bank-Karte: alter Abruf
+    assert "Zusammenfassende Meldung" in alle.get("/steuern/fristen").text
+    jan = _mit_wiederherstellungscode(welt, "jan")
+    for filter_ in (
+        "an-mich",
+        "an-meine-rolle",
+        "unzugewiesen",
+        "alle",
+        "ueberfaellig",
+    ):
+        seite = jan.get(f"/aufgaben?filter={filter_}").text
+        assert 'href="/aufgaben/' in seite[seite.index("<tbody") :], filter_

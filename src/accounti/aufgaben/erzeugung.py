@@ -37,6 +37,7 @@ from accounti.db.repo_aufgaben import (
     lege_aufgabe_an,
     naechste_aufgaben_nr,
     speichere_kommentar,
+    veraltet,
 )
 from accounti.models.aufgaben import (
     AKTIVE_STATUS,
@@ -88,13 +89,18 @@ def _ereignis(
 
 
 def finde_aufgabe(session: Session, ref: str | int | Aufgabe) -> Aufgabe:
-    """Aufgabe über Nummer (``42``, ``#42``) oder Anfang der ID; sonst AufgabenError."""
-    if isinstance(ref, Aufgabe):
-        ref = str(ref.id)
+    """Aufgabe über Nummer (``42``, ``#42``) oder Anfang der ID; sonst AufgabenError.
+    Eine übergebene Aufgabe muss noch dem gelesenen Stand entsprechen (``version``),
+    sonst AufgabenError aus ``AufgabeVeraltetError`` — eine Änderung seit dem Lesen
+    gälte sonst als gesehen (Gesamtprüfung P2, SI-1)."""
+    suche = str(ref.id) if isinstance(ref, Aufgabe) else ref
     try:
-        return lade_aufgabe(session, ref)
+        aufgabe = lade_aufgabe(session, suche)
+        if isinstance(ref, Aufgabe) and aufgabe.version != ref.version:
+            raise veraltet(aufgabe.nr, aufgabe.status.value)
     except ValueError as fehler:
         raise AufgabenError(str(fehler)) from fehler
+    return aufgabe
 
 
 def _anlegen(session: Session, aufgabe: Aufgabe) -> Aufgabe | None:
@@ -411,7 +417,9 @@ def kommentiere(
         raise AufgabenError(msg)
     aufgabe_id: UUID | None = None
     if aufgabe is not None:
-        gefunden = finde_aufgabe(session, aufgabe)
+        # ein Kommentar überschreibt nichts: auch an einer inzwischen geänderten Aufgabe
+        ref = str(aufgabe.id) if isinstance(aufgabe, Aufgabe) else aufgabe
+        gefunden = finde_aufgabe(session, ref)
         if objekt is not None and objekt != gefunden.objekt:
             msg = (
                 f"Aufgabe #{gefunden.nr} hängt an {gefunden.objekt}, nicht an "

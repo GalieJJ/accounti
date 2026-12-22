@@ -1,0 +1,34 @@
+{#- Steuern: Fristen (/steuern/fristen, Spec A120; Plan P2 D6b, D13, D28; GD 3.8).
+    Art und Zeitraum als Zeilenkopf, Datum mit Verschiebung, Resttage (überfällig =
+    fehler, heute = warn, D3), Stand; „vorbereitet“ und „1 von 2“ verlinken die
+    Freigabe. Nur lesend: keine Knöpfe. -#}
+{% extends "basis.html" %}
+{% block titel %}{{ _("Fristen") }}{% endblock %}
+{% block inhalt %}
+{% import "_komponenten.html" as k with context %}
+<div class="seite">
+<div class="seitenkopf"><h1>{{ _("Fristen") }}</h1><p>{{ _("Alle Steuerfristen der nächsten 12 Monate und alle überfälligen. Fällt ein Fristende auf ein Wochenende oder einen Feiertag, gilt der nächste Werktag.") }}</p></div>
+{% for zeile in meldezeilen %}{{ k.meldezeile("info", _(zeile)) }}{% endfor %}
+{% if eintraege %}
+{% call k.tabelle(_("Steuerfristen der nächsten 12 Monate"), [Spalte(_("Meldung")), Spalte(_("Datum")), Spalte(_("Resttage")), Spalte(_("Stand"))]) %}
+{% for e in eintraege %}
+{% set f = e.frist %}
+{% call k.zeile() %}
+<th role="rowheader" scope="row"><div class="hauptzeile">{{ _(fristart[f.art][0]) if f.art in fristart else f.bezeichnung }}</div><div class="neben">{{ f.zeitraum | zeitraum }}</div></th>
+{%- call k.zelle(_("Datum")) %}<div><time datetime="{{ f.faellig_am.isoformat() }}">{{ f.faellig_am | datum }}</time>{% if f.verschoben %}<div class="neben">{{ _("gesetzlich %(datum)s · %(grund)s", datum=f.gesetzlich | datum_kurz, grund=_(grund_text[f.grund]) if f.grund in grund_text else f.grund) }}</div>{% endif %}</div>{% endcall %}
+{%- call k.zelle(_("Resttage")) %}<div>{% if e.stufe.name == "UEBERFAELLIG" %}{{ k.status("fehler", _("überfällig")) }} {{ ngettext("seit %(num)s Tag", "seit %(num)s Tagen", -e.resttage) }}{% elif e.stufe.name == "HEUTE" %}{{ k.status("warn", _("heute fällig")) }}{% elif e.resttage == 0 %}{{ _("heute") }}{% elif e.resttage < 0 %}{{ ngettext("vor %(num)s Tag", "vor %(num)s Tagen", -e.resttage) }}{% else %}{{ ngettext("in %(num)s Tag", "in %(num)s Tagen", e.resttage) }}{% endif %}</div>{% endcall %}
+{%- call k.zelle(_("Stand")) %}<div>
+{%- set art, wort = stand_text[e.stand.value] -%}
+{%- if e.ziel and e.berichtigung is none %}<a href="{{ e.ziel }}">{{ k.status(art, _(wort)) }}</a>{% else %}{{ k.status(art, _(wort)) }}{% endif %}
+{%- if e.berichtigung is not none %}{% set b_art, b_wort = stand_text[e.berichtigung.value] %} {% if e.ziel %}<a href="{{ e.ziel }}">{{ k.status(b_art, _("Berichtigung: %(stand)s", stand=_(b_wort))) }}</a>{% else %}{{ k.status(b_art, _("Berichtigung: %(stand)s", stand=_(b_wort))) }}{% endif %}{% endif %}
+{%- if e.erste_person %}<div class="neben">{{ _("freigegeben von %(person)s", person=e.erste_person) }}</div>{% endif %}
+</div>{% endcall %}
+{% endcall %}
+{% endfor %}
+{% endcall %}
+<p class="neben">{{ _("Die Übermittlung an ELSTER bleibt in der Befehlszeile.") }}</p>
+{% else %}
+{{ k.leer(_("Keine Steuerfristen in den nächsten 12 Monaten."), aktion_text=_("Wie Steuerfristen entstehen"), aktion_href="/hilfe/steuern#fristen", symbol="calendar") }}
+{% endif %}
+</div>
+{% endblock %}

@@ -18,7 +18,8 @@
 // mit Textabständen); Runde 2 je Breite (z. B. --breiten 1920,1440,1280,1024,390,320) ohne
 // und mit Textabständen „abschnitt“ (nichts abgeschnitten, scrollende Rahmen bedienbar,
 // jedes Bedienelement anklickbar, Seitentitel im Kopf ganz); --ablaeufe dazu AK7, AK8,
-// AK45, AK53 und AK54. --vergleich legt Bilder der
+// AK45, AK53 und AK54, für P2 AK101, AK63 (Handy), AK43 (Tastatur) und
+// das gescheiterte Nachladen der Prüfregeln (Gesamtprüfung N-1). --vergleich legt Bilder der
 // Anwendung neben die Referenzbilder aus leinwand.mjs (ergebnisse/<datum>-vergleich.html).
 // Ergebnis: ergebnisse/<datum>-<browser>.json; Rückgabewert 1 bei einem Befund.
 import { chromium, firefox } from 'playwright';
@@ -367,7 +368,14 @@ async function bewegung(seite) {
 async function ariaTabelle(seite) {
   const t = seite.locator('main table').first();
   if ((await t.count()) === 0) return { ok: true, tabelle: false };
+  // eine zugeklappte Tabelle (Aufklapper, P2 Schritt 13) für die Messung aufklappen
+  const zu = await t.evaluate((e) => {
+    const d = e.closest('details:not([open])');
+    if (d) d.open = true;
+    return Boolean(d);
+  });
   const schnapp = await t.ariaSnapshot();
+  if (zu) await t.evaluate((e) => { e.closest('details').open = false; });
   return { ok: /- row/.test(schnapp) && /- cell/.test(schnapp), auszug: schnapp.slice(0, 160) };
 }
 
@@ -731,6 +739,212 @@ async function ak54(browser, welt, name, arbeitsflaeche) {
 
 const TASTATUR = new Set(['/pruefen', '/pruefen/{buchung_id:uuid}', '/konto']);
 
+// --- P2 (Plan P2, Schritt 17) ------------------------------------------------------------
+// AK101: 390 × 844 mit grobem Zeiger — Zusammenfassung, Codefeld und Hauptknopf der ersten
+// Karte auf /freigaben im ersten Bild (über der unteren Leiste), Knopf ≥ 44 px und so breit
+// wie der Karteninhalt.
+async function ak101(browser, welt, stand) {
+  const kontext = await browser.newContext({ storageState: stand, viewport: { width: 390, height: 844 }, hasTouch: true });
+  const seite = await kontext.newPage();
+  // nach dem Nachladen der Prüfregeln (Prüfung D, D-1): der Endzustand der Karte zählt
+  await seite.goto(`${welt.basis}/freigaben`, { waitUntil: 'networkidle' });
+  const m = await seite.evaluate(() => {
+    const karte = document.querySelector('main .karte');
+    if (!karte) return { karte: null };
+    const r = (e) => (e ? e.getBoundingClientRect().toJSON() : null);
+    const zusammenfassung = [karte.querySelector('.karte-kopf'), karte.querySelector(':scope > .angaben, :scope > dl')].filter(Boolean);
+    const knopf = karte.querySelector('form button[type=submit].knopf-primaer');
+    const leiste = document.querySelector('body > .untere-leiste');
+    const cs = getComputedStyle(karte);
+    const b = karte.getBoundingClientRect();
+    return {
+      karte: karte.id,
+      zusammenfassung: zusammenfassung.map(r),
+      code: r(karte.querySelector('input[name=einmalcode]')),
+      knopf: r(knopf),
+      knopfText: knopf?.textContent.trim(),
+      unten: Math.min(window.innerHeight, leiste ? leiste.getBoundingClientRect().top : Infinity),
+      innen: b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth),
+      grob: matchMedia('(pointer: coarse)').matches,
+    };
+  });
+  await kontext.close();
+  if (!m.karte || !m.knopf || !m.code) return { ok: false, ...m };
+  const befunde = [
+    { name: 'Zusammenfassung im ersten Bild', ok: m.zusammenfassung.every((z) => z.bottom <= m.unten + 0.5) },
+    { name: 'Codefeld im ersten Bild', ok: m.code.bottom <= m.unten + 0.5 },
+    { name: 'Knopf im ersten Bild', ok: m.knopf.bottom <= m.unten + 0.5, wert: `${Math.round(m.knopf.top)}–${Math.round(m.knopf.bottom)} / ${Math.round(m.unten)}` },
+    { name: 'Knopf ≥ 44 px', ok: m.knopf.height + 0.5 >= 44, wert: Math.round(m.knopf.height) },
+    { name: 'Knopf so breit wie der Karteninhalt', ok: Math.abs(m.knopf.width - m.innen) <= 1, wert: `${Math.round(m.knopf.width)}/${Math.round(m.innen)}` },
+  ];
+  return { ok: befunde.every((x) => x.ok), karte: m.karte, knopfText: m.knopfText, grob: m.grob, befunde };
+}
+
+// Gesamtprüfung P2, N-1: Zwei USt-VA-Karten laden die Befunde der Prüfregeln nacheinander;
+// scheitert der erste Abruf (500, 503, Netzabbruch), sagt es seine Karte dauerhaft — auch
+// nachdem der zweite gelaufen ist —, mit dem Link auf dieselben Befunde. Einen schon
+// sichtbaren #netzhinweis (Fehler einer anderen Aktion) blendet das Nachladen nicht aus.
+async function nachladenGescheitert(browser, welt, stand) {
+  const befunde = [];
+  for (const art of [500, 503, 'abbruch']) {
+    const kontext = await browser.newContext({ storageState: stand });
+    const seite = await kontext.newPage();
+    let abrufe = 0;
+    await seite.route(/\/pruefregeln$/, async (r) => {
+      abrufe += 1;
+      if (abrufe > 1) return r.continue();
+      // ein Hinweis, der schon da steht, bevor der zweite Abruf startet
+      await seite.waitForSelector('#netzhinweis', { state: 'attached' });
+      await seite.evaluate(() => { document.getElementById('netzhinweis').hidden = false; });
+      return art === 'abbruch' ? r.abort() : r.fulfill({ status: art, body: 'x' });
+    });
+    await seite.goto(`${welt.basis}/freigaben`, { waitUntil: 'networkidle' });
+    const m = await seite.evaluate(() => ({
+      karten: [...document.querySelectorAll('.nachladen')].map((e) => ({ text: e.innerText.replace(/\s+/g, ' ').trim(), links: [...e.querySelectorAll('a')].filter((a) => a.getClientRects().length).length })),
+      hinweis: !document.getElementById('netzhinweis').hidden,
+    }));
+    await kontext.close();
+    const [erste, zweite] = m.karten;
+    const satz = 'Befunde der Prüfregeln nicht geladen';
+    befunde.push(
+      { name: `${art}: zwei Karten, zwei Abrufe`, ok: m.karten.length === 2 && abrufe === 2, wert: `${m.karten.length}/${abrufe}` },
+      { name: `${art}: erste Karte nennt den Fehler`, ok: !!erste?.text.includes(satz) && erste.links === 1, wert: erste?.text.slice(0, 120) },
+      { name: `${art}: zweite Karte nicht`, ok: !!zweite && !zweite.text.includes(satz), wert: zweite?.text.slice(0, 60) },
+      { name: `${art}: anderer Hinweis bleibt`, ok: m.hinweis },
+    );
+  }
+  return { ok: befunde.every((x) => x.ok), befunde };
+}
+
+// AK63 (Teil Handy): Hauptaktion jeder Karte auf / bei 390 px — Knopf und Navigationslink
+// im Kartenfuß volle Breite und ≥ 44 px (D2a, F7)
+async function ak63handy(browser, welt, stand) {
+  const kontext = await browser.newContext({ storageState: stand, viewport: { width: 390, height: 844 }, hasTouch: true });
+  const seite = await kontext.newPage();
+  await seite.goto(`${welt.basis}/`);
+  const aktionen = await seite.evaluate(() => [...document.querySelectorAll('main .karte')].map((karte) => {
+    const cs = getComputedStyle(karte);
+    const b = karte.getBoundingClientRect();
+    const innen = b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    return [...karte.querySelectorAll('.karte-fuss .knopf, .karte-fuss .karte-aktion')].map((e) => {
+      const r = e.getBoundingClientRect();
+      return { karte: karte.id || karte.querySelector('.karte-titel')?.textContent.trim().slice(0, 30), text: e.textContent.trim().slice(0, 30), breite: Math.round(r.width), innen: Math.round(innen), hoehe: Math.round(r.height) };
+    });
+  }).flat());
+  await kontext.close();
+  const fehler = aktionen.filter((a) => Math.abs(a.breite - a.innen) > 1 || a.hoehe < 44);
+  return { ok: aktionen.length > 0 && fehler.length === 0, anzahl: aktionen.length, fehler };
+}
+
+// AK43, Teil 1: nur Tastatur (Tab, Umschalt+Tab, Enter, Leertaste) — Aufgabe zuweisen,
+// kommentieren, erledigen; Lauf und USt-VA mit Code freigeben; „Beträge verbergen“;
+// Gesellschaft über eine Zahl wechseln. Je Schritt: Ziel erreicht, :focus-visible, keine
+// Falle (Umschalt+Tab verlässt das Ziel, Tab kehrt zurück) und die Reihenfolge der
+// Fokusziele auf dem Weg (Prüfung D, D-8): in Dokumentreihenfolge, ohne positiven
+// tabindex, und in `main` in Lesereihenfolge — das nächste Ziel liegt nicht höher als das
+// vorige, außer es steht rechts daneben (nächste Spalte); Toleranz 4 px.
+const LESE_TOLERANZ = 4;
+
+function lesereihenfolge(weg) {
+  const verstoesse = [];
+  for (let i = 1; i < weg.length; i += 1) {
+    const a = weg[i - 1];
+    const b = weg[i];
+    if (b.index <= a.index) verstoesse.push({ von: a.text, nach: b.text, grund: 'gegen die Dokumentreihenfolge' });
+    if (b.tabindex > 0) verstoesse.push({ nach: b.text, grund: `tabindex ${b.tabindex}` });
+    if (a.main && b.main && b.y < a.y - LESE_TOLERANZ && b.x < a.rechts - LESE_TOLERANZ) {
+      verstoesse.push({ von: `${a.text} (${a.x}/${a.y})`, nach: `${b.text} (${b.x}/${b.y})`, grund: 'nach oben links' });
+    }
+  }
+  return verstoesse;
+}
+
+async function tabBis(seite, selektor, text = '', max = 200) {
+  const weg = [];
+  for (let i = 1; i <= max; i += 1) {
+    await seite.keyboard.press('Tab');
+    const info = await seite.evaluate(([sel, t]) => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return null;
+      const r = e.getBoundingClientRect();
+      return {
+        passt: e.matches(sel) && (!t || (e.textContent || '').includes(t)),
+        sichtbar: e.matches(':focus-visible'),
+        text: (e.textContent || e.id || e.name || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+        index: [...document.querySelectorAll('*')].indexOf(e),
+        tabindex: e.tabIndex,
+        main: Boolean(e.closest('main')),
+        x: Math.round(r.left + window.scrollX),
+        y: Math.round(r.top + window.scrollY),
+        rechts: Math.round(r.right + window.scrollX),
+      };
+    }, [selektor, text]);
+    if (info) weg.push(info);
+    if (info?.passt) {
+      await seite.keyboard.press('Shift+Tab');
+      const weg2 = await seite.evaluate(([sel, t]) => { const e = document.activeElement; return !(e && e.matches(sel) && (!t || (e.textContent || '').includes(t))); }, [selektor, text]);
+      await seite.keyboard.press('Tab');
+      const zurueck = await seite.evaluate(([sel]) => document.activeElement?.matches(sel) ?? false, [selektor]);
+      const reihenfolge = lesereihenfolge(weg);
+      return { ziel: selektor + (text ? ` „${text}“` : ''), tabs: i, sichtbar: info.sichtbar, falle: !(weg2 && zurueck), reihenfolge: reihenfolge.length ? reihenfolge : 'ok', ok: info.sichtbar && weg2 && zurueck && reihenfolge.length === 0 };
+    }
+  }
+  return { ziel: selektor + (text ? ` „${text}“` : ''), tabs: max, ok: false, fehler: 'nicht erreicht' };
+}
+
+async function neuerCode(daten) {
+  // jeder Code nur einmal je Person: auf das nächste 30-s-Fenster warten
+  await new Promise((r) => setTimeout(r, 30_000 - (Date.now() % 30_000) + 500));
+  return totp(daten.geheimnis);
+}
+
+async function ak43p2(browser, welt) {
+  const daten = welt.benutzer.alle;
+  const kontext = await browser.newContext({ storageState: await anmelden(browser, welt.basis, 'alle', daten) });
+  const seite = await neueSeite(kontext);
+  const schritte = [];
+  // waitForLoadState allein kehrt sofort zurück (Zustand schon erreicht): auf die Antwort des
+  // POST warten, dann auf das Laden bzw. den Tausch durch htmx
+  const nach = async (taste) => {
+    const antwort = seite.waitForResponse((r) => r.request().method() === 'POST', { timeout: 30_000 });
+    await seite.keyboard.press(taste);
+    await antwort;
+    await seite.waitForLoadState('load');
+    await seite.waitForTimeout(400);
+  };
+  const schritt = async (name, selektor, text = '') => { const s = { name, ...(await tabBis(seite, selektor, text)) }; schritte.push(s); return s.ok; };
+  // Beträge zuerst: der Schalter steht nur, solange die Übersicht Beträge zeigt (offener Lauf)
+  await seite.goto(`${welt.basis}/`);
+  if (await schritt('Beträge verbergen', 'form[action="/konto/vorlieben"] button', 'Beträge verbergen')) await nach('Enter');
+  schritte.push({ name: 'Beträge verborgen', ok: (await seite.content()).includes('Beträge zeigen') && !(await seite.locator('main').innerText()).includes('4.489,10') });
+  if (await schritt('Beträge zeigen', 'form[action="/konto/vorlieben"] button', 'Beträge zeigen')) await nach('Enter');
+  schritte.push({ name: 'Beträge wieder sichtbar', ok: (await seite.locator('main').innerText()).includes('Beträge verbergen') });
+  await seite.goto(`${welt.basis}/aufgaben/3`);
+  if (await schritt('Mir zuweisen', 'form[action$="/zuweisen"] button')) await nach('Enter');
+  if (await schritt('Kommentarfeld', '#kommentar-text')) await seite.keyboard.type('Per Tastatur kommentiert');
+  if (await schritt('Kommentieren', 'form[action$="/kommentieren"] button')) await nach('Enter');
+  if (await schritt('Erledigt … öffnen', 'summary', 'Erledigt')) await seite.keyboard.press('Enter');
+  if (await schritt('Begründung', '#erledigen-text')) await seite.keyboard.type('Abgestimmt');
+  if (await schritt('Als erledigt melden', 'form[action$="/erledigen"] button')) await nach('Enter');
+  const aufgabe = await seite.locator('main').innerText();
+  schritte.push({ name: 'Aufgabe kommentiert und erledigt', ok: aufgabe.includes('Per Tastatur kommentiert') && /[Ee]rledigt/.test(aufgabe) && !(await seite.locator('form[action$="/erledigen"]').count()) });
+  await seite.goto(`${welt.basis}/freigaben`);
+  if (await schritt('Code des Laufs', 'input[id^="einmalcode-lauf-"]')) await seite.keyboard.type(await neuerCode(daten));
+  if (await schritt('Zahlungslauf freigeben', 'form[action^="/freigaben/zahlungslauf/"] button[type=submit]', 'Zahlungslauf freigeben')) await nach('Enter');
+  schritte.push({ name: 'Lauf freigegeben', ok: (await seite.locator('h1').first().innerText()).includes('Ergebnis') });
+  await seite.goto(`${welt.basis}/freigaben`);
+  if (await schritt('Code der USt-VA', 'input[id^="einmalcode-ustva-"]')) await seite.keyboard.type(await neuerCode(daten));
+  if (await schritt('Voranmeldung freigeben', 'form[action="/freigaben/ustva"] button[type=submit]', 'Voranmeldung freigeben')) await nach('Enter');
+  schritte.push({ name: 'USt-VA freigegeben', ok: (await seite.locator('h1').first().innerText()).includes('Ergebnis') });
+  await seite.goto(`${welt.basis}/`);
+  if (await schritt('Zahl der Gesellschaft b', 'li[data-gesellschaft="b"] button[value="/pruefen"]')) await nach('Enter');
+  const kuerzel = await seite.evaluate(() => document.querySelector('.kopf-gesellschaft')?.dataset.gesellschaft);
+  schritte.push({ name: 'in Gesellschaft b auf /pruefen', ok: kuerzel === 'b' && new URL(seite.url()).pathname === '/pruefen', wert: kuerzel });
+  // der Wechsel gilt nur für diese Sitzung; fritz (AK101 ohne Lauf) bleibt in a
+  await kontext.close();
+  return { ok: schritte.every((x) => x.ok), schritte };
+}
+
 // Abläufe einmal je Lauf (--ablaeufe): AK7 (jan: zwei Gesellschaften), AK8, AK45, AK53,
 // AK54 (gibt den Vorschlag der Welt frei), zuletzt der Rückweg (Runde 2)
 async function ablaeufe(browser, welt) {
@@ -749,6 +963,14 @@ async function ablaeufe(browser, welt) {
   liste.push(eintrag('ak53', await sicher(() => ak53(browser, welt, 'alle'))));
   liste.push(eintrag('ak54', await sicher(() => ak54(browser, welt, 'alle', flaeche))));
   liste.push(eintrag('rueckweg', await sicher(() => rueckweg(browser, welt, 'alle'))));
+  // P2: AK101 mit Lauf, AK63 (Handy), AK43 Teil 1 (gibt Lauf und eine USt-VA frei), dann
+  // AK101 ohne Lauf (erste Karte ist die USt-VA)
+  const fritz = await anmelden(browser, welt.basis, 'fritz', welt.benutzer.fritz);
+  liste.push(eintrag('ak101 mit Lauf', await sicher(() => ak101(browser, welt, fritz))));
+  liste.push(eintrag('Prüfregeln nicht geladen', await sicher(() => nachladenGescheitert(browser, welt, fritz))));
+  liste.push(eintrag('ak63 Handy', await sicher(() => ak63handy(browser, welt, stand))));
+  liste.push(eintrag('ak43 Tastatur P2', await sicher(() => ak43p2(browser, welt))));
+  liste.push(eintrag('ak101 ohne Lauf', await sicher(() => ak101(browser, welt, fritz))));
   for (const e of liste) process.stdout.write(e.ok ? '.' : 'F');
   return liste;
 }
@@ -816,7 +1038,7 @@ async function main() {
               if (/Content[ -]Security[ -]Policy|Refused to/i.test(m.text())) konsole.push(m.text());
             });
             seite.on('pageerror', (e) => konsole.push(`Fehler: ${e.message}`));
-            const antwort = await seite.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+            const antwort = await seite.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
             eintrag.status = antwort?.status();
             const fenster = await seite.evaluate(() => window.innerWidth);
             if (fenster !== breite) throw new Error(`Fenster ${fenster} statt ${breite} px`);
@@ -849,7 +1071,7 @@ async function main() {
                 const z = await umgangen.newPage();
                 await z.setViewportSize(viewport);
                 await z.emulateMedia({ colorScheme });
-                await z.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+                await z.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
                 eintrag.messungen.abschnitt_abstand = await abschnitt(z, true);
                 await z.close();
               }
@@ -865,7 +1087,7 @@ async function main() {
               const p = await umgangen.newPage();
               await p.setViewportSize(viewport);
               await p.emulateMedia({ colorScheme });
-              await p.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await p.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak2 = await MESSUNGEN.ak2(p, { axe });
               await p.close();
             }
@@ -874,7 +1096,7 @@ async function main() {
               const t = await normal.newPage();
               await t.setViewportSize(viewport);
               await t.emulateMedia({ colorScheme });
-              await t.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await t.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak55 = await tastatur(t);
               await t.close();
             }
@@ -882,7 +1104,7 @@ async function main() {
             if (grob && breite === 390 && !auslassen.has('seite')) {
               const g = await grob.newPage();
               await g.emulateMedia({ colorScheme });
-              await g.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await g.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ziele_grob = await zielgroessen(g, 44);
               await g.close();
             }
@@ -891,7 +1113,7 @@ async function main() {
               const z = await umgangen.newPage();
               await z.setViewportSize({ width: 640, height: 400 });
               await z.emulateMedia({ colorScheme });
-              await z.goto(welt.basis + s.pfad, { waitUntil: 'load' });
+              await z.goto(welt.basis + s.pfad, { waitUntil: 'networkidle' });
               eintrag.messungen.ak56 = await zoom(z);
               await z.close();
             }
@@ -905,8 +1127,9 @@ async function main() {
       await umgangen.close();
       if (grob) await grob.close();
     }
-    if (opt.ablaeufe) ergebnisse.push(...(await ablaeufe(browser, welt)));
+    // der Bildvergleich vor den Abläufen: sie geben Lauf und Voranmeldung frei (D-2)
     if (opt.vergleich) await vergleich(browser, welt, opt.vergleich, tag, benutzer[0]);
+    if (opt.ablaeufe) ergebnisse.push(...(await ablaeufe(browser, welt)));
   } finally {
     await browser.close();
   }
@@ -927,12 +1150,16 @@ const VERGLEICH = [
   { pfad: '/muster', breite: 1440, themen: ['beide'], leinwand: 'Bausteine', satz: 'P1: alle Komponenten der Zeichenfläche, hell und dunkel nebeneinander, dazu die Ergänzungen aus L9.' },
   { pfad: '/muster?theme=hell', breite: 390, themen: ['hell'], leinwand: 'Bausteine', satz: 'P1: ein Rahmen im echten Gerüst bei 390 px.' },
   { pfad: '/muster?theme=dunkel', breite: 390, themen: ['dunkel'], leinwand: 'Bausteine', satz: 'P1: ein Rahmen im echten Gerüst bei 390 px.' },
-  { pfad: '/', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Main', satz: 'P1: Gerüst, Seitenleiste, Kennzahl-Karten; die sechs Karten „Heute zu tun“ bringt P2.' },
-  { pfad: '/', breite: 390, themen: ['hell', 'dunkel'], leinwand: 'Handy-Uebersicht', satz: 'P1: schmaler Kopf und untere Leiste; Karten mit Daten P2.' },
+  { pfad: '/', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Main', satz: 'P2: Begrüßung, Karten „Heute zu tun“ nach Stufe, Erledigt-Zeile, „In anderen Gesellschaften“; Abweichungen LA3–LA9, LA15–LA18, LA20, LA26–LA28, LA31.' },
+  { pfad: '/', breite: 390, themen: ['hell', 'dunkel'], leinwand: 'Handy-Uebersicht', satz: 'P2: Karten untereinander, Hauptaktion volle Breite (LA26); sonst wie Main.' },
   { pfad: '/pruefen', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Pruefen-Liste', satz: 'P1: Reiter und Tabelle in der Optik der Leinwand; Gruppen, Auswahl und Sammelleiste P3.' },
   { pfad: '/pruefen', breite: 390, themen: ['hell', 'dunkel'], leinwand: 'Handy-Pruefen', satz: 'P1: Tabelle als Karten; geteilte Reiter und Aktionsleiste P3.' },
-  { pfad: '/freigaben', breite: 390, themen: ['hell'], leinwand: 'Handy-Freigaben', satz: 'P1: Karte je Lauf mit Codefeld; Aufklapper und USt-VA-Karte P2.' },
-  { pfad: '/menue', breite: 390, themen: ['hell'], leinwand: 'Handy-Mehr', satz: 'P1 vollständig.' },
+  // als fritz (Freigaberecht): mit Codefeld und Knopf wie die Leinwand (Prüfung D, D-2)
+  { pfad: '/freigaben', breite: 1440, themen: ['hell', 'dunkel'], benutzer: 'fritz', leinwand: 'Freigaben', satz: 'P2, als fritz (Freigaberecht): Karten in allen Breiten (LA11), Codefeld statt Modaldialog (LA10), Stand je Karte statt eigenem Abschnitt (LA23), Prüfsumme als Satz (LA24, LA25); Befunde der Prüfregeln nachgeladen (D-1).' },
+  { pfad: '/freigaben', breite: 390, themen: ['hell'], benutzer: 'fritz', leinwand: 'Handy-Freigaben', satz: 'P2, als fritz (Freigaberecht): Lauf- und USt-VA-Karte mit gleichem Markup wie breit, Codefeld und Knopf (LA14); Angaben als Paare (N1).' },
+  { pfad: '/aufgaben', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Aufgaben', satz: 'P2: eigener Bereich, Freigaben nicht als Reiter (LA1, LA2), Filter in der Reihenfolge der Spec (LA21), Kommentar ohne Rückfrage-Haken (LA22).' },
+  { pfad: '/aufgaben', breite: 390, themen: ['hell'], leinwand: 'Handy-Aufgaben', satz: 'P2: Kartenstapel, Filter umbrechend statt abgeschnitten, ohne Rückpfeil und roten Rand (LA13).' },
+  { pfad: '/menue', breite: 390, themen: ['hell'], leinwand: 'Handy-Mehr', satz: 'P1 vollständig; P2: „Steuern“ führt auf die Fristenliste (LA19), „Aufgaben“ dazu.' },
   { vorlage: '/pruefen/{buchung_id:uuid}', breite: 1440, themen: ['hell', 'dunkel'], leinwand: 'Pruefen-Arbeitsflaeche', satz: 'P1: Positionszeile, Beleg | Vorschlag-Karte und Aktionen im Gerüst; drei Schritte, Tasten 1–3 und Fokusmodus P3.' },
   { vorlage: '/pruefen/{buchung_id:uuid}', breite: 390, themen: ['hell'], leinwand: 'Handy-Pruefen', satz: 'P1: Arbeitsfläche untereinander mit unterer Leiste; Aktionsleiste und geteilte Reiter P3.' },
 ];
@@ -940,31 +1167,40 @@ const VERGLEICH = [
 async function vergleich(browser, welt, leinwandOrdner, tag, name) {
   const ordner = path.join(opt.ziel, `${tag}-vergleich`);
   mkdirSync(ordner, { recursive: true });
-  const stand = await anmelden(browser, welt.basis, name, welt.benutzer[name]);
-  const kontext = await browser.newContext({ storageState: stand });
+  // je Person ein Kontext (Eintrag mit „benutzer“, sonst die erste der Probe; D-2)
+  const kontexte = new Map();
+  const kontextFuer = async (wer) => {
+    if (!kontexte.has(wer)) {
+      const stand = await anmelden(browser, welt.basis, wer, welt.benutzer[wer]);
+      kontexte.set(wer, await browser.newContext({ storageState: stand }));
+    }
+    return kontexte.get(wer);
+  };
   const zeilen = [];
   for (const eintrag of VERGLEICH) {
     const v = eintrag.vorlage ? { ...eintrag, pfad: welt.seiten.find((s) => s.vorlage === eintrag.vorlage).pfad } : eintrag;
+    const wer = v.benutzer ?? name;
+    const kontext = await kontextFuer(wer);
     for (const thema of v.themen) {
       const seite = await kontext.newPage();
       await seite.setViewportSize({ width: v.breite, height: HOEHEN[v.breite] ?? 900 });
       await seite.emulateMedia({ colorScheme: thema === 'dunkel' ? 'dark' : 'light' });
-      const antwort = await seite.goto(welt.basis + v.pfad);
+      const antwort = await seite.goto(welt.basis + v.pfad, { waitUntil: 'networkidle' });
       const bild = `${datei(v.pfad)}-${v.breite}-${thema}.png`;
       if (antwort?.status() === 200) await seite.screenshot({ path: path.join(ordner, bild), fullPage: true });
       await seite.close();
       const referenzen = (thema === 'beide' ? ['hell', 'dunkel'] : [thema])
         .map((t) => path.resolve(leinwandOrdner, `${v.leinwand}-${t}.png`))
         .filter((p) => existsSync(p));
-      zeilen.push({ ...v, thema, bild: antwort?.status() === 200 ? bild : null, status: antwort?.status(), referenzen });
+      zeilen.push({ ...v, wer, thema, bild: antwort?.status() === 200 ? bild : null, status: antwort?.status(), referenzen });
     }
   }
-  await kontext.close();
+  for (const k of kontexte.values()) await k.close();
   const html = ['<!doctype html><meta charset="utf-8"><title>Vergleich Leinwand – Umsetzung</title>',
     '<style>body{font-family:system-ui;margin:24px}figure{margin:0}img{max-width:100%;border:1px solid #ccc}.paar{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0 48px}</style>',
     `<h1>Leinwand | Umsetzung (${tag})</h1>`];
   for (const z of zeilen) {
-    html.push(`<h2>${z.pfad} · ${z.breite} px · ${z.thema}</h2><p>${z.satz}</p><div class="paar"><figure>`);
+    html.push(`<h2>${z.pfad} · ${z.breite} px · ${z.thema} · als ${z.wer}</h2><p>${z.satz}</p><div class="paar"><figure>`);
     for (const r of z.referenzen) html.push(`<img src="${pathToFileURL(r).href}" alt="Leinwand ${z.leinwand}">`);
     html.push(`<figcaption>Leinwand: ${z.leinwand}</figcaption></figure><figure>`);
     html.push(z.bild ? `<img src="${z.bild}" alt="Umsetzung ${z.pfad}">` : `<p>nicht vorhanden (Status ${z.status})</p>`);

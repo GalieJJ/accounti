@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from accounti.db.repo_elster import (
     lade_freigaben,
-    lade_uebermittlungen,
+    lade_uebermittlungen_kurz,
     speichere_freigabe,
 )
 from accounti.einstellungen.leser import (
@@ -43,7 +43,7 @@ from accounti.einstellungen.leser import (
     EinstellungsquelleFehlt,
     datenbank_version,
 )
-from accounti.models.elster import Freigabe, Meldeart, Modus
+from accounti.models.elster import Freigabe, Meldeart, Modus, UebermittlungKurz
 from accounti.steuer.plausibilitaet import Befund, Schweregrad
 from accounti.zahlung.freigabe import betriebssystem_benutzer
 
@@ -53,6 +53,11 @@ if TYPE_CHECKING:
 
 class FreigabeError(RuntimeError):
     """Die Freigabe ist so nicht möglich."""
+
+
+class InhaltGeaendertError(FreigabeError):
+    """Die Werte sind nicht mehr die gesehenen (``gesehen``, A126) — nichts
+    geschrieben."""
 
 
 # Vermerk in den Hinweisen einer Freigabe mit Vier-Augen-Prinzip (A125). Gesehene
@@ -164,12 +169,24 @@ def gib_frei(
     jetzt: datetime | None = None,
     *,
     vier_augen: bool,
+    gesehen: str | None = None,
 ) -> Freigabe:
-    """Gibt die Voranmeldung frei; Fehler-Befunde sperren die Freigabe."""
+    """Gibt die Voranmeldung frei; Fehler-Befunde sperren die Freigabe.
+
+    ``gesehen``: der Werte-Hash, den die freigebende Person gesehen hat (``ustva
+    --json``, die Karte im Browser). Weicht er von den Werten jetzt ab, folgt
+    ``InhaltGeaendertError`` vor jedem Schreiben (A126, P2 D9)."""
+    daten = ustva_inhalt(v)
+    if gesehen is not None and inhalt_hash(daten) != gesehen:
+        raise InhaltGeaendertError(
+            f"Umsatzsteuer-Voranmeldung {v.zeitraum} hat sich seit der Anzeige "
+            "geändert — bitte neu anzeigen (accounti ustva --period "
+            f"{v.zeitraum}) und erneut prüfen"
+        )
     return speichere(
         session,
         Meldeart.USTVA,
-        ustva_inhalt(v),
+        daten,
         von,
         v.befunde,
         jetzt,
@@ -194,7 +211,9 @@ def speichere(
     fehler = [b.text for b in befunde if b.schweregrad is Schweregrad.FEHLER]
     if fehler:
         raise FreigabeError(f"Freigabe gesperrt: {'; '.join(fehler)}")
-    gesehen = [
+    # die gesehenen Hinweise und Warnungen — nicht zu verwechseln mit dem gesehenen
+    # Werte-Hash (``gib_frei(gesehen=)``)
+    hinweise_gesehen = [
         f"{b.schweregrad.value}: {b.text}"
         for b in befunde
         if b.schweregrad is not Schweregrad.FEHLER
@@ -207,7 +226,7 @@ def speichere(
             raise FreigabeError(
                 f"{von.strip()} hat bereits freigegeben — {ZWEITE_FEHLT}"
             )
-        gesehen.append(ZWEITE_PERSON if bisher else ERSTE_FREIGABE)
+        hinweise_gesehen.append(ZWEITE_PERSON if bisher else ERSTE_FREIGABE)
     freigabe = Freigabe(
         zeitpunkt=jetzt or datetime.now(),
         art=art,
@@ -215,7 +234,7 @@ def speichere(
         inhalt_hash=inhalt_hash(daten),
         werte=json.dumps(daten["werte"], ensure_ascii=False),
         freigegeben_von=von.strip(),
-        hinweise=json.dumps(gesehen, ensure_ascii=False),
+        hinweise=json.dumps(hinweise_gesehen, ensure_ascii=False),
     )
     speichere_freigabe(session, freigabe)
     return freigabe
@@ -273,11 +292,23 @@ def unverbrauchte(session: Session, art: Meldeart, zeitraum: str) -> list[Freiga
     """Freigaben, die noch keine Abgabe getragen haben (D19, N15): Eine erfolgreiche
     Abgabe im Echtmodus verbraucht die genutzte Freigabe und jede derselben Werte bis
     zu ihrem Zeitpunkt — mit und ohne Vier-Augen-Prinzip."""
-    alle = lade_freigaben(session, art, zeitraum)
+    return _unverbrauchte(
+        lade_freigaben(session, art, zeitraum),
+        lade_uebermittlungen_kurz(session, art, zeitraum),
+    )
+
+
+def _unverbrauchte(
+    freigaben: Sequence[Freigabe], echte: Sequence[UebermittlungKurz]
+) -> list[Freigabe]:
+    """``unverbrauchte`` ohne Datenbank — dieselbe Regel für Abgabe und Meldestand
+    (Baustein 10c P2, D7). ``echte``: das Protokoll (zählt nur im Echtmodus); der Hash
+    einer Freigabe enthält Art und Zeitraum."""
+    alle = list(freigaben)
     nach_id = {f.id: f for f in alle}
     verbraucht: set[UUID] = set()
-    for u in lade_uebermittlungen(session, art, zeitraum, Modus.ECHT):
-        if not u.erfolgreich or u.freigabe_id is None:
+    for u in echte:
+        if u.modus is not Modus.ECHT or not u.erfolgreich or u.freigabe_id is None:
             continue
         verbraucht.add(u.freigabe_id)
         genutzt = nach_id.get(u.freigabe_id)

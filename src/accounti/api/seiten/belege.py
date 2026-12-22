@@ -143,7 +143,7 @@ async def tiff_seite(
 ) -> Response:
     from accounti.api.seiten.pruefen import ascii_zahl
 
-    # Seitennummer nur aus ASCII-Ziffern, höchstens 18 Stellen — der Konverter
+    # Seitennummer nur aus ASCII-Ziffern (``ascii_zahl``) — der Konverter
     # ``{n:int}`` gab mit mehr als 4300 Ziffern 500, vor der Anmeldung (Runde 3)
     seite_nr = ascii_zahl(n)
     if seite_nr is None:

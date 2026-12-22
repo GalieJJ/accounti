@@ -1,6 +1,8 @@
+import io
 from pathlib import Path
 
 import pytest
+from pypdf import PdfWriter
 
 from accounti.belege.erkennung import (
     ErkennungError,
@@ -111,6 +113,18 @@ def test_ohne_ocr_engine_ist_scan_ein_fehler():
     roh = _roh(b"\xff\xd8\xff\xe0FOTO", "foto.jpg")
     with pytest.raises(ErkennungError, match="OCR"):
         hole_text(roh, erkenne_format(roh), None)
+
+
+def test_pdf_mit_kennwort_nennt_das_kennwort():
+    """Gesamtprüfung P2, N-6 (SI-3): kennwortgeschützt ist nicht „beschädigt“."""
+    writer = PdfWriter(clone_from=io.BytesIO(pdf_mit_text("Rechnung")))
+    writer.encrypt("geheim", algorithm="RC4-128")
+    puffer = io.BytesIO()
+    writer.write(puffer)
+    roh = _roh(puffer.getvalue(), "r.pdf")
+    assert erkenne_format(roh).format is Format.PDF
+    with pytest.raises(ErkennungError, match="mit einem Kennwort geschützt"):
+        hole_text(roh, erkenne_format(roh), FakeOCR())
 
 
 def test_unbekanntes_format_ist_ein_fehler():

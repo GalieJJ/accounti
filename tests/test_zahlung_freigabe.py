@@ -314,3 +314,123 @@ def test_anzahl_laeufe_je_status(db):
         assert anzahl_laeufe(s, [LaufStatus.ENTWURF]) == 0
         assert anzahl_laeufe(s, [LaufStatus.FREIGEGEBEN, LaufStatus.ENTWURF]) == 1
         assert anzahl_laeufe(s) == 1
+
+
+# --- P2 Schritt 6: Stand eines Zahlungslaufs (D10, B17, T12) ------------------------
+
+VIER = E.model_copy(update={"vier_augen": True})
+
+
+def _stand(fabrik, nr, e=VIER):
+    from accounti.zahlung.freigabe import stand_der_freigabe
+
+    with fabrik() as s:
+        return stand_der_freigabe(s, lade_lauf(s, nr), e)
+
+
+def test_stand_der_freigabe_ohne_freigabe(db):
+    fabrik, *_ = db
+    lauf = _anlegen(fabrik, "eva", e=VIER)
+    stand = _stand(fabrik, lauf.nr)
+    assert stand.personen == ()
+    assert stand.fehlt_zweite is False
+    assert _stand(fabrik, lauf.nr, E).fehlt_zweite is False
+
+
+def test_stand_der_freigabe_erste_person_wartet_auf_zweite(db):
+    """Mit ``vier_augen``: nach der ersten Freigabe wartet der Lauf auf eine zweite
+    Person; nach der zweiten ist er freigegeben und wartet auf niemanden."""
+    fabrik, *_ = db
+    lauf = _anlegen(fabrik, "eva", e=VIER)
+    _freigeben(fabrik, lauf.nr, "erika", VIER)
+    stand = _stand(fabrik, lauf.nr)
+    assert stand.personen == ("erika",)
+    assert stand.fehlt_zweite is True
+    assert _freigeben(fabrik, lauf.nr, "jan", VIER).status is LaufStatus.FREIGEGEBEN
+    stand = _stand(fabrik, lauf.nr)
+    assert stand.personen == ("erika", "jan")
+    assert stand.fehlt_zweite is False
+
+
+def test_stand_der_freigabe_neuer_inhalt_zaehlt_neu(db):
+    """Eine Freigabe gilt nur für den gesehenen Inhalt (Freigabe-Hash): Nach einer
+    Änderung zählt sie nicht mehr."""
+    fabrik, *_ = db
+    lauf = _anlegen(fabrik, "eva", e=VIER)
+    _freigeben(fabrik, lauf.nr, "erika", VIER)
+    with fabrik() as s:
+        entferne(s, lauf.nr, 2, "eva")
+        s.commit()
+    stand = _stand(fabrik, lauf.nr)
+    assert stand.personen == ()
+    assert stand.fehlt_zweite is False
+    _freigeben(fabrik, lauf.nr, "jan", VIER)
+    assert _stand(fabrik, lauf.nr).personen == ("jan",)
+
+
+def test_stand_der_freigabe_nennt_ersteller(db):
+    fabrik, *_ = db
+    lauf = _anlegen(fabrik, "eva", e=VIER)
+    assert _stand(fabrik, lauf.nr).ersteller == "eva"
+    _freigeben(fabrik, lauf.nr, "erika", VIER)
+    assert _stand(fabrik, lauf.nr).ersteller == "eva"
+
+
+def _abfragen_auf(fabrik, tabelle):
+    from sqlalchemy import event
+
+    abfragen = []
+
+    def merke(conn, cursor, statement, *args):
+        if f"FROM {tabelle}" in statement:
+            abfragen.append(statement)
+
+    s = fabrik()
+    event.listen(s.get_bind(), "before_cursor_execute", merke)
+    return (
+        s,
+        abfragen,
+        lambda: event.remove(s.get_bind(), "before_cursor_execute", merke),
+    )
+
+
+def test_stand_der_freigaben_fuer_eine_protokollabfrage(db):
+    """T12: Für mehrere Läufe liest ``stand_der_freigaben_fuer`` das Protokoll in
+    einer Abfrage — das Ergebnis gleich ``stand_der_freigabe`` je Lauf."""
+    from accounti.zahlung.freigabe import stand_der_freigabe, stand_der_freigaben_fuer
+    from tests.zahlung_hilfe import IBAN_BETRUG
+
+    fabrik, *_ = db
+    k = kreditor("Rahmen Bauer", "70003", iban=IBAN_BETRUG, ort="Bonn")
+    speichere(fabrik, [k], [posten(k, "RB-1", "80.00", faellig=date(2026, 10, 19))])
+
+    def einzeln(person, nr):
+        with fabrik() as s:
+            vorschlag = lade_vorschlag(s, STICHTAG, VIER)
+            vorschlag.positionen[:] = vorschlag.positionen[:1]
+            lauf = lege_an(s, vorschlag, VIER, person)
+            s.commit()
+        assert lauf.nr == nr
+        return lauf
+
+    erster, _, dritter = einzeln("eva", 1), einzeln("jan", 2), einzeln("eva", 3)
+    _freigeben(fabrik, erster.nr, "erika", VIER)
+    _freigeben(fabrik, dritter.nr, "erika", VIER)
+    _freigeben(fabrik, dritter.nr, "jan", VIER)
+    with fabrik() as s:
+        laeufe = lade_laeufe(s)
+        je_lauf = {lauf.nr: stand_der_freigabe(s, lauf, VIER) for lauf in laeufe}
+    assert len(laeufe) == 3
+    s, abfragen, ende = _abfragen_auf(fabrik, "zahlungslauf_protokoll")
+    try:
+        alle = stand_der_freigaben_fuer(s, laeufe, VIER)
+    finally:
+        ende()
+        s.close()
+    assert len(abfragen) == 1
+    assert alle == je_lauf
+    assert alle[1].personen == ("erika",) and alle[1].fehlt_zweite
+    assert alle[2].personen == () and alle[2].ersteller == "jan"
+    assert alle[3].personen == ("erika", "jan") and not alle[3].fehlt_zweite
+    with fabrik() as s:
+        assert stand_der_freigaben_fuer(s, [], VIER) == {}

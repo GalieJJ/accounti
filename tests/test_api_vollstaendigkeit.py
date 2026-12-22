@@ -52,7 +52,11 @@ GLEICHLAUF: dict[tuple[str, str], str | Bestand | Ausnahme] = {
     ("POST", "/einstellungen/sprache"): Ausnahme("308 auf /konto/vorlieben (A87)"),
     ("POST", "/konto/vorlieben"): Ausnahme("Anzeige-Vorliebe (A87, A113)"),
     ("POST", "/freigaben/zahlungslauf/{nr}"): Bestand(PLAN_10A),
-    ("POST", "/freigaben/ustva"): Bestand(PLAN_10A),
+    # umgestellt (Plan P2, Schritt 13): eigener Gleichlauftest mit Werte-Hash
+    ("POST", "/freigaben/ustva"): (
+        "tests/test_api_freigaben_unterwegs.py::"
+        "test_gleichlauf_ustva_freigabe_browser_und_cli"
+    ),
     ("POST", "/pruefen/{buchung_id:uuid}/freigeben"): (
         "tests/test_akzeptanz_web.py::"
         "test_akzeptanz_1_unsichere_buchung_pruefen_korrigieren_freigeben"
@@ -73,6 +77,16 @@ GLEICHLAUF: dict[tuple[str, str], str | Bestand | Ausnahme] = {
     ("POST", "/buchungen/{buchung_id:uuid}/stornieren"): (
         "tests/test_akzeptanz_web.py::test_akzeptanz_1_freigegebene_buchung_per_storno"
     ),
+    # Baustein 10c P2, Schritt 11 (AK62)
+    ("POST", "/aufgaben/{nr}/erledigen"): (
+        "tests/test_api_aufgaben.py::test_ak62_erledigen_wie_cli"
+    ),
+    ("POST", "/aufgaben/{nr}/zuweisen"): (
+        "tests/test_api_aufgaben.py::test_ak62_mir_zuweisen_wie_cli"
+    ),
+    ("POST", "/aufgaben/{nr}/kommentieren"): (
+        "tests/test_api_aufgaben.py::test_ak62_kommentieren_wie_cli"
+    ),
 }
 
 BESTAND = "Bestand"  # GET-Seite aus 10a/10b: ganze Seite auch mit HX-Request
@@ -83,10 +97,15 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("GET", "/anmelden"): ("ganze_seite", BESTAND),
     ("POST", "/anmelden"): ("weiterleitung", "303 auf weiter"),
     ("POST", "/abmelden"): ("weiterleitung", "303 auf /anmelden"),
-    ("POST", "/gesellschaft"): ("weiterleitung", "303 auf /"),
+    # Plan P2, Schritt 12 (D15): mit „weiter“ auf die Liste, sonst /
+    ("POST", "/gesellschaft"): ("weiterleitung", "303 auf weiter (Standard /)"),
     ("POST", "/einstellungen/sprache"): ("weiterleitung", "308 auf /konto/vorlieben"),
-    ("GET", "/"): ("ganze_seite", BESTAND),
-    ("GET", "/freigaben"): ("ganze_seite", BESTAND),
+    ("GET", "/"): ("fragment", "neue Seite (P2, Schritt 12): Block inhalt"),
+    ("GET", "/freigaben"): ("fragment", "neue Seite (P2, Schritt 13): Block inhalt"),
+    ("GET", "/freigaben/ustva/{zeitraum}/pruefregeln"): (
+        "fragment",
+        "Befunde der Prüfregeln (Prüfung D, D-1): Block befunde",
+    ),
     # Ergebnis als Seite (meldung.html); Fehler als Seite, mit htmx als Fragment
     ("POST", "/freigaben/zahlungslauf/{nr}"): ("ganze_seite", "Ergebnis als Seite"),
     ("POST", "/freigaben/ustva"): ("ganze_seite", "Ergebnis als Seite"),
@@ -127,6 +146,22 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/konto/vorlieben"): ("neu_laden", "HX-Refresh; ohne htmx 303 auf weiter"),
     ("GET", "/hilfe"): ("fragment", "neue Seite: Block inhalt"),
     ("GET", "/hilfe/{thema}"): ("fragment", "neue Seite: Block inhalt"),
+    # Baustein 10c P2
+    ("GET", "/steuern/fristen"): ("fragment", "neue Seite: Block inhalt"),
+    ("GET", "/aufgaben"): ("fragment", "neue Seite: Block inhalt"),
+    ("GET", "/aufgaben/{nr}"): ("fragment", "neue Seite: Block inhalt"),
+    ("POST", "/aufgaben/{nr}/erledigen"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
+    ("POST", "/aufgaben/{nr}/zuweisen"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
+    ("POST", "/aufgaben/{nr}/kommentieren"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
 }
 
 

@@ -22,7 +22,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from accounti.aufgaben import (
@@ -304,25 +304,37 @@ def _zurueckgestellte(session: Session) -> set[str]:
     }
 
 
-def anzahl_offen(session: Session) -> int:
-    """Offene Vorschläge ohne die zurückgestellten — dieselbe Zahl wie die Ansicht
-    „Offen“, aber als **ein** ``COUNT`` mit Unterabfrage auf die offenen Rückfragen
-    (dieselben Bedingungen wie ``_zurueckgestellte``), ohne sie zu laden (Zähler der
-    Navigation, Baustein 10c P1; Runde 2: vorher wuchs die Zeit mit den Rückfragen)."""
+def _offen() -> tuple[ColumnElement[bool], ...]:
+    """Bedingungen der Ansicht „Offen“ in SQL: zur Prüfung, ohne die zurückgestellten
+    (Unterabfrage auf die offenen Rückfragen, dieselben Bedingungen wie
+    ``_zurueckgestellte``) — für ``anzahl_offen`` und ``aelteste_offen``."""
     zurueck = select(AufgabeRow.objekt_id).where(
         AufgabeRow.art == RUECKFRAGE,
         AufgabeRow.status.in_([s.value for s in AKTIVE_STATUS]),
         AufgabeRow.objekt_typ == "buchung",
     )
+    return (
+        BuchungssatzRow.status == BuchungStatus.ZUR_PRUEFUNG.value,
+        BuchungssatzRow.id.not_in(zurueck),
+    )
+
+
+def anzahl_offen(session: Session) -> int:
+    """Offene Vorschläge ohne die zurückgestellten — dieselbe Zahl wie die Ansicht
+    „Offen“, aber als **ein** ``COUNT`` mit Unterabfrage auf die offenen Rückfragen,
+    ohne sie zu laden (Zähler der Navigation, Baustein 10c P1; Runde 2: vorher wuchs
+    die Zeit mit den Rückfragen)."""
     anzahl = session.scalar(
-        select(func.count())
-        .select_from(BuchungssatzRow)
-        .where(
-            BuchungssatzRow.status == BuchungStatus.ZUR_PRUEFUNG.value,
-            BuchungssatzRow.id.not_in(zurueck),
-        )
+        select(func.count()).select_from(BuchungssatzRow).where(*_offen())
     )
     return int(anzahl or 0)
+
+
+def aelteste_offen(session: Session) -> date | None:
+    """Buchungsdatum des ältesten offenen Vorschlags (Karte „Buchungen prüfen“ der
+    Übersicht, P2 D2) — dieselben Bedingungen wie ``anzahl_offen``; ``None``, wenn
+    nichts offen ist."""
+    return session.scalar(select(func.min(BuchungssatzRow.datum)).where(*_offen()))
 
 
 def _reihe(session: Session) -> tuple[list[Buchungssatz], set[str]]:

@@ -145,7 +145,11 @@ Sperren; Lockerungen von Kontrollen nur auf Antrag mit zweiter Person; Geheimnis
 `accounti einstellungen` (zeigen, setzen, verlauf, pruefen, uebernehmen, export, geheimnis,
 antraege); Verfahrensdokumentation zum Stichtag mit Anhang der Änderungen; Vier-Augen-Prinzip
 für Steuermeldungen (`elster.vier_augen`). Die Seiten dazu folgen mit P5, Benutzer mit P6, der
-Assistent mit P7. Offen aus 10c: Übersicht „Heute zu tun“ (P2),
+Assistent mit P7. **Paket P2 aus 10c** ([Plan](plans/2026-12-22-oberflaeche-p2-uebersicht.md)):
+Übersicht „Heute zu tun“ mit Karten nach Dringlichkeit und „In anderen Gesellschaften“,
+Fristenliste mit Meldestand (`/steuern/fristen`, `accounti fristen --monate`), Aufgaben im
+Browser (`/aufgaben`) und Freigaben unterwegs mit Werten, Befunden und „1 von 2“ (mit diesem
+PR). Offen aus 10c:
 neue Bedienung der Prüfschlange (P3), Einstellungen im Browser (P5), Benutzerverwaltung (P6) und
 der Einrichtungsassistent (P7). Offen (10b, Teil 2): BWA mit
 Vorjahresvergleich im Einklang mit der EÜR, Summen- und Saldenliste, Kontenblätter mit Absprung

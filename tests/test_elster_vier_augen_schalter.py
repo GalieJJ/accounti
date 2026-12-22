@@ -523,7 +523,7 @@ def test_web_festlegung_schaltet_nicht_ab(tmp_path, monkeypatch):
     from accounti.api.dienste import Dienste, einzelne_gesellschaft
     from accounti.einstellungen.dienst import Bestaetigung, setze_feld
     from accounti.einstellungen.leser import DatenbankQuelle, mit_quelle
-    from tests.api_hilfe import Uhr, Webwelt, csrf
+    from tests.api_hilfe import Uhr, Webwelt, csrf, werte_hash
     from tests.auth_hilfe import SCHLUESSEL
 
     billige_hashes(monkeypatch)
@@ -551,6 +551,7 @@ def test_web_festlegung_schaltet_nicht_ab(tmp_path, monkeypatch):
         data={
             "csrf": csrf(client),
             "zeitraum": "2026-08",
+            "werte_hash": werte_hash(client, "2026-08"),  # umgestellt (P2, S. 13)
             "einmalcode": welt.code("chef"),
         },
     )

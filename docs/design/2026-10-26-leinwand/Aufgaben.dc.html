@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Aufgaben – accounti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.a{--grund:#f5f4f1;--flaeche:#ffffff;--flaeche-2:#efede8;--text:#1b1f24;--text-2:#555d66;--linie:#d6d3cc;--linie-stark:#7a8088;--akzent:#1a5a73;--akzent-text:#ffffff;--akzent-flaeche:#e3eef2;--fokus:#b35c00;--ok:#1d6b3a;--ok-flaeche:#e5f2e9;--warn:#8a5a00;--warn-flaeche:#fbf0d9;--fehler:#a8241f;--fehler-flaeche:#fbe7e5;--fehler-text:#ffffff;--info:#1f5fa8;--info-flaeche:#e6eef9;--marke-gd:#7b3fa0;--schatten:0 1px 2px rgba(27,31,36,.05),0 4px 12px rgba(27,31,36,.04)}
+.a.dunkel{--grund:#121417;--flaeche:#1a1d21;--flaeche-2:#22262b;--text:#e8eaed;--text-2:#a7aeb6;--linie:#33383f;--linie-stark:#6f7781;--akzent:#7dc3db;--akzent-text:#0e1a1f;--akzent-flaeche:#183039;--fokus:#ffb366;--ok:#7fd19b;--ok-flaeche:#16291d;--warn:#f0c46a;--warn-flaeche:#2e2614;--fehler:#ff9a92;--fehler-flaeche:#341a19;--fehler-text:#2a0d0b;--info:#8db8f0;--info-flaeche:#172436;--marke-gd:#c79ae6;--schatten:none}
+.a{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-size:16px;line-height:1.5;color:var(--text);background:var(--grund);font-variant-numeric:tabular-nums}
+.a a{color:var(--akzent);text-underline-offset:3px}
+.a button{font:inherit;cursor:pointer}
+.a button:disabled{cursor:not-allowed}
+.a input,.a select,.a textarea{font:inherit;color:var(--text)}
+.a :focus-visible{outline:3px solid var(--fokus);outline-offset:2px}
+.a .nw{white-space:nowrap}
+.a td{padding:11px 12px;vertical-align:top}
+.a th{padding:10px 12px;text-align:left;font-weight:600}
+.a summary{cursor:pointer}
+.a code{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:14px}
+</style>
+</helmet>
+<div class="a {{theme}}" style="position: relative; min-height: 100vh; display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 24px; background: var(--flaeche); border-bottom: 1px solid var(--linie); flex-wrap: wrap">
+<a href="Main.dc.html" style="font-size: 19px; font-weight: 600; color: var(--text); text-decoration: none">accounti</a>
+<button type="button" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px 0 6px; border: 1px solid var(--linie); border-radius: 8px; background: var(--flaeche); color: var(--text)"><span style="display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: var(--marke-gd); color: var(--flaeche); font-size: 11px; font-weight: 600">GD</span><span style="font-weight: 600">Galerie Demo GmbH</span></button>
+<div style="flex: 1 1 auto"></div>
+<a href="#hilfe" style="color: var(--text-2); text-decoration: none">Hilfe</a>
+<span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--akzent-flaeche); color: var(--akzent); font-size: 13px; font-weight: 600">JH</span>Jan Hansen</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 1 auto">
+<nav aria-label="Bereiche" style="flex: 1 1 232px; padding: 20px 12px; border-right: 1px solid var(--linie); display: flex; flex-direction: column; gap: 2px">
+<a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Übersicht</a>
+<a href="Pruefen-Liste.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Prüfen<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--akzent); color: var(--akzent-text); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">12</span></a>
+<a href="Belege-paperless.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Belege<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">3</span></a>
+<a href="Bank-Umsaetze.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Bank &amp; Zahlungen<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">1</span></a>
+<a href="Rechnungen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Rechnungen &amp; Kontakte</a>
+<a href="Buchungen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Buchungen</a>
+<a href="Anlagen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Anlagen</a>
+<a href="Steuern-UStVA.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Steuern<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">1</span></a>
+<a href="Auswertungen-BWA.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Auswertungen</a>
+<div aria-hidden="true" style="height: 1px; margin: 12px 12px; background: var(--linie)"></div>
+<a href="Aufgaben.dc.html" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; background: var(--akzent-flaeche); color: var(--akzent); font-weight: 600; text-decoration: none">Aufgaben<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche); color: var(--akzent); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">4</span></a>
+<a href="Einstellungen-Firma.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Einstellungen</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 28px 40px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 600; line-height: 1.25">Aufgaben</h1>
+<p style="margin: 0; color: var(--text-2)">Aufgaben aus den Prüfläufen und Rückfragen im Team. Jede Aufgabe hängt an ihrem Objekt: Umsatz, Beleg, Buchung oder Konto.</p>
+</div>
+<span style="font-size: 14px; color: var(--text-2)">Tägliche Übersicht per E-Mail um 7:00</span>
+</div>
+<nav aria-label="Ansicht" style="display: flex; gap: 4px; border-bottom: 1px solid var(--linie); flex-wrap: wrap">
+<a href="Aufgaben.dc.html" aria-current="page" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-bottom: -1px; border-bottom: 3px solid var(--akzent); color: var(--text); font-weight: 600; text-decoration: none">Aufgaben &amp; Rückfragen <span style="padding: 0 8px; border-radius: 11px; background: var(--akzent); color: var(--akzent-text); font-size: 13px; font-weight: 600; line-height: 22px">{{offenZahl}}</span></a>
+<a href="Freigaben.dc.html" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; color: var(--text-2); text-decoration: none">Freigaben <span style="padding: 0 8px; border-radius: 11px; background: var(--akzent); color: var(--akzent-text); font-size: 13px; font-weight: 600; line-height: 22px">2</span></a>
+</nav>
+<div role="group" aria-label="Filter" style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{filter}}" as="f" hint-placeholder-count="5">
+<button type="button" aria-pressed="{{f.aktiv}}" onClick="{{f.waehlen}}" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px; border: {{f.rand}}; background: {{f.grund}}; color: {{f.text}}; font-weight: 600">{{f.name}} {{f.zahl}}</button>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start">
+<section aria-labelledby="li-h" style="flex: 999 1 34rem; min-width: 0; display: flex; flex-direction: column; gap: 10px">
+<h2 id="li-h" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Liste</h2>
+<div style="position: relative; overflow-x: auto; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; box-shadow: var(--schatten)">
+<table style="width: 100%; border-collapse: collapse">
+<caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Aufgaben und Rückfragen</caption>
+<thead><tr style="background: var(--flaeche-2); font-size: 14px; color: var(--text-2)"><th scope="col" style="padding-left: 18px">Aufgabe</th><th scope="col">Zuständig</th><th scope="col">Fällig</th><th scope="col" style="padding-right: 18px">Stand</th></tr></thead>
+<tbody>
+<sc-for list="{{liste}}" as="t" hint-placeholder-count="4">
+<tr style="border-top: 1px solid var(--linie); background: {{t.zeile}}">
+<td style="padding-left: 18px"><button type="button" onClick="{{t.waehlen}}" aria-pressed="{{t.gewaehlt}}" style="min-height: 32px; padding: 0; border: 0; background: transparent; color: var(--akzent); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px">{{t.titel}}</button><div style="font-size: 14px; color: var(--text-2)">{{t.art}} · {{t.objekt}}</div></td>
+<td>{{t.zustaendig}}</td>
+<td class="nw" style="color: {{t.faelligFarbe}}; font-weight: {{t.faelligGewicht}}">{{t.faellig}}</td>
+<td style="padding-right: 18px"><span class="nw" style="display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: {{t.flaeche}}; color: {{t.farbe}}; font-size: 13px; font-weight: 600">{{t.zeichen}} {{t.stand}}</span></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<p style="margin: 0; font-size: 14px; color: var(--text-2)">Aufgaben aus Prüfläufen schließt das System selbst, wenn der Anlass entfällt (z. B. Beleg kommt an). „Beleg fehlt“ erledigt ein Mensch nur mit Begründung.</p>
+</section>
+<aside aria-labelledby="det-h" style="flex: 1 1 26rem; min-width: 0; align-self: flex-start; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; box-shadow: var(--schatten)">
+<div>
+<div style="font-size: 14px; color: var(--text-2)">Nr. {{sel.nr}} · {{sel.art}}</div>
+<h2 id="det-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">{{sel.titel}}</h2>
+</div>
+<dl style="margin: 0; display: grid; grid-template-columns: 7rem 1fr; gap: 6px 12px; font-size: 15px">
+<dt style="color: var(--text-2)">Objekt</dt><dd style="margin: 0"><a href="{{sel.objektLink}}">{{sel.objekt}}</a></dd>
+<dt style="color: var(--text-2)">Zuständig</dt><dd style="margin: 0">{{sel.zustaendig}}</dd>
+<dt style="color: var(--text-2)">Fällig</dt><dd style="margin: 0; color: {{sel.faelligFarbe}}; font-weight: {{sel.faelligGewicht}}">{{sel.faelligLang}}</dd>
+<dt style="color: var(--text-2)">Stand</dt><dd style="margin: 0">{{sel.standLang}}</dd>
+</dl>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<a href="Handy-Belege.dc.html" style="display: {{sel.belegKnopf}}; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600; text-decoration: none">Beleg hochladen und zuordnen</a>
+<button type="button" onClick="{{antworten}}" style="display: {{sel.antwortKnopf}}; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Antworten: betrieblich</button>
+<button type="button" onClick="{{zuweisen}}" style="display: {{sel.zuweisenKnopf}}; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Mir zuweisen</button>
+<button type="button" onClick="{{erledigtOeffnen}}" style="display: {{sel.erledigtKnopf}}; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--linie-stark); border-radius: 6px; background: var(--flaeche); color: var(--text); font-weight: 600">Erledigt …</button>
+<a href="{{sel.objektLink}}" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">{{sel.objektAktion}}</a>
+</div>
+<sc-if value="{{erledigtForm}}" hint-placeholder-val="{{ false }}">
+<form aria-label="Aufgabe erledigen" style="display: flex; flex-direction: column; gap: 12px; padding: 14px; background: var(--flaeche-2); border-radius: 8px">
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="begr" style="font-weight: 600">Begründung (Pflicht bei „Beleg fehlt“)</label>
+<textarea id="begr" rows="3" style="padding: 10px 12px; border: 1px solid var(--linie-stark); border-radius: 6px; background: var(--flaeche); resize: vertical">Amazon-Rechnung 302-4471 heruntergeladen und in paperless abgelegt; der Abgleich ordnet sie im nächsten Lauf zu.</textarea>
+<span style="font-size: 14px; color: var(--text-2)">Die Begründung steht im Verlauf und in der Prüfung der Vollständigkeit.</span></div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap">
+<button type="button" onClick="{{erledigen}}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Als erledigt melden</button>
+<button type="button" onClick="{{erledigtZu}}" style="min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--akzent); font-weight: 600">Abbrechen</button>
+</div>
+</form>
+</sc-if>
+<section aria-labelledby="vl-h" style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--linie); padding-top: 12px">
+<h3 id="vl-h" style="margin: 0; font-size: 17px; font-weight: 600">Verlauf und Rückfragen</h3>
+<ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{verlauf}}" as="v" hint-placeholder-count="3">
+<li style="display: flex; flex-direction: column; gap: 2px; padding: {{v.polster}}; border-radius: 8px; background: {{v.grund}}; border-left: 3px solid {{v.linie}}">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 14px"><span><strong style="font-weight: 600">{{v.autor}}</strong> <span style="color: var(--text-2)">· {{v.art}}</span></span><span class="nw" style="color: var(--text-2)">{{v.zeit}}</span></div>
+<div style="font-size: {{v.groesse}}; color: {{v.farbe}}">{{v.text}}</div>
+</li>
+</sc-for>
+</ol>
+<form aria-label="Kommentar schreiben" style="display: flex; flex-direction: column; gap: 8px">
+<label for="komm" style="font-weight: 600">Kommentar oder Rückfrage</label>
+<textarea id="komm" rows="2" placeholder="z. B. @Erika: Rechnung liegt in paperless" style="padding: 10px 12px; border: 1px solid var(--linie-stark); border-radius: 6px; background: var(--flaeche); resize: vertical"></textarea>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<button type="button" style="min-height: 44px; padding: 0 20px; border: 1px solid var(--linie-stark); border-radius: 6px; background: var(--flaeche); color: var(--text); font-weight: 600">Kommentieren</button>
+<label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px"><input type="checkbox" style="width: 20px; height: 20px">als Rückfrage an Erika Muster</label>
+</div>
+</form>
+</section>
+</aside>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dunkel":{"editor":"boolean","default":false,"section":"Darstellung"},"$preview":{"width":1440,"height":1450}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { filter: 'alle', wahl: 'a1', form: false, erledigt: false, beantwortet: false, zugewiesen: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const JH = 'Jan Hansen';
+    const ok = { zeichen: '✓', farbe: 'var(--ok)', flaeche: 'var(--ok-flaeche)' };
+    const warn = { zeichen: '!', farbe: 'var(--warn)', flaeche: 'var(--warn-flaeche)' };
+    const fehler = { zeichen: '!', farbe: 'var(--fehler)', flaeche: 'var(--fehler-flaeche)' };
+    const info = { zeichen: 'i', farbe: 'var(--info)', flaeche: 'var(--info-flaeche)' };
+    const neutral = { zeichen: '○', farbe: 'var(--text)', flaeche: 'var(--flaeche-2)' };
+    const ereignis = (zeit, autor, text) => ({ art: 'Ereignis', zeit, autor, text, grund: 'transparent', linie: 'var(--linie)', polster: '2px 10px', groesse: '14px', farbe: 'var(--text-2)' });
+    const rueckfrage = (zeit, autor, an, text) => ({ art: 'Rückfrage an ' + an, zeit, autor, text, grund: 'var(--info-flaeche)', linie: 'var(--info)', polster: '8px 12px', groesse: '15px', farbe: 'var(--text)' });
+    const kommentar = (zeit, autor, text) => ({ art: 'Kommentar', zeit, autor, text, grund: 'var(--flaeche-2)', linie: 'var(--linie-stark)', polster: '8px 12px', groesse: '15px', farbe: 'var(--text)' });
+
+    const a1Verlauf = [
+      ereignis('23.10.2026, 06:00', 'Prüflauf', 'Angelegt: Umsatz ohne Beleg, Amazon EU S.à r.l., − 89,00 € vom 23.10. Zuständig nach Regel „Online-Einkäufe“: Jan Hansen. Fällig 25.10.'),
+      rueckfrage('23.10.2026, 09:14', 'Erika Muster', 'Jan Hansen', 'Amazon 89,00 €: Ist das die Bestellung Bilderhaken und Nylonseil? Bitte die Rechnung aus dem Amazon-Konto laden und in paperless mit „accounti“ ablegen.'),
+      kommentar('23.10.2026, 17:52', 'Jan Hansen', 'Ja, Bilderhaken. Amazon stellt die Rechnung erst nach dem Versand bereit.'),
+      ereignis('26.10.2026, 06:00', 'System', 'Erinnerung an Jan Hansen: überfällig seit 25.10.')
+    ];
+    if (s.erledigt) a1Verlauf.push(ereignis('26.10.2026, 10:20', 'Jan Hansen', 'Erledigt. Begründung: Amazon-Rechnung 302-4471 heruntergeladen und in paperless abgelegt; der Abgleich ordnet sie im nächsten Lauf zu.'));
+    const a2Verlauf = [
+      rueckfrage('26.10.2026, 08:31', 'Erika Muster', 'Jan Hansen', 'Staples 412,37 € vom 21.10.: Auf der Quittung stehen eine Kaffeemaschine und zwei Druckerpatronen. War die Kaffeemaschine privat? Dann darf sie nicht als Bürobedarf gebucht bleiben.')
+    ];
+    if (s.beantwortet) a2Verlauf.push(kommentar('26.10.2026, 10:24', 'Jan Hansen', 'Nein, betrieblich: Die Maschine steht im Besucherbereich der Galerie. Bitte prüfen, ob sie als geringwertiges Wirtschaftsgut statt als Bürobedarf gehört.'));
+    const a3Verlauf = [ereignis('26.10.2026, 06:00', 'Prüflauf', 'Angelegt: Hotel Adler 236,00 €, Erkennung unsicher. Übernachtung (7 %) und Frühstück (19 %) auf der Rechnung getrennt erfassen. Zuständig: Rolle Buchhaltung.')];
+    const a4Verlauf = [ereignis('22.10.2026, 06:00', 'Bank-Lauf', 'Abruf Tagesgeld abgelehnt: Die Bank verlangt eine neue Zustimmung in der Bank-App. Ohne sie fehlen Umsätze ab 22.10.')];
+    const zA3 = s.zugewiesen.a3 ? JH : 'Rolle Buchhaltung';
+    const zA4 = s.zugewiesen.a4 ? JH : 'niemand';
+    if (s.zugewiesen.a3) a3Verlauf.push(ereignis('26.10.2026, 10:26', JH, 'Sich selbst zugewiesen.'));
+    if (s.zugewiesen.a4) a4Verlauf.push(ereignis('26.10.2026, 10:26', JH, 'Sich selbst zugewiesen.'));
+
+    const alle = [
+      { id: 'a1', nr: '412', titel: 'Beleg fehlt – Amazon, 89,00 €', art: 'Beleg fehlt', objekt: 'Umsatz 23.10., Geschäftskonto', objektLink: 'Bank-Umsaetze.dc.html', objektAktion: 'Umsatz ansehen',
+        zustaendig: JH, an: 'mich', faellig: s.erledigt ? '25.10.' : 'seit 25.10.', faelligLang: s.erledigt ? '25.10.2026' : '25.10.2026 · überfällig seit 1 Tag', ueberfaellig: !s.erledigt,
+        status: s.erledigt ? { stand: 'erledigt', ...ok } : { stand: 'überfällig', ...fehler }, standLang: s.erledigt ? 'erledigt von Jan Hansen, mit Begründung' : 'offen · Priorität hoch', verlauf: a1Verlauf },
+      { id: 'a2', nr: '418', titel: 'Rückfrage: „Staples – privat?“', art: 'Rückfrage', objekt: 'Beleg Staples, 412,37 €', objektLink: 'Belege-paperless.dc.html', objektAktion: 'Beleg ansehen',
+        zustaendig: s.beantwortet ? 'Erika Muster' : JH, an: s.beantwortet ? 'andere' : 'mich', faellig: '28.10.', faelligLang: '28.10.2026 · in 2 Tagen', ueberfaellig: false,
+        status: s.beantwortet ? { stand: 'beantwortet', ...info } : { stand: 'neu seit heute', ...warn }, standLang: s.beantwortet ? 'beantwortet, zurück an Erika Muster' : 'wartet auf Antwort von Jan Hansen', verlauf: a2Verlauf },
+      { id: 'a3', nr: '419', titel: 'Hotel Adler: Steuersätze aufteilen', art: 'Prüfhinweis', objekt: 'Beleg Hotel Adler, 236,00 €', objektLink: 'Pruefen-Liste.dc.html', objektAktion: 'In Prüfen öffnen',
+        zustaendig: zA3, an: s.zugewiesen.a3 ? 'mich' : 'rolle', faellig: '30.10.', faelligLang: '30.10.2026 · in 4 Tagen', ueberfaellig: false,
+        status: { stand: 'offen', ...neutral }, standLang: 'offen', verlauf: a3Verlauf },
+      { id: 'a4', nr: '407', titel: 'Tagesgeld: Zustimmung erneuern', art: 'Bankverbindung', objekt: 'Konto Tagesgeld (1210)', objektLink: 'Bank-Umsaetze.dc.html', objektAktion: 'Konto ansehen',
+        zustaendig: zA4, an: s.zugewiesen.a4 ? 'mich' : 'niemand', faellig: '28.10.', faelligLang: '28.10.2026 · in 2 Tagen', ueberfaellig: false,
+        status: { stand: 'offen', ...neutral }, standLang: 'offen, unzugewiesen', verlauf: a4Verlauf }
+    ];
+    const passt = (t, f) => f === 'alle' || (f === 'mich' && t.an === 'mich') || (f === 'rolle' && t.an === 'rolle') || (f === 'niemand' && t.an === 'niemand') || (f === 'ueber' && t.ueberfaellig);
+    const filterDef = [['mich', 'An mich'], ['rolle', 'An meine Rolle'], ['niemand', 'Unzugewiesen'], ['ueber', 'Überfällig'], ['alle', 'Alle']];
+    const filter = filterDef.map(([id, name]) => {
+      const aktiv = s.filter === id;
+      return { name, zahl: String(alle.filter((t) => passt(t, id)).length), aktiv,
+        grund: aktiv ? 'var(--akzent)' : 'var(--flaeche)', text: aktiv ? 'var(--akzent-text)' : 'var(--text)', rand: aktiv ? '1px solid var(--akzent)' : '1px solid var(--linie-stark)',
+        waehlen: () => this.setState({ filter: id }) };
+    });
+    const sichtbar = alle.filter((t) => passt(t, s.filter));
+    const sel = alle.find((t) => t.id === s.wahl) || alle[0];
+    const liste = sichtbar.map((t) => ({
+      titel: t.titel, art: t.art, objekt: t.objekt, zustaendig: t.zustaendig, faellig: t.faellig,
+      faelligFarbe: t.ueberfaellig ? 'var(--fehler)' : 'var(--text)', faelligGewicht: t.ueberfaellig ? '600' : '400',
+      zeile: t.id === sel.id ? 'var(--akzent-flaeche)' : 'transparent', gewaehlt: t.id === sel.id,
+      waehlen: () => this.setState({ wahl: t.id, form: false }),
+      ...t.status
+    }));
+    const offen = alle.filter((t) => !(t.id === 'a1' && s.erledigt)).length;
+    const zeige = (b) => (b ? 'inline-flex' : 'none');
+    return {
+      theme: this.props.dunkel ? 'dunkel' : '',
+      offenZahl: String(offen),
+      filter: filter,
+      liste: liste,
+      sel: {
+        nr: sel.nr, art: sel.art, titel: sel.titel, objekt: sel.objekt, objektLink: sel.objektLink, objektAktion: sel.objektAktion,
+        zustaendig: sel.zustaendig, faelligLang: sel.faelligLang, standLang: sel.standLang,
+        faelligFarbe: sel.ueberfaellig ? 'var(--fehler)' : 'var(--text)', faelligGewicht: sel.ueberfaellig ? '600' : '400',
+        belegKnopf: zeige(sel.id === 'a1' && !s.erledigt),
+        erledigtKnopf: zeige(sel.id === 'a1' && !s.erledigt && !s.form),
+        antwortKnopf: zeige(sel.id === 'a2' && !s.beantwortet),
+        zuweisenKnopf: zeige((sel.id === 'a3' || sel.id === 'a4') && !s.zugewiesen[sel.id])
+      },
+      verlauf: sel.verlauf,
+      erledigtForm: s.form && sel.id === 'a1' && !s.erledigt,
+      erledigtOeffnen: () => this.setState({ form: true }),
+      erledigtZu: () => this.setState({ form: false }),
+      erledigen: () => this.setState({ form: false, erledigt: true }),
+      antworten: () => this.setState({ beantwortet: true }),
+      zuweisen: () => this.setState({ zugewiesen: { ...s.zugewiesen, [sel.id]: true } })
+    };
+  }
+}
+</script>
+</body>
+</html>

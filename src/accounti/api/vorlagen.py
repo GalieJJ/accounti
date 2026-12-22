@@ -7,7 +7,8 @@ Zählern, ``api.geruest``), ``navigation`` (nur die Punkte, die die Rolle darf),
 Browser → ``server.sprache``); sie gilt während des Renderns als
 ``i18n.aktive_sprache`` und wird danach zurückgesetzt. Übersetzt wird mit
 ``{{ _("…") }}`` (``jinja2.ext.i18n``, Newstyle: Platzhalter werden escaped); Filter
-``betrag``, ``datum``, ``euro``, ``prozent``, ``monat`` formatieren je Sprache,
+``betrag``, ``datum``, ``datum_kurz``, ``euro``, ``prozent``, ``monat`` und ``zeitraum``
+formatieren je Sprache,
 ``uebersetzt`` übersetzt eine ``i18n.Text``-Meldung, ``bezeichnung`` zeigt einen
 Statuswert (Enum) lesbar.
 """
@@ -19,6 +20,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
@@ -165,6 +167,48 @@ def _uebersetzt(wert: object, sprache: str | None = None) -> str:
     return i18n.uebersetze(wert, sprache)
 
 
+def zeitraum(wert: object, sprache: str | None = None) -> str:
+    """Meldezeitraum lesbar (Plan P2, D28; GD O9): ``2026-09`` → „September 2026“,
+    ``2026-Q3`` → „3. Quartal 2026“, ``2026`` → „2026“; Unverständliches bleibt."""
+    from accounti.steuer.zeitraum import Zeitraum, ZeitraumError
+
+    try:
+        z = Zeitraum.lies(str(wert))
+    except ZeitraumError:
+        return str(wert)
+    if z.monat is not None:
+        return f"{i18n.monat(z.monat, sprache)} {z.jahr}"
+    if z.quartal is not None:
+        vorlage = i18n.gettext(N_("%(quartal)s. Quartal %(jahr)s"), sprache)
+        return vorlage % {"quartal": z.quartal, "jahr": z.jahr}
+    return str(z.jahr)
+
+
+# Wochentage für das lange Datum (Begrüßung der Übersicht, Plan P2, D17)
+WOCHENTAGE = (
+    N_("Montag"),
+    N_("Dienstag"),
+    N_("Mittwoch"),
+    N_("Donnerstag"),
+    N_("Freitag"),
+    N_("Samstag"),
+    N_("Sonntag"),
+)
+
+
+def datum_lang(wert: date, sprache: str | None = None) -> str:
+    """Das Datum der Begrüßung (Plan P2, D17): DE „Freitag, 20. November 2026“, EN
+    „Friday, 20 November 2026“."""
+    tag = i18n.gettext(WOCHENTAGE[wert.weekday()], sprache)
+    monat = i18n.monat(wert.month, sprache)
+    aktiv = sprache if sprache in i18n.SPRACHEN else i18n.aktive_sprache.get()
+    punkt = "" if aktiv == "en" else "."
+    return f"{tag}, {wert.day}{punkt} {monat} {wert.year}"
+
+
+UMGEBUNG.filters["zeitraum"] = _filter(zeitraum)
+UMGEBUNG.filters["datum_lang"] = _filter(datum_lang)
+UMGEBUNG.filters["datum_kurz"] = _filter(i18n.datum_kurz)
 UMGEBUNG.filters["uebersetzt"] = _filter(_uebersetzt)
 UMGEBUNG.filters["bezeichnung"] = _filter(bezeichnung)
 UMGEBUNG.filters["prozent_ganz"] = _filter(

@@ -717,3 +717,198 @@ def test_optionskarten_ohne_rahmen_des_browsers():
             werte.update(dict(s.regel.deklarationen))
     assert werte.get("min-width") == "0" and werte.get("border") == "0", werte
     assert werte.get("padding") == "0" and werte.get("margin") == "0", werte
+
+
+# --- P2: Bausteine der Übersicht und der Aufgaben (Plan P2 Schritt 8, GD 4.2) -------
+
+
+def test_status_neutral_mit_kreis():
+    """GD N8: „offen“, „an Buchhaltung“, „ersetzt“ — Wort und Symbol ``circle``."""
+    html = render('{{ k.status("neutral", "offen") }}')
+    assert html.startswith('<span class="status status-neutral">')
+    assert "#circle" in html and html.endswith("offen</span>")
+
+
+def test_karte_kennzahl_und_anzahl_als_link():
+    """GD N3/N4, A16: Zahl und Anzahl führen auf ihre Liste (unterstrichener Link)."""
+    html = render(
+        '{% call k.karte("Prüfen", anzahl=12, anzahl_ziel="/pruefen",'
+        ' kennzahl=("1.234,56 €", "Saldo", "/auswertungen")) %}{% endcall %}'
+    )
+    assert (
+        '<h2 class="karte-titel">Prüfen <a class="karte-anzahl" href="/pruefen">12</a>'
+        "</h2>"
+    ) in html
+    assert (
+        '<p class="kennzahl"><a class="kennzahl-wert" href="/auswertungen">'
+        '1.234,56 €</a> <span class="kennzahl-satz">Saldo</span></p>'
+    ) in html
+    ohne = render(
+        '{% call k.karte("Prüfen", anzahl=12, kennzahl=("4", "offen")) %}{% endcall %}'
+    )
+    assert '<span class="karte-anzahl">12</span>' in ohne
+    assert '<span class="kennzahl-wert">4</span>' in ohne and "<a " not in ohne
+
+
+def test_meldezeile_symbol_und_wort():
+    """GD N5: Symbol (18 px) und Text in einer Zeile; das Wort trägt die Bedeutung."""
+    zeichen = {"ok": "check", "warn": "triangle-alert", "info": "info"}
+    for art, symbol in zeichen.items():
+        html = render(f'{{{{ k.meldezeile("{art}", "Text") }}}}')
+        assert html.startswith(f'<p class="meldezeile meldezeile-{art}">'), art
+        assert f"#{symbol}" in html and 'aria-hidden="true"' in html
+        assert html.endswith("<span>Text</span></p>")
+    wort = render('{{ k.meldezeile("warn", "Schlüssel fehlt", wort="Achtung:") }}')
+    assert "<span><strong>Achtung:</strong> Schlüssel fehlt</span>" in wort
+    liste = render('{{ k.meldezeile("ok", "Prüfen", element="li") }}')
+    assert liste.startswith('<li class="meldezeile meldezeile-ok">')
+    assert liste.endswith("</li>")
+    aufruf = render(
+        '{% call k.meldezeile("info") %}<a href="/hilfe">mehr</a>{% endcall %}'
+    )
+    assert '<span><a href="/hilfe">mehr</a></span>' in aufruf
+    with pytest.raises(TemplateError):
+        render('{{ k.meldezeile("bunt", "x") }}')
+    with pytest.raises(TemplateError):
+        render('{{ k.meldezeile("ok", "x", element="div") }}')
+
+
+def test_filterpillen_als_nav_mit_links():
+    """GD N7: Links in einer ``nav`` (kein ``aria-pressed``, A99), die aktive mit
+    ``aria-current``, die Zahl in der Pille."""
+    html = render(
+        '{{ k.filterpillen("Filter", [("an-mich", "An mich", "/aufgaben", 3),'
+        ' ("alle", "Alle", "/aufgaben?filter=alle")], "an-mich") }}'
+    )
+    assert html.startswith('<nav class="segment-wahl filter" aria-label="Filter">')
+    assert (
+        '<a href="/aufgaben" aria-current="page">An mich '
+        '<span class="filter-anzahl">3</span></a>'
+    ) in html
+    assert '<a href="/aufgaben?filter=alle">Alle</a>' in html
+    assert html.count("aria-current") == 1
+    assert "aria-pressed" not in html and "<button" not in html
+
+
+def test_verlauf_als_geordnete_liste():
+    """GD N9: Ereignis, Kommentar und Rückfrage mit Kopf und Zeit."""
+    html = render(
+        "{{ k.verlauf(["
+        '("ereignis", "System · angelegt", "02.11.2026 08:00", "Aufgabe angelegt"),'
+        '("kommentar", "anna · Kommentar", "03.11.2026 09:15", "Beleg kommt"),'
+        '("rueckfrage", "bert · Rückfrage", "04.11.2026 10:30", "Welcher Monat?")'
+        "]) }}"
+    )
+    assert html.startswith('<ol class="verlauf">') and html.endswith("</ol>")
+    assert html.count("<li ") == 3
+    for art in ("ereignis", "kommentar", "rueckfrage"):
+        assert f'<li class="verlauf-{art}">' in html
+    assert (
+        '<div class="liste-kopf"><span class="verlauf-kopf">anna · Kommentar</span>'
+        '<span class="verlauf-zeit">03.11.2026 09:15</span></div><p>Beleg kommt</p>'
+    ) in html
+    with pytest.raises(TemplateError):
+        render('{{ k.verlauf([("notiz", "a", "b", "c")]) }}')
+
+
+def _zeile(**werte: object) -> object:
+    from types import SimpleNamespace
+
+    from accounti.api.geruest import Marke
+
+    standard: dict[str, object] = {
+        "gesellschaft": SimpleNamespace(kuerzel="beta", name="Beta Rahmen KG"),
+        "marke": Marke("beta", "Beta Rahmen KG", 2, "BR"),
+        "pruefen": 3,
+        "freigaben": 1,
+        "erreichbar": True,
+        "nichts_offen": False,
+    }
+    return SimpleNamespace(**(standard | werte))
+
+
+def test_gesellschaftszeile_formular_mit_knoepfen_je_ziel():
+    """D15, GD N6: ein POST-Formular je Gesellschaft; Name, „n zu prüfen“ und
+    „m Freigaben“ führen über ``weiter`` auf ihre Liste (A16). Nur Zahlen über 0;
+    „nichts offen“ nur mit ``nichts_offen`` (Prüfung B, B2)."""
+    html = render("{{ k.gesellschaftszeile(z) }}", z=_zeile(), csrf="tok")
+    assert html.startswith(
+        '<form class="meldezeile gesellschaftszeile" method="post"'
+        ' action="/gesellschaft">'
+    )
+    assert '<input type="hidden" name="csrf" value="tok">' in html
+    assert '<input type="hidden" name="kuerzel" value="beta">' in html
+    assert 'class="marke marke-2 marke-klein"' in html
+    knoepfe = re.findall(r'<button [^>]*value="([^"]*)"[^>]*>(.*?)</button>', html)
+    assert knoepfe == [
+        ("/", "Beta Rahmen KG"),
+        ("/pruefen", "3 zu prüfen"),
+        ("/freigaben", "1 Freigabe"),
+    ]
+    assert all("knopf-still" in b for b in nur(html, "button"))
+    assert all('name="weiter"' in b for b in nur(html, "button"))
+    nur_pruefen = render(
+        "{{ k.gesellschaftszeile(z) }}", z=_zeile(freigaben=0), csrf="tok"
+    )
+    assert "Freigabe" not in nur_pruefen and "3 zu prüfen" in nur_pruefen
+    nichts = render(
+        "{{ k.gesellschaftszeile(z) }}",
+        z=_zeile(pruefen=0, freigaben=0, nichts_offen=True),
+        csrf="t",
+    )
+    assert "nichts offen" in nichts and len(nur(nichts, "button")) == 1
+    # umgestellt (Prüfung B, B2): fehlt eine Zahl (D14, Frist), ist das keine
+    # Entwarnung — nur ihr Knopf entfällt, „nichts offen“ steht nicht da
+    teil = render(
+        "{{ k.gesellschaftszeile(z) }}", z=_zeile(pruefen=0, freigaben=None), csrf="t"
+    )
+    assert "nichts offen" not in teil and len(nur(teil, "button")) == 1
+    teil = render(
+        "{{ k.gesellschaftszeile(z) }}", z=_zeile(pruefen=None, freigaben=2), csrf="t"
+    )
+    assert "nichts offen" not in teil and "2 Freigaben" in teil
+    weg = render(
+        "{{ k.gesellschaftszeile(z) }}",
+        z=_zeile(pruefen=None, freigaben=None, erreichbar=False),
+        csrf="t",
+    )
+    assert "nicht erreichbar" in weg and len(nur(weg, "button")) == 1
+
+
+def test_begruessung_bleibt_auf_dem_handy_sichtbar():
+    """GD N1: Unter 64rem versteckt der Kopftitel das h1 der Seite — die Begrüßung
+    nicht; sie wird dort 22 px groß."""
+    from tests.design_hilfe import css, selektoren, stilregeln
+
+    schmal = [
+        s for s in stilregeln(css()) if any("min-width: 64rem" in m for m in s.medien)
+    ]
+    versteckt = [
+        sel
+        for s in schmal
+        if dict(s.regel.deklarationen).get("clip-path") == "inset(50%)"
+        for sel in selektoren(s.regel.kopf)
+    ]
+    assert ".mit-kopftitel #inhalt h1:not(.begruessung)" in versteckt
+    assert ".mit-kopftitel #inhalt h1" not in versteckt
+    groesse = {
+        dict(s.regel.deklarationen).get("font-size")
+        for s in schmal
+        if ".begruessung" in selektoren(s.regel.kopf)
+    }
+    assert groesse == {"var(--gr-7)"}
+
+
+def test_kartenaktion_schmal_volle_breite_und_44px():
+    """D2a, F7: Unter 40rem gehen Knopf **und** Navigationslink der Karte über die
+    volle Breite und sind mindestens 2,75rem hoch."""
+    from tests.design_hilfe import css, selektoren, stilregeln
+
+    werte: dict[str, str] = {}
+    for s in stilregeln(css()):
+        if any("min-width: 40rem" in m for m in s.medien) and (
+            ".karte-fuss .karte-aktion" in selektoren(s.regel.kopf)
+        ):
+            werte.update(dict(s.regel.deklarationen))
+    assert werte.get("width") == "100%", werte
+    assert werte.get("min-height") == "2.75rem", werte

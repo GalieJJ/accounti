@@ -1,0 +1,20 @@
+{#- Befunde der Prüfregeln einer USt-VA-Karte auf /freigaben (Prüfung D, D-1; Q25, N2):
+    mit htmx nur der Block „befunde“ — die Karte lädt ihn beim Öffnen nach
+    (hx-trigger="load", Ziel mit role="status"); ohne JavaScript diese Seite mit
+    Rückweg zur Karte. Die Prüfregeln sperren nie (B22). -#}
+{% extends "basis.html" %}
+{% block titel %}{{ _("Prüfregeln") }}{% endblock %}
+{% block inhalt %}
+<div class="seite">
+<h1>{{ _("Prüfregeln: Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=p.zeitraum | zeitraum) }}</h1>
+{% block befunde %}
+{% import "_komponenten.html" as k with context %}
+{% if not p.lesbar %}
+{% call k.hinweis("fehler") %}{{ _("Einstellungen nicht lesbar — accounti einstellungen pruefen") }}{% endcall %}
+{% else %}
+{% for art, wort, text in p.befunde %}{% set befund %}<span lang="de">{{ text }}</span>{% endset %}{{ k.meldezeile(art, befund, wort=_(wort)) }}{% else %}{{ k.meldezeile("ok", _("Prüfregeln ohne Befund im Zeitraum")) }}{% endfor %}
+{% endif %}
+{% endblock %}
+<p><a href="/freigaben?zeitraum={{ p.zeitraum }}#ustva-{{ p.zeitraum }}">{{ _("Zurück zur Freigabe") }}</a></p>
+</div>
+{% endblock %}

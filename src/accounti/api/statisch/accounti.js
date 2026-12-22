@@ -1,7 +1,9 @@
 /* accounti — Verhalten auf allen Seiten (Baustein 10c, Plan P1).
  *
  * - Fehlerhinweis: htmx tauscht 4xx/5xx außer 409/422 nicht ein — der Hinweis
- *   #netzhinweis (Texte rendert der Server) wird sichtbar.
+ *   #netzhinweis (Texte rendert der Server) wird sichtbar. Inhalt, den eine Karte
+ *   selbst nachlädt (.nachladen), meldet den Fehler in der Karte ([data-nicht-geladen]):
+ *   Der nächste Abruf der Seite nähme den gemeinsamen Hinweis sofort wieder weg.
  * - aria-busy am Ziel, solange eine htmx-Anfrage läuft.
  * - Fokus auf das erste Element mit data-fokus: nach dem Laden (Fehlerliste) und nach
  *   jedem Austausch im neuen Inhalt — außer in Beispielen ([data-beispiel], /muster).
@@ -29,6 +31,24 @@
     box.hidden = false;
   }
 
+  function nachladend(e) {
+    var t = e.detail && e.detail.elt;
+    return t && t.matches && t.matches(".nachladen") ? t : null;
+  }
+
+  // true: das Element meldet den Fehler selbst, der gemeinsame Hinweis entfällt
+  function nichtGeladen(e) {
+    var t = nachladend(e);
+    var meldung = t && t.querySelector("[data-nicht-geladen]");
+    if (!meldung) {
+      return false;
+    }
+    for (var i = 0; i < t.children.length; i += 1) {
+      t.children[i].hidden = t.children[i] !== meldung;
+    }
+    return true;
+  }
+
   function ziel(e) {
     var t = e.detail && e.detail.target;
     return t && t.setAttribute ? t : null;
@@ -53,14 +73,19 @@
 
   document.addEventListener("htmx:responseError", function (e) {
     var xhr = e.detail && e.detail.xhr;
-    hinweis(xhr ? xhr.status : 0);
+    if (!nichtGeladen(e)) {
+      hinweis(xhr ? xhr.status : 0);
+    }
   });
-  document.addEventListener("htmx:sendError", function () {
-    hinweis(0);
+  document.addEventListener("htmx:sendError", function (e) {
+    if (!nichtGeladen(e)) {
+      hinweis(0);
+    }
   });
   document.addEventListener("htmx:beforeRequest", function (e) {
     var box = document.getElementById("netzhinweis");
-    if (box) {
+    // ein Abruf, den niemand ausgelöst hat, räumt den Hinweis einer Aktion nicht weg
+    if (box && !nachladend(e)) {
       box.hidden = true;
     }
     var t = ziel(e);

@@ -110,6 +110,12 @@ class ElsterEinstellungen(Periodenmodell):
         description="festgesetzte SVZ je Jahr (Kz 39 im Dezember), vor dem Protokoll",
     )
     bundesland: str | None = None
+    # Baustein 10c P2 (D6): ohne Angabe keine ZM in der Fristenliste — nur eintragen,
+    # wenn innergemeinschaftliche Umsätze anfallen (eine Nullmeldung gibt es nicht)
+    zm_zeitraum: Literal["monat", "quartal"] | None = Field(
+        default=None,
+        description="Meldezeitraum der Zusammenfassenden Meldung (monat, quartal)",
+    )
     steuernummer: str | None = Field(
         default=None, description="sonst mandant.steuernummer"
     )

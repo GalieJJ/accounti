@@ -1,30 +1,60 @@
-{#- Übersicht (Plan P1, Schritt 12, Optik von „Main“): die vier Zahlen aus 10a/10b als
-    Kennzahl-Karten, darunter die fälligen offenen Posten. Die Karten „Heute zu tun“
-    baut P2. -#}
+{#- Übersicht „Heute zu tun“ (Plan P2, Schritt 12; LW Main, Handy-Uebersicht): Begrüßung
+    mit Datum und dem Satz zum Dringenden, die Karten nach Dringlichkeit (karte ebene 3),
+    darunter die Zeile „Erledigt“ oder „Alles erledigt“, „In anderen Gesellschaften“ und
+    die Kennzahlen (nur mit /auswertungen). Jede Zahl ist ein Link auf ihre Liste (A16);
+    Beträge zeigen mit „Beträge verbergen“ nur „•••“ (D16). -#}
 {% extends "basis.html" %}
 {% block titel %}{{ _("Übersicht") }}{% endblock %}
 {% block inhalt %}
 {% import "_komponenten.html" as k with context %}
+{%- macro zahl(z) -%}
+{%- if z.betrag and verborgen %}<span aria-hidden="true">•••</span><span class="unsichtbar">{{ _("Betrag verborgen") }}</span>
+{%- elif z.betrag %}{{ k.betrag(z.wert) }}
+{%- else %}{{ z.wert }}{% endif -%}
+{%- endmacro -%}
+{%- macro schalter() -%}
+<div class="liste-kopf"><span aria-hidden="true"></span><form method="post" action="/konto/vorlieben"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="weiter" value="/"><input type="hidden" name="betraege_verbergen" value="{{ "aus" if verborgen else "an" }}">{{ k.knopf(_("Beträge zeigen") if verborgen else _("Beträge verbergen"), art="still", groesse="klein") }}</form></div>
+{%- endmacro -%}
 <div class="seite">
-<div class="seitenkopf"><h1>{{ _("Übersicht") }}</h1></div>
-<section class="abschnitt" aria-labelledby="kennzahlen-titel">
-<h2 class="etikett" id="kennzahlen-titel">{{ _("Kennzahlen") }}</h2>
+<div class="seitenkopf"><div><h1 class="begruessung">{{ begruessung | uebersetzt }}</h1>{% if satz %}<p>{% for t in satz %}{{ t | uebersetzt }}{% if not loop.last %} {% endif %}{% endfor %}</p>{% endif %}</div><p><time datetime="{{ heute.isoformat() }}">{{ heute | datum_lang }}</time></p></div>
+{% if not uebersicht.einstellungen_lesbar %}{% call k.hinweis("fehler") %}{{ _("Einstellungen nicht lesbar — accounti einstellungen pruefen") }}{% endcall %}{% endif %}
+{% if karten %}
+<section class="abschnitt" aria-labelledby="heute-titel">
+<h2 class="etikett" id="heute-titel">{{ _("Heute zu tun") }}</h2>
 <div class="layout-karten">
-{% call k.karte(_("Offene Posten"), kennzahl=(offene_posten, offene_summe | betrag_anzeige), ebene=3) %}{% endcall %}
-{% call k.karte(_("Buchungen zur Prüfung"), kennzahl=(buchungen_pruefung, ""), ebene=3) %}{% endcall %}
-{% call k.karte(_("Belege zur Prüfung"), kennzahl=(belege_pruefung, ""), ebene=3) %}{% endcall %}
-{% call k.karte(_("Zahlungsläufe im Entwurf"), kennzahl=(zahlungslaeufe, ""), ebene=3) %}{% endcall %}
-</div>
-</section>
-<section class="abschnitt" aria-labelledby="posten-titel">
-<h2 class="etikett" id="posten-titel">{{ _("Fällige offene Posten") }}</h2>
-{% if posten %}
-{% call k.tabelle(_("Fällige offene Posten"), [Spalte(_("Fällig")), Spalte(_("Kontakt")), Spalte(_("Beleg")), Spalte(_("Rest"), zahl=true)], sichtbar=false) %}
-{% for p in posten %}{% call k.zeile() %}{% call k.zelle(_("Fällig")) %}{{ p.faellig_am | datum }}{% endcall %}{% call k.zelle(_("Kontakt")) %}{{ p.kontakt }}{% endcall %}{% call k.zelle(_("Beleg")) %}{{ p.belegnummer or "—" }}{% endcall %}{% call k.zelle(_("Rest"), zahl=true) %}{{ k.betrag(p.restbetrag) }}{% endcall %}{% endcall %}{% endfor %}
+{% for karte in karten %}
+{%- set anzahl %}{% if karte.anzahl %}{{ zahl(karte.anzahl) }}{% endif %}{% endset -%}
+{%- set kennzahl = none -%}
+{%- if karte.kennzahl -%}
+{%- set z = karte.kennzahl -%}
+{%- set kennzahl = (z.zahl.wert, (z.titel | uebersetzt) ~ ((" · " ~ (z.neben | uebersetzt)) if z.neben else ""), z.zahl.ziel) -%}
+{%- endif -%}
+{% call k.karte(karte.titel | uebersetzt, anzahl=anzahl if karte.anzahl else none, anzahl_ziel=karte.anzahl.ziel if karte.anzahl else none, status=(karte.pille[0], karte.pille[1] | uebersetzt) if karte.pille else none, hauptaktion=(karte.hauptaktion[0] | uebersetzt, karte.hauptaktion[1], karte.hauptaktion[2]) if karte.hauptaktion else none, kennzahl=kennzahl, ebene=3) %}
+{% if karte.zeilen %}<ul class="karte-liste">{% for z in karte.zeilen %}<li><div><div class="hauptzeile">{% if z.ziel and not z.zahl %}<a href="{{ z.ziel }}">{{ z.titel | uebersetzt }}</a>{% else %}{{ z.titel | uebersetzt }}{% endif %}</div>{% if z.neben or z.stand %}<div class="neben">{{ z.neben | uebersetzt }}{% if z.neben and z.stand %} · {% endif %}{{ z.stand | uebersetzt }}</div>{% endif %}</div>{% if z.zahl %}<a href="{{ z.zahl.ziel }}">{{ zahl(z.zahl) }}</a>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% for m in karte.meldungen %}{{ k.meldezeile("warn", m | uebersetzt) }}{% endfor %}
 {% endcall %}
-{% else %}
-{{ k.leer(_("Keine offenen Posten sind fällig."), aktion_text=_("Woher die offenen Posten kommen"), aktion_href="/hilfe/uebersicht#offene-posten") }}
-{% endif %}
+{% endfor %}
+</div>
+{% if mit_schalter and not mit_kennzahlen %}{{ schalter() }}{% endif %}
 </section>
+{% elif uebersicht.alles_erledigt %}
+{{ k.leer(_("Alles erledigt"), nebensatz=bankabruf | uebersetzt if bankabruf else none, aktion_text=naechste_frist | uebersetzt if naechste_frist else _("Was die Übersicht zeigt"), aktion_href="/steuern/fristen" if naechste_frist else "/hilfe/uebersicht") }}
+{% endif %}
+{% if erledigt and not uebersicht.alles_erledigt %}{% call k.meldezeile("ok", wort=_("Erledigt:")) %}{% for titel, fristen in erledigt %}{{ titel | uebersetzt }}{% if fristen and naechste %} (<a href="/steuern/fristen">{{ naechste | uebersetzt }}</a>){% endif %}{% if not loop.last %} · {% endif %}{% endfor %}{% endcall %}{% endif %}
+{% if andere %}
+<section class="abschnitt" aria-labelledby="andere-titel">
+<h2 class="etikett" id="andere-titel">{{ _("In anderen Gesellschaften") }}</h2>
+<ul class="karte-liste">{% for z in andere %}<li data-gesellschaft="{{ z.gesellschaft.kuerzel }}"><form method="post" action="/gesellschaft" class="knopfreihe"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kuerzel" value="{{ z.gesellschaft.kuerzel }}">{{ k.marke(z.marke, klein=true, mit_name=false) }}{{ k.knopf(z.gesellschaft.name, art="still", groesse="klein", name="weiter", wert="/") }}
+{%- if not z.erreichbar %}<span class="neben">{{ _("nicht erreichbar") }}</span>
+{%- elif z.nichts_offen %}<span class="neben">{{ _("nichts offen") }}</span>
+{%- else %}{% if z.pruefen %}{{ k.knopf(_("%(anzahl)s zu prüfen", anzahl=z.pruefen), art="still", groesse="klein", name="weiter", wert="/pruefen") }}{% endif %}{% if z.freigaben %}{{ k.knopf(ngettext("%(num)s Freigabe", "%(num)s Freigaben", z.freigaben), art="still", groesse="klein", name="weiter", wert="/freigaben") }}{% endif %}{% if not z.vollstaendig %}<span class="neben">{{ _("Zahlen unvollständig") }}</span>{% endif %}{% endif %}</form></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if mit_kennzahlen %}
+<section class="abschnitt" aria-label="{{ _("Kennzahlen") }}">
+{{ schalter() }}
+{% call k.aufklapper(_("Kennzahlen"), art="karte") %}<div class="layout-karten">{% for titel, z in kennzahlen %}{% set wert %}{{ zahl(z) }}{% endset %}{% call k.karte(titel | uebersetzt, kennzahl=(wert, "", z.ziel), ebene=3) %}{% endcall %}{% endfor %}</div>{% endcall %}
+</section>
+{% endif %}
 </div>
 {% endblock %}

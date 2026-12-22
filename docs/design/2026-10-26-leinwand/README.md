@@ -57,3 +57,33 @@ Abgleich dort in Anhang G):
 
 Die Leinwand zeichnet das aufgeklappte Benutzermenü, Fehlerseiten, Anmeldung, `/konto`,
 `/gesellschaft` und die Hilfe nicht; ihr Aussehen leitet P1 aus Token und Mustern ab.
+
+## Fassung „komplett“ — abgelegt mit P2
+
+Aus der Fassung komplett (Stand 17.12.2026, 54 Zeichenflächen) legt P2 nur ab, was es baut:
+drei neue Flächen und drei ersetzte. Die übrigen Flächen der Fassung komplett kommen mit ihren
+Paketen. Abweichungen siehe Plan P2
+(`docs/plans/2026-12-22-oberflaeche-p2-uebersicht.md`), Abschnitt „Leinwand und Spec:
+Abweichungen und was gilt“ (LA1–LA31).
+
+| Zeichenfläche | Inhalt | baut |
+|---|---|---|
+| `Main` (ersetzt) | Übersicht Desktop wie oben, Seitenleiste mit „Aufgaben“, ZM „heute fällig“ | Inhalte P2 |
+| `Handy-Uebersicht` (ersetzt) | Karten auf dem Handy, ZM „heute fällig“ | Karten P2 |
+| `Handy-Mehr` (ersetzt) | `/menue` mit „Aufgaben“ unter „Bereiche“, Steuern → Fristenliste | Eintrag „Aufgaben“ P2 |
+| `Aufgaben` (neu) | `/aufgaben`: Filter, Liste, Detail mit Verlauf und Aktionen | P2 |
+| `Freigaben` (neu) | `/freigaben` am Desktop: Karten je Zahlungslauf und USt-VA | P2 |
+| `Handy-Aufgaben` (neu) | Aufgaben auf dem Handy | P2 |
+
+Was aus der Fassung komplett **nicht** gilt (die Spec geht vor):
+
+- In der Seitenleiste von `Main` fehlt „Freigaben“, und `Aufgaben`/`Freigaben` zeigen die
+  Freigaben als Reiter unter „Aufgaben“. Es gilt die Spec (A1/A2, Nachtrag A127): „Freigaben“
+  bleibt eigener Punkt mit eigener Seite (LA1, LA28).
+- „Aufgaben“ steht in der Seitenleiste nicht abgesetzt; abgesetzt ist nur „Einstellungen“
+  (LA2).
+- Die Flächen verlinken auf Flächen, die hier noch nicht liegen (`Steuern-UStVA`,
+  `Auswertungen-BWA`, `Handy-Auswertungen`, `Zahlungslauf`). Diese Links sind tot, bis
+  die Pakete die Flächen ablegen (LA29).
+- Für `/steuern/fristen` gibt es keine Fläche; die Seite folgt den Bausteinen, einen
+  Bildvergleich gibt es dort nicht (LA30).

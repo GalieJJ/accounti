@@ -302,14 +302,24 @@ Als Aufgabe #9 für gemeinsam.
 Statt `--aufgabe` (gemeinsame Liste) gehen `--an BENUTZER` oder `--rolle ROLLE`. Ohne
 `--typ buchung` gilt die Rückfrage einem Beleg.
 
-Aufgaben im Überblick (CLI; eine Aufgabenliste im Browser ist **geplant**, P2):
+Aufgaben im Überblick — im Browser unter `/aufgaben` ([Kapitel 11](11-weboberflaeche.md#aufgaben))
+und in der CLI mit denselben Filtern:
 
 ```bash
 accounti aufgaben liste                  # offene Aufgaben
+accounti aufgaben liste --filter an-mich --person jan --json
 accounti aufgaben liste --zustaendig ich --faellig
 accounti aufgaben objekt buchung 729dd41e   # Rückfragen, Kommentare, Aufgaben zu einem Objekt
 accounti aufgaben erledigen 9 --text "Rechnung liegt vor"
 ```
+
+`--filter` nimmt `an-mich`, `an-meine-rolle` (Rollen aus `aufgaben.rollen`), `unzugewiesen`,
+`alle` und `ueberfaellig` — dieselben Einträge wie die Filter im Browser.
+
+**Rechte im Browser:** Lesen dürfen alle Rollen. Erledigen, „Mir zuweisen“ und Kommentieren
+darf jede Rolle außer `betrachter`. Eine Aufgabe „Beleg fehlt“ ist eine Buchungsentscheidung:
+Erledigen nur mit dem Recht zu buchen oder Buchungen freizugeben und nur mit Begründung
+(Belegprinzip). Wer zuweist, weist sich selbst zu.
 
 Woher Aufgaben kommen: Prüfläufe (`accounti aufgaben pruefen`) erzeugen sie aus vorhandenen
 Daten — unsichere Kontierung unter `aufgaben.pruefung.kontierung_schwelle`, fehlende Belege
@@ -510,7 +520,7 @@ Python-Modul registrieren ([Architektur](../architektur.md)).
 - `review` zeigt die erste Seite der Prüfschlange; die Gesamtzahl steht darunter.
 - In festgeschriebenen Zeiträumen entscheidet der Browser nicht; Korrektur mit `--datum` in
   der CLI oder Zeitraum öffnen ([Kapitel 9](09-abschluss-und-gobd.md)).
-- **Prüfbefunde** und **Aufgabenliste** im Browser sind **geplant** (Aufgaben: P2).
+- **Prüfbefunde** im Browser sind **geplant**; erledigte Aufgaben zeigt nur die CLI.
 - **Generalumkehr** im DATEV-Export fehlt (Storno erscheint als Gegenbuchung,
   [Bauplan](../bauplan.md)).
 - Ohne Benutzerverwaltung ist die Person im Journal frei gewählter Text; für eine belastbare

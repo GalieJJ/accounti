@@ -33,6 +33,7 @@ SEITEN: dict[tuple[str, str], object] = {
     ("POST", "/gesellschaft"): ANGEMELDET,
     ("GET", "/"): Recht.LESEN,
     ("GET", "/freigaben"): Recht.LESEN,
+    ("GET", "/freigaben/ustva/{zeitraum}/pruefregeln"): Recht.LESEN,  # Prüfung D, D-1
     ("POST", "/freigaben/zahlungslauf/{nr}"): Recht.ZAHLUNG_FREIGEBEN,
     ("POST", "/freigaben/ustva"): Recht.STEUER_FREIGEBEN,
     ("POST", "/einstellungen/sprache"): ANGEMELDET,
@@ -66,6 +67,14 @@ SEITEN: dict[tuple[str, str], object] = {
     # Schritt 10: Hilfe (ohne Anmeldung, ohne Daten der Gesellschaft)
     ("GET", "/hilfe"): OFFEN,
     ("GET", "/hilfe/{thema}"): OFFEN,
+    # Baustein 10c P2 (Schritt 9): Steuern und Aufgaben
+    ("GET", "/steuern/fristen"): Recht.LESEN,
+    ("GET", "/aufgaben"): Recht.LESEN,
+    # Schritt 11: Detail und Aktionen der Aufgaben — jede Rolle außer betrachter (D12)
+    ("GET", "/aufgaben/{nr}"): Recht.LESEN,
+    ("POST", "/aufgaben/{nr}/erledigen"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
+    ("POST", "/aufgaben/{nr}/zuweisen"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
+    ("POST", "/aufgaben/{nr}/kommentieren"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
 }
 # Endpunkte mit frischem Einmalcode — nur für sie zieht ``anfrage()`` einen der zehn
 # Wiederherstellungscodes der Person (sonst gingen sie bei vielen Endpunkten aus)
@@ -119,6 +128,7 @@ def fachdaten(w, tmp_path) -> dict[str, str]:  # noqa: ANN001
     with qw.fabrik()() as s:
         speichere_kontierungsgrund(s, vorschlag.id, quelle="llm", begruendung="x")
         regel = lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "t")
+        aufgabe_nr_1(s)
         s.commit()
     return {
         "vorschlag": str(vorschlag.id),
@@ -129,6 +139,18 @@ def fachdaten(w, tmp_path) -> dict[str, str]:  # noqa: ANN001
     }
 
 
+def aufgabe_nr_1(s) -> None:  # noqa: ANN001
+    """Aktive Aufgabe Nr. 1 der Art ``rueckfrage`` (ohne Begründungspflicht) — damit
+    die Aufgaben-Routen mehr als 404 prüfen (Plan P2, Schritt 9, T7)."""
+    from accounti.aufgaben.erzeugung import RUECKFRAGE, melde_aufgabe
+    from accounti.models.aufgaben import Objekt
+
+    meldung = melde_aufgabe(
+        s, RUECKFRAGE, Objekt("notiz", "matrix"), "Rückfrage zur Rechte-Matrix"
+    )
+    assert meldung.aufgabe is not None and meldung.aufgabe.nr == 1
+
+
 def stand_in(welt, buchung_id: str) -> str:  # noqa: ANN001
     from accounti.buchung.pruefschlange import stand
 
@@ -137,6 +159,18 @@ def stand_in(welt, buchung_id: str) -> str:  # noqa: ANN001
         wert = stand(s, buchung_id)
     engine.dispose()
     return wert
+
+
+def aufgabe_version(welt) -> int:
+    """Version der Aufgabe Nr. 1 — die erste erlaubte Anfrage schreibt wirklich und
+    scheitert nicht schon an der Version (Plan P2, Schritt 11)."""
+    from accounti.db.repo_aufgaben import lade_aufgabe
+
+    engine, fabrik = session_factory(welt.umgebung.db["a"])
+    with fabrik() as s:
+        version = lade_aufgabe(s, 1).version
+    engine.dispose()
+    return version
 
 
 def laufstatus(welt) -> str:
@@ -169,6 +203,9 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
             daten["freigabe_hash"] = inhalt
     if pfad == "/freigaben/ustva":
         daten["zeitraum"] = "2026-09"
+        # umgestellt (Plan P2, Schritt 13): ein fremder Werte-Hash — wer freigeben
+        # darf, bekommt 409 „Inzwischen geändert“ vor dem Code (D9)
+        daten["werte_hash"] = "0" * 64
     if pfad == "/gesellschaft":
         daten["kuerzel"] = "a"
     if pfad == "/einstellungen/sprache":
@@ -187,6 +224,8 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
         )
     if pfad.endswith("/deaktivieren"):
         daten["grund"] = "Prüfung der Rechte"
+    if pfad.startswith("/aufgaben/{nr}/"):
+        daten.update(text="Prüfung der Rechte", version=str(aufgabe_version(welt)))
     beleg = d["bild"] if "/seite/" in pfad else d["beleg"]
     pfad = (
         pfad.replace("{nr}", "1")
@@ -196,6 +235,7 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
         .replace("{n:int}", "1")
         .replace("{n}", "1")
         .replace("{thema}", "pruefen")
+        .replace("{zeitraum}", "2026-09")
     )
     if methode == "GET":
         return client.get(pfad, headers=kopf, follow_redirects=False)
@@ -316,7 +356,7 @@ def test_ustva_freigabe_im_browser(tmp_path):
     from accounti.db.repo_elster import lade_freigaben
     from accounti.models.elster import Meldeart
     from tests import test_cli_ustva as ustva
-    from tests.api_hilfe import Uhr, Webwelt
+    from tests.api_hilfe import Uhr, Webwelt, werte_hash
     from tests.auth_hilfe import SCHLUESSEL
 
     url, konfig = ustva.umgebung(tmp_path)
@@ -335,6 +375,7 @@ def test_ustva_freigabe_im_browser(tmp_path):
         data={
             "csrf": csrf(chef),
             "zeitraum": "2026-08",
+            "werte_hash": werte_hash(chef, "2026-08"),  # umgestellt (P2, S. 13)
             "einmalcode": welt.code("chef"),
         },
     )
@@ -387,10 +428,15 @@ def test_wer_den_lauf_anlegt_gibt_ihn_im_browser_nicht_frei(welt):
     """Befund B-M10: Ersteller ≠ Freigeber (``zahlung.ersteller_darf_freigeben``)."""
     welt.person("eva", Rolle.FREIGEBER)  # eva hat den Lauf angelegt
     eva = welt.angemeldet("eva")
+    # umgestellt (Plan P2, Schritt 13, D10): eva sieht den Stand statt des Formulars;
+    # den Hash zeigt die Seite einer anderen Person — der Server bleibt die Grenze
+    seite = eva.get("/freigaben").text
+    assert freigabe_hash(eva, 1) is None
+    assert "angelegt von Ihnen – freigeben muss eine andere Person" in seite
     daten = {
         "csrf": csrf(eva),
         "einmalcode": welt.personen["eva"].codes.pop(),
-        "freigabe_hash": freigabe_hash(eva, 1),
+        "freigabe_hash": freigabe_hash(welt.angemeldet("freigeber"), 1),
     }
     r = eva.post("/freigaben/zahlungslauf/1", data=daten)
     assert r.status_code == 409, r.text

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from accounti.api.app import erstelle_app
 from accounti.api.einstellungen import ServerEinstellungen
@@ -108,16 +109,154 @@ def _bestand(w: Webwelt, ziel: Path) -> dict[str, str]:
     frei = qw.buchung(status=BuchungStatus.GEPRUEFT, datum=date(2026, 10, 2))
     with qw.fabrik()() as s:
         from accounti.klassifikation.lernen import lerne_regex
+        from tests.test_api_rechte_matrix import aufgabe_nr_1
 
         lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "t")
+        aufgabe_nr_1(s)  # Plan P2, Schritt 9 (T7): /aufgaben/{nr} mit Nr. 1
+        # Plan P2, Schritt 13: Meldeweg über accounti (D6b) — ab Juli 2026 warten
+        # Voranmeldungen auf Freigabe, die ersten zwei als Karten mit Formular
+        from tests.meldestand_hilfe import gemeldet
+
+        gemeldet(s, "2026-06")
         s.commit()
+    _p2_bestand(w)
     zahlungslauf(w.umgebung, "a")
+    zahlungslauf(w.umgebung, "b")  # Zahl der zweiten Gesellschaft (fritz, alle)
     return {
         "vorschlag": str(vorschlag.id),
         "frei": str(frei.id),
         "beleg": str(beleg.id),
         "bild": str(bild.id),
     }
+
+
+# Plan P2, Schritt 17: Elster-Abschnitt mit ZM-Zeitraum, Rollen der Aufgaben
+P2_KONFIGURATION = """elster:
+  bundesland: SH
+  finanzamt: {name: "Finanzamt Kiel-Nord"}
+  zm_zeitraum: monat
+aufgaben:
+  rollen:
+    buchhaltung: [jan, alle]
+    steuer: [alle]
+"""
+# Lange Rechnungsnummern: der Verwendungszweck reicht an 140 Zeichen
+LANGE_NUMMER = (
+    "SR-{nr:02d}/2026 Sammelrechnung Lager Nord, Bestellungen 4711-0815 bis 4711-0899"
+)
+
+
+def _iban(blz: str, konto: int) -> str:
+    """Deutsche IBAN mit gültiger Prüfziffer."""
+    bban = f"{blz}{konto:010d}"
+    return f"DE{98 - int(bban + '131400') % 97:02d}{bban}"
+
+
+def _p2_bestand(w: Webwelt) -> None:
+    """Die Daten der Seiten von P2 (Plan P2, Schritt 17): Buchungen im Vormonat für
+    eine vorbereitete USt-VA, elf weitere fällige Posten (mit dem aus der Gesellschaft
+    zwölf Zahlungen im Lauf) mit langen Nummern und Skonto, Aufgaben für jeden Filter
+    und eine Rückfrage, ein Bankkonto mit altem Abruf; in b eine Buchung zur Prüfung
+    und eine Rolle für fritz."""
+    from datetime import timedelta
+
+    from accounti.aufgaben.erzeugung import RUECKFRAGE, melde_aufgabe
+    from accounti.db import session_factory
+    from accounti.db.repository import speichere_bankkonto, speichere_buchung
+    from accounti.models import Bankkonto, KontoZustand
+    from accounti.models.aufgaben import Objekt
+    from tests import pruefung_hilfe
+    from tests.zahlung_hilfe import kreditor, posten, speichere
+
+    konfig = w.umgebung.config["a"]
+    konfig.write_text(
+        konfig.read_text(encoding="utf-8") + P2_KONFIGURATION, encoding="utf-8"
+    )
+    heute = date.today()
+    vormonat = heute.replace(day=1) - timedelta(days=1)
+    engine, fabrik = session_factory(w.umgebung.db["a"])
+    try:
+        kontakte = [
+            kreditor(
+                f"Lieferant {nr} Handelsgesellschaft mbH",
+                f"7{nr + 10:04d}",
+                iban=_iban("37040044", 5000 + nr),
+            )
+            for nr in range(1, 12)
+        ]
+        alle_posten = [
+            posten(
+                k,
+                LANGE_NUMMER.format(nr=nr),
+                f"{180 + 37 * nr}.40",
+                faellig=date(2026, 11, 1),
+                skonto_bis=heute + timedelta(days=10),
+                skonto_prozent="2" if nr % 2 else None,
+            )
+            for nr, k in enumerate(kontakte, start=1)
+        ]
+        speichere(fabrik, kontakte, alle_posten)
+        with fabrik() as s:
+            for tag, kw in (
+                (5, {}),
+                (
+                    12,
+                    {
+                        "soll": "1200",
+                        "haben": "8400",
+                        "netto": "2400.00",
+                        "steuer": "456.00",
+                        "schluessel": 3,
+                    },
+                ),
+                (20, {"netto": "380.00", "steuer": "72.20"}),
+            ):
+                speichere_buchung(
+                    s,
+                    pruefung_hilfe.buchung(
+                        tag=vormonat.replace(day=tag),
+                        status=BuchungStatus.GEPRUEFT,
+                        **kw,  # type: ignore[arg-type]
+                    ),
+                )
+            for titel, art, zustaendig, rolle, faellig in (
+                ("Rückruf Steuerbüro zur Voranmeldung", RUECKFRAGE, "jan", None, 3),
+                ("Kassenbuch Oktober abstimmen", "sonstiges", None, "buchhaltung", 7),
+                ("Mahnung Lieferant 3 prüfen", "sonstiges", None, None, -4),
+                ("Lieferschein fehlt", "beleg_fehlt", "fritz", None, 10),
+                ("Rückfrage an Geschäftsführung", RUECKFRAGE, "alle", None, -2),
+            ):
+                melde_aufgabe(
+                    s,
+                    art,
+                    Objekt("notiz", uuid4()),
+                    titel,
+                    faellig_am=heute + timedelta(days=faellig),
+                    zustaendig=zustaendig,
+                    rolle=rolle,
+                    jetzt=datetime.now() - timedelta(days=14),
+                )
+            speichere_bankkonto(
+                s,
+                Bankkonto(
+                    iban=_iban("20041133", 4711),
+                    bezeichnung="Hausbank",
+                    letzter_abruf=datetime.now() - timedelta(days=12),
+                    abrufstand=heute - timedelta(days=12),
+                    zustand=KontoZustand.BEREIT,
+                ),
+            )
+            s.commit()
+    finally:
+        engine.dispose()
+    engine, fabrik = session_factory(w.umgebung.db["b"])
+    try:
+        with fabrik() as s:
+            speichere_buchung(s, pruefung_hilfe.buchung(tag=vormonat.replace(day=3)))
+            s.commit()
+    finally:
+        engine.dispose()
+    w.rolle("fritz", "b", Rolle.FREIGEBER)
 
 
 def _pfad(vorlage: str, ids: dict[str, str]) -> str:
@@ -127,7 +266,9 @@ def _pfad(vorlage: str, ids: dict[str, str]) -> str:
         vorlage.replace("{buchung_id:uuid}", buchung)
         .replace("{beleg_id:uuid}", beleg)
         .replace("{n}", "1")
+        .replace("{nr}", "1")
         .replace("{thema}", "pruefen")
+        .replace("{zeitraum}", "2026-09")
     )
 
 

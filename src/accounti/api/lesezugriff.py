@@ -35,8 +35,10 @@ from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
+from accounti.api.datenbankfehler import antwortet_nicht
 from accounti.api.sicherheit import FEHLER
 from accounti.db import AccountiSitzung, registriere_ereignisse
+from accounti.einstellungen.leser import neuer_stand, pg_nur_lesend
 
 FRIST = 3.0  # Sekunden je Aufruf (Seite wartet höchstens so lange)
 SQLITE_WARTEN = 2
@@ -76,8 +78,7 @@ def verbindung(url: str) -> Verbindung:
             url,
             {
                 "connect_timeout": PG_VERBINDEN,
-                "options": f"-c statement_timeout={PG_ANWEISUNG_MS} "
-                "-c default_transaction_read_only=on",
+                "options": pg_nur_lesend(adresse, PG_ANWEISUNG_MS),
             },
         )
     raise LeseError(f"Datenbankart {adresse.get_backend_name()} nicht vorgesehen")
@@ -148,23 +149,40 @@ async def zaehle(
     funktionen: Mapping[str, Zaehler],
     frist: float | None = None,
 ) -> dict[str, int] | None:
-    """Alle ``funktionen`` mit **einer** Sitzung in **einem** Aufruf des Pools.
-    ``None``: Datenbank nicht erreichbar oder Frist abgelaufen (Standard ``FRIST``);
+    """Alle ``funktionen`` mit **einer** Sitzung in **einem** Aufruf des Pools, in
+    ihrer Reihenfolge. ``None``: Datenbank nicht erreichbar oder kein Zähler fertig;
     ein einzelner Zähler, der scheitert, fehlt nur im Ergebnis. Scheitern **alle**
     (keine SQLite-Datei, Tabellen fehlen), gilt die Datenbank als nicht erreichbar
-    (P1 Runde 2)."""
+    (P1 Runde 2). Läuft die Frist (Standard ``FRIST``) ab, gelten die bis dahin
+    fertigen Zähler (Plan P2, D14, T5) — ein hängender Zähler nimmt nur seine Zahl
+    weg. Antwortet die Datenbank einem Zähler nicht (gesperrt, Zeitlimit, keine
+    Verbindung), entfallen die übrigen: Der Thread bleibt höchstens **einmal** bis zum
+    Zeitlimit belegt (Gesamtprüfung P2, SI-7).
+
+    Der Lauf hat einen eigenen, ungebundenen Web-Stand der Einstellungen: Wer
+    Einstellungen braucht, liest sie unter ``mit_quelle`` (``Zaehlkontext``); ohne
+    scheitert das Lesen eines Datenbank-Abschnitts (``EinstellungsquelleFehlt``), statt
+    still die Datei zu nehmen (D14)."""
+    sperre = threading.Lock()
+    fertig: dict[str, int] = {}
 
     def lauf() -> dict[str, int] | None:
-        ergebnis: dict[str, int] = {}
-        with lesezugriff.sitzung(url) as s:
+        with neuer_stand(web=True), lesezugriff.sitzung(url) as s:
             for name, funktion in funktionen.items():
                 try:
-                    ergebnis[name] = int(funktion(s))
+                    wert = int(funktion(s))
                 except Exception as fehler:  # noqa: BLE001 - nur die Zahl fehlt
                     FEHLER.warning(
                         "Zähler %s nicht verfügbar (%s)", name, type(fehler).__name__
                     )
+                    if antwortet_nicht(fehler):
+                        break  # die übrigen warteten genauso lange (D14, SI-7)
                     s.rollback()
+                    continue
+                with sperre:
+                    fertig[name] = wert
+        with sperre:
+            ergebnis = dict(fertig)
         return ergebnis if ergebnis or not funktionen else None
 
     try:
@@ -174,6 +192,9 @@ async def zaehle(
         return zaehler
     except TimeoutError:
         FEHLER.warning("Zähler nicht verfügbar (Zeitüberschreitung)")
+        with sperre:
+            teil = dict(fertig)
+        return teil or None
     except Exception as fehler:  # noqa: BLE001 - nur die Zahlen fehlen
         FEHLER.warning("Zähler nicht verfügbar (%s)", type(fehler).__name__)
     return None

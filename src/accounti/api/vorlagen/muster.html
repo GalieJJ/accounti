@@ -121,6 +121,22 @@
 <div class="layout-formular muster-skizze"><div>{{ _("Formular, eine Spalte") }}</div></div>
 </div>
 </section>
+
+<section class="muster-abschnitt" aria-labelledby="{{ v }}-uebersicht"><h3 class="etikett" id="{{ v }}-uebersicht">{{ _("Übersicht und Aufgaben") }}</h3>
+{%- set ziel = "#" ~ v ~ "-uebersicht" %}
+<div class="seitenkopf"><div><h4 class="begruessung">{{ _("Guten Morgen, Jana") }}</h4><p>{{ _("Überfällig: Fristen. Heute fällig: Wartet auf Freigabe.") }}</p></div><p>{{ beispiel.datum | datum }}</p></div>
+<div class="layout-karten">
+{% call k.karte(_("Prüfen"), anzahl=12, anzahl_ziel=ziel, hauptaktion=(_("Prüfen starten"), ziel, "primaer"), ebene=4) %}<ul class="karte-liste">{{ k.meldezeile("info", _("älteste seit 3 Tagen"), element="li") }}</ul>{% endcall %}
+{% call k.karte(_("Fristen"), status=("fehler", _("überfällig")), hauptaktion=(_("Alle Fristen"), ziel, "link"), ebene=4) %}<ul class="karte-liste"><li><span>{{ _("Zusammenfassende Meldung 10/2026") }}</span>{{ k.status("neutral", _("offen")) }}</li></ul>{% endcall %}
+{% call k.karte(_("Kennzahlen"), kennzahl=("12.480,00 €", _("Saldo der Bankkonten"), ziel), ebene=4) %}{% endcall %}
+</div>
+{{ k.meldezeile("ok", _("Prüfen, Bank"), wort=_("Erledigt:")) }}
+{{ k.meldezeile("warn", _("ACCOUNTI_SCHLUESSEL fehlt — einen Schlüssel erzeugt accounti bank schluessel"), wort=_("Achtung:")) }}
+{{ k.gesellschaftszeile(beispiel_andere) }}
+{{ k.filterpillen(_("Filter der Aufgaben"), [("an-mich", _("An mich"), ziel, 3), ("rolle", _("An meine Rolle"), ziel, 5), ("alle", _("Alle"), ziel)], "an-mich") }}
+{{ k.verlauf([("ereignis", _("System · angelegt"), "02.11.2026 08:00", _("Aufgabe angelegt")), ("kommentar", _("Jana · Kommentar"), "03.11.2026 09:15", _("Der Beleg kommt per Post.")), ("rueckfrage", _("Steuerbüro · Rückfrage"), "04.11.2026 10:30", _("Welcher Monat ist gemeint?"))]) }}
+<p class="muster-reihe">{{ k.symbol("clipboard-check", beschriftung=_("Aufgaben"), groesse=22) }}{{ k.status("neutral", _("an Buchhaltung")) }}</p>
+</section>
 </section>
 {% endfor %}
 </div>

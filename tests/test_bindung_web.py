@@ -10,8 +10,11 @@ scheitert — fail-closed, nie still die Datei.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import logging
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -174,3 +177,94 @@ def test_fehlende_sqlite_datei_wird_nicht_angelegt(welt, tmp_path):
     a = {"gesellschaft": "a", "rahmen": "SKR03"}
     assert client.get("/test/buchhaltung").json() == a
     assert not neu.exists()
+
+
+# --- Prüfung des Abschnitts B (Plan P2), B1: die Sperre der Dienste nie im Event-Loop
+
+
+class _Spion:
+    """Statt ``Dienste._sperre``: merkt sich je Nahme, ob sie im Event-Loop geschah."""
+
+    def __init__(self) -> None:
+        self._innen = threading.Lock()
+        self.im_loop: list[bool] = []
+
+    def _merke(self) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self.im_loop.append(False)
+        else:
+            self.im_loop.append(True)
+
+    def __enter__(self) -> bool:
+        self._merke()
+        return self._innen.__enter__()
+
+    def __exit__(self, *args: object) -> None:
+        self._innen.__exit__(*args)
+
+    def acquire(self, *args: object, **kwargs: object) -> bool:
+        self._merke()
+        return self._innen.acquire(*args, **kwargs)  # type: ignore[arg-type]
+
+    def release(self) -> None:
+        self._innen.release()
+
+    def locked(self) -> bool:
+        return self._innen.locked()
+
+
+@pytest.mark.parametrize("pfad", ["/konto", "/gesellschaft", "/menue", "/hilfe"])
+def test_seite_nimmt_die_sperre_der_dienste_nicht_im_event_loop(welt, pfad):
+    """Prüfung B, B1: ``_fabrik`` hält ``Dienste._sperre`` über ``init_db`` und den
+    Verbindungsaufbau. Nimmt eine Seite sie im Event-Loop (Gerüst, Zählquelle), steht
+    der ganze Server, solange ein Arbeitsthread sie hält."""
+    client = _client(welt)
+    spion = _Spion()
+    welt.dienste._sperre = spion  # type: ignore[assignment]
+    assert client.get(pfad).status_code == 200
+    assert True not in spion.im_loop, spion.im_loop
+
+
+@pytest.mark.parametrize("pfad", ["/konto", "/hilfe"])
+def test_gehaltene_sperre_haelt_andere_anfragen_nicht_auf(welt, monkeypatch, pfad):
+    """Prüfung B, B1: Ein Arbeitsthread hält ``Dienste._sperre`` (wie ``_fabrik``
+    beim ersten Zugriff auf eine gesperrte Datenbank), sobald die Seite angemeldet ist
+    — eine statische Datei antwortet trotzdem sofort."""
+    import accounti.api.sitzung as sitzung
+
+    client = _client(welt)
+    assert client.get(pfad).status_code == 200  # alles einmal angelegt
+    echt = sitzung._lade_gebunden
+    gehalten, frei, scharf = threading.Event(), threading.Event(), threading.Event()
+
+    def halte() -> None:
+        with welt.dienste._sperre:
+            gehalten.set()
+            frei.wait(3)
+
+    def lade(*args: object) -> object:
+        a = echt(*args)  # type: ignore[arg-type]
+        if scharf.is_set():
+            scharf.clear()
+            threading.Thread(target=halte).start()
+            gehalten.wait(3)
+        return a
+
+    monkeypatch.setattr(sitzung, "_lade_gebunden", lade)
+    with client:  # ein Event-Loop für alle Anfragen, wie im Server
+        scharf.set()
+        seite = threading.Thread(target=lambda: client.get(pfad))
+        seite.start()
+        try:
+            assert gehalten.wait(3)
+            time.sleep(0.2)  # die Seite läuft weiter ins Gerüst
+            beginn = time.monotonic()
+            r = client.get("/statisch/accounti.css")
+            dauer = time.monotonic() - beginn
+        finally:
+            frei.set()
+            seite.join(10)
+    assert r.status_code == 200
+    assert dauer < 0.5, f"statische Datei nach {dauer:.2f} s"

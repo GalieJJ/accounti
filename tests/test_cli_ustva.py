@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
 from typer.testing import CliRunner
 
 from accounti.cli import app
@@ -481,3 +482,205 @@ def test_nach_der_abgabe_festschreiben_angeboten_und_korrektur_gemeldet(
     assert "danach 2 Buchung(en)" in text(r)  # Storno und Neubuchung
     r = befehl(url, konfig, tmp_path, "pruefen")
     assert "abgegeben" in text(r) and "Kz 83 2.145,18 €" in text(r), r.output
+
+
+# --- P2 Schritt 5: Werte-Hash, --stichtag (lesend), --gesehen (D8, D9, D23) ----------
+
+
+def _vorbereitung(url, konfig, period="2026-08", heute=None):
+    from accounti.elster.ustva import lade_vorbereitung
+    from accounti.steuer.zeitraum import Zeitraum
+
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        v = lade_vorbereitung(s, Zeitraum.lies(period), konfig, heute=heute)
+    engine.dispose()
+    return v
+
+
+def _werte_hash(url, konfig):
+    r = runner.invoke(
+        app, ["ustva", "--period", "2026-08", "--json", "--db", url, "--config", konfig]
+    )
+    assert r.exit_code == 0, r.output
+    return json.loads(r.output)["werte_hash"]
+
+
+def _freigaben(url):
+    from accounti.db.repo_elster import lade_freigaben
+
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        freigaben = lade_freigaben(s)
+    engine.dispose()
+    return freigaben
+
+
+def test_json_mit_werte_hash(tmp_path):
+    """``--json`` nennt den Werte-Hash — derselbe, den eine Freigabe speichert."""
+    from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+
+    url, konfig = umgebung(tmp_path)
+    werte_hash = _werte_hash(url, konfig)
+    assert werte_hash == inhalt_hash(ustva_inhalt(_vorbereitung(url, konfig)))
+    assert len(werte_hash) == 64
+
+
+def test_stichtag_lesend(tmp_path):
+    """T10: ``accounti ustva --stichtag`` rechnet wie die Fachfunktion mit diesem
+    ``heute`` (so läuft der Gleichlauf gegen die Testuhr des Webs) — bis in den
+    laufenden Zeitraum (§ 18 Abs. 1 UStG)."""
+    url, konfig = umgebung(tmp_path)
+
+    def cli(period, stichtag):
+        r = runner.invoke(
+            app,
+            ["ustva", "--stichtag", stichtag, "--period", period, "--json"]
+            + ["--db", url, "--config", konfig],
+        )
+        assert r.exit_code == 0, r.output
+        return json.loads(r.output)
+
+    ergebnis = cli("2026-09", "2026-10-20")
+    v = _vorbereitung(url, konfig, "2026-09", heute=date(2026, 10, 20))
+    assert ergebnis["befunde"] == [
+        {"regel": b.regel, "schweregrad": b.schweregrad.value, "text": b.text}
+        for b in v.befunde
+    ]
+    laufend = cli("2026-10", "2026-10-20")
+    assert laufend["freigabe_gesperrt"] is True
+    assert "zeitraum_laufend" in [b["regel"] for b in laufend["befunde"]]
+    abgelaufen = cli("2026-10", "2026-11-01")
+    assert "zeitraum_laufend" not in [b["regel"] for b in abgelaufen["befunde"]]
+    r = runner.invoke(
+        app,
+        ["ustva", "--stichtag", "20.10.2026", "--period", "2026-09"]
+        + ["--db", url, "--config", konfig],
+    )
+    assert r.exit_code == 2
+
+
+def test_freigeben_hat_keinen_stichtag(tmp_path):
+    """D23, T10: Schreibende Befehle bekommen kein ``--stichtag`` — sonst ließe sich
+    ein laufender Monat freigeben; auch nicht über den Callback davor."""
+    url, konfig = umgebung(tmp_path)
+    basis = ["--period", "2026-08", "--von", "Erika", "--db", url, "--config", konfig]
+    r = runner.invoke(app, ["ustva", "freigeben", "--stichtag", "2026-10-20", *basis])
+    assert r.exit_code == 2
+    r = runner.invoke(app, ["ustva", "--stichtag", "2026-10-20", "freigeben", *basis])
+    assert r.exit_code == 2
+    assert "--stichtag" in text(r)
+    archiv = ["--archiv", str(tmp_path / "archiv")]
+    r = runner.invoke(
+        app,
+        ["ustva", "--stichtag", "2026-10-20", "uebermitteln", "--test", *archiv]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert r.exit_code == 2
+    assert _freigaben(url) == []
+
+
+def test_freigeben_mit_gesehen_gleich(tmp_path):
+    """``--gesehen`` mit dem Hash aus ``ustva --json`` gibt genau diese Werte frei."""
+    url, konfig = umgebung(tmp_path)
+    werte_hash = _werte_hash(url, konfig)
+    r = runner.invoke(
+        app,
+        ["ustva", "freigeben", "--von", "Erika", "--gesehen", werte_hash]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert r.exit_code == 0, r.output
+    assert "Freigegeben von Erika" in text(r)
+    assert [f.inhalt_hash for f in _freigaben(url)] == [werte_hash]
+
+
+def test_freigeben_mit_gesehen_abweichend_exit_1_ohne_code(tmp_path, monkeypatch):
+    """Weicht ``--gesehen`` ab, endet ``freigeben`` mit Exit 1 vor dem Einmalcode
+    (Probe): nichts geschrieben, der Code bleibt gültig."""
+    from accounti.models.auth import Rolle
+    from tests.auth_hilfe import billige_hashes, lege_person_an, setze_schluessel
+
+    billige_hashes(monkeypatch)
+    setze_schluessel(monkeypatch)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_EINMALCODE"):
+        monkeypatch.delenv(name, raising=False)
+    url, konfig = umgebung(tmp_path)
+    werte_hash = _werte_hash(url, konfig)
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, jetzt=datetime.now())
+    engine.dispose()
+    code = chef.codes.pop()
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", code)
+    basis = ["--period", "2026-08", "--von", "chef", "--db", url, "--config", konfig]
+    r = runner.invoke(app, ["ustva", "freigeben", "--gesehen", "0" * 64, *basis])
+    assert r.exit_code == 1, r.output
+    assert "geändert" in text(r)
+    assert "Einmalcode" not in text(r)
+    assert _freigaben(url) == []
+    # derselbe Code gilt noch: mit dem richtigen Hash gibt chef frei
+    r = runner.invoke(app, ["ustva", "freigeben", "--gesehen", werte_hash, *basis])
+    assert r.exit_code == 0, r.output
+    assert [f.freigegeben_von for f in _freigaben(url)] == ["chef"]
+
+
+@pytest.mark.parametrize("gesehen", ["0" * 64, ""])
+def test_freigeben_ohne_benutzer_mit_gesehen_abweichend(tmp_path, gesehen):
+    """Prüfung B, B3: Ohne eingerichtete Benutzer läuft keine Probe (``vorab``) — das
+    Versprechen von ``--gesehen`` hält dann nur die Freigabe selbst: weichen die Werte
+    ab (oder ist der Hash leer), Exit 1, nichts geschrieben."""
+    url, konfig = umgebung(tmp_path)
+    r = runner.invoke(
+        app,
+        ["ustva", "freigeben", "--von", "Erika", "--gesehen", gesehen]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert r.exit_code == 1, r.output
+    assert "geändert" in text(r)
+    assert _freigaben(url) == []
+
+
+def test_freigeben_werte_aendern_sich_nach_der_probe(tmp_path, monkeypatch):
+    """Prüfung B, B3: Mit Benutzern prüft die Probe vor dem Einmalcode — ändern sich
+    die Werte danach (Spätbuchung zwischen Probe und Freigabe), gibt die Freigabe sie
+    trotzdem nicht frei: Exit 1, nichts geschrieben."""
+    import accounti.auth.cli as auth_cli
+    from accounti.models.auth import Rolle
+    from tests.auth_hilfe import billige_hashes, lege_person_an, setze_schluessel
+
+    billige_hashes(monkeypatch)
+    setze_schluessel(monkeypatch)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_EINMALCODE"):
+        monkeypatch.delenv(name, raising=False)
+    url, konfig = umgebung(tmp_path)
+    werte_hash = _werte_hash(url, konfig)
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, jetzt=datetime.now())
+    engine.dispose()
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    echt = auth_cli.befehlsrecht_oder_ende
+    geprueft: list[bool] = []
+
+    def mit_spaetbuchung(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        benutzer = echt(*args, **kwargs)  # Probe und Einmalcode
+        geprueft.append(True)
+        engine, make_session = session_factory(url)
+        with make_session() as s:
+            speichere_buchung(s, buchung("4930", "70001", "10.00", 9, "1.90"))
+            s.commit()
+        engine.dispose()
+        return benutzer
+
+    monkeypatch.setattr(auth_cli, "befehlsrecht_oder_ende", mit_spaetbuchung)
+    r = runner.invoke(
+        app,
+        ["ustva", "freigeben", "--von", "chef", "--gesehen", werte_hash]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert geprueft == [True]
+    assert r.exit_code == 1, r.output
+    assert "geändert" in text(r)
+    assert _freigaben(url) == []

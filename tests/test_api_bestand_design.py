@@ -41,13 +41,18 @@ UMGESTELLT: list[str] = [
     "/hilfe",
     "/hilfe/{thema}",
     "/muster",
+    # P2 (Schritt 9: Leerzustand; Inhalte in Schritt 10/11)
+    "/steuern/fristen",
+    "/aufgaben",
+    "/aufgaben/{nr}",  # Schritt 11
+    "/freigaben/ustva/{zeitraum}/pruefregeln",  # Prüfung D, D-1
 ]
 
 # Seiten mit Codefeld (A109) und der Hauptaktion je Seite (AK49 I12): Text des Knopfs
 CODESEITEN = {"/anmelden", "/freigaben", "/buchungen/{buchung_id:uuid}"}
 HAUPTAKTION = {
     "/anmelden": ["Anmelden"],
-    "/freigaben": ["Freigeben", "Werte freigeben"],
+    "/freigaben": ["Zahlungslauf freigeben", "Voranmeldung freigeben"],  # P2 S. 13
     "/pruefen/{buchung_id:uuid}": ["Freigeben"],
     "/buchungen/{buchung_id:uuid}": ["Korrigieren"],
 }
@@ -57,6 +62,7 @@ LEERE_LISTEN = {
     "/freigaben": ["/freigaben"],
     "/pruefen": ["/pruefen", "/pruefen?ansicht=zurueckgestellt"],
     "/pruefen/regeln": ["/pruefen/regeln"],
+    "/aufgaben": ["/aufgaben", "/aufgaben?filter=an-mich"],
 }
 LEERE = {
     # leeres Element ohne Kinder in HTML
@@ -252,7 +258,9 @@ def test_jede_tabelle_mit_caption_und_rollen(probe, alle, vorlage):
         assert t.attrs.get("role") == "table", (vorlage, t.attrs)
     for e in baum.elemente:
         if e.tag in rollen and e.in_tag("table") is not None:
-            assert e.attrs.get("role") == rollen[e.tag], (vorlage, e.tag, e.attrs)
+            # Zeilenkopf (``th scope="row"``, Plan P2, Schritt 10: Fristenliste)
+            soll = "rowheader" if e.attrs.get("scope") == "row" else rollen[e.tag]
+            assert e.attrs.get("role") == soll, (vorlage, e.tag, e.attrs)
         if e.tag in ("thead", "tbody", "tfoot"):
             assert e.attrs.get("role") == "rowgroup", (vorlage, e.tag)
 
@@ -349,9 +357,23 @@ def _fehlerfall_buchung(tmp_path) -> tuple[str, str, list[str]]:  # noqa: ANN001
     return r.text, "grund-s", ['value="2026-10-02"']
 
 
+def _fehlerfall_aufgabe(tmp_path) -> tuple[str, str, list[str]]:  # noqa: ANN001
+    """„Beleg fehlt“ (Nr. 1) ohne Begründung erledigen → 422 mit Link auf
+    ``#erledigen-text`` (Plan P2, Schritt 11)."""
+    from tests.test_api_aufgaben import _personen, _post, _welt
+
+    with pytest.MonkeyPatch.context() as mp:
+        billige_hashes(mp)
+        w = _personen(_welt(tmp_path / "aufgaben"))
+        r = _post(w, w.angemeldet("jan"), 1, "erledigen", text="  ")
+    assert r.status_code == 422, r.text
+    return r.text, "erledigen-text", ['name="version" value="']
+
+
 FEHLERFAELLE = {
     "/pruefen/{buchung_id:uuid}": _fehlerfall_arbeitsflaeche,
     "/buchungen/{buchung_id:uuid}": _fehlerfall_buchung,
+    "/aufgaben/{nr}": _fehlerfall_aufgabe,
 }
 
 

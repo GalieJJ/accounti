@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
@@ -124,29 +125,95 @@ def liste(
     faellig: bool = typer.Option(
         False, "--faellig", help="nur heute oder früher fällig"
     ),
+    filter_: str | None = typer.Option(
+        None,
+        "--filter",
+        help="an-mich, an-meine-rolle, unzugewiesen, alle, ueberfaellig (wie die "
+        "Seite Aufgaben; nicht mit --zustaendig, --unzugewiesen, --faellig, --alle)",
+    ),
+    person: str | None = typer.Option(
+        None,
+        "--person",
+        help="für wen bei --filter an-mich, --filter an-meine-rolle und --zustaendig "
+        "ich (Standard: aufgaben.ich / Login)",
+    ),
+    stichtag: str | None = STICHTAG_OPTION,
+    als_json: bool = typer.Option(False, "--json", help="Maschinenlesbar"),
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
     """Aufgaben anzeigen — unzugewiesene stehen in der gemeinsamen Liste."""
-    from accounti.aufgaben.zustaendigkeit import gemeinsame_liste, ist_zustaendig
+    from accounti.aufgaben.liste import Filter, sortiert, trifft
+    from accounti.aufgaben.liste import liste as aufgabenliste
+    from accounti.aufgaben.zustaendigkeit import gemeinsame_liste, rollen_von
     from accounti.db.repo_aufgaben import lade_aufgaben
     from accounti.models.aufgaben import AKTIVE_STATUS
 
+    gewaehlt: Filter | None = None
+    if filter_ is not None:
+        try:
+            gewaehlt = Filter(filter_)
+        except ValueError as fehler:
+            werte = ", ".join(f.value for f in Filter)
+            console.print(f"[red]--filter erwartet {werte}[/red]")
+            raise typer.Exit(2) from fehler
+        if zustaendig is not None or unzugewiesen or faellig or alle:
+            console.print(
+                "[red]--filter nicht zusammen mit --zustaendig, --unzugewiesen, "
+                "--faellig oder --alle[/red]"
+            )
+            raise typer.Exit(2)
+    fuer_person = gewaehlt in (Filter.AN_MICH, Filter.AN_MEINE_ROLLE)
+    if person is not None and not (fuer_person or zustaendig == "ich"):
+        # sonst gälte die Liste scheinbar für die Person (Plan P2, Prüfung A, F7)
+        console.print(
+            "[red]--person gilt nur mit --filter an-mich, --filter an-meine-rolle "
+            "oder --zustaendig ich[/red]"
+        )
+        raise typer.Exit(2)
     einstellungen = _einstellungen(config)
-    heute = date.today()
+    heute = _stichtag(stichtag)
     with _sitzung(db) as s:
         aufgaben = lade_aufgaben(s, status=None if alle else AKTIVE_STATUS, art=art)
     gemeinsam = gemeinsame_liste(aufgaben)
     wer = None
-    if zustaendig is not None:
-        wer = _von(None, einstellungen) if zustaendig == "ich" else zustaendig
-        aufgaben = [a for a in aufgaben if ist_zustaendig(a, wer, einstellungen)]
-    if unzugewiesen:
-        aufgaben = [a for a in aufgaben if a.unzugewiesen]
-    if faellig:
-        aufgaben = [a for a in aufgaben if a.faellig_am and a.faellig_am <= heute]
-    aufgaben.sort(key=lambda a: (a.faellig_am or date.max, -a.prioritaet.rang, a.nr))
+    if gewaehlt is not None:
+        # die Filter der Seite Aufgaben (Baustein 10c P2, D11)
+        fuer = _von(person, einstellungen)
+        if gewaehlt in (Filter.AN_MICH, Filter.AN_MEINE_ROLLE):
+            wer = fuer
+        aufgaben = aufgabenliste(aufgaben, gewaehlt, fuer, einstellungen, heute)
+    else:
+        # die alten Optionen (Baustein 8) mit denselben Prüfungen — mit --alle auch
+        # auf erledigte und hinfällige
+        if zustaendig is not None:
+            wer = _von(person, einstellungen) if zustaendig == "ich" else zustaendig
+            rollen = rollen_von(einstellungen, wer)
+            aufgaben = [
+                a
+                for a in aufgaben
+                if trifft(a, Filter.AN_MICH, wer, rollen, heute)
+                or trifft(a, Filter.AN_MEINE_ROLLE, wer, rollen, heute)
+            ]
+        if unzugewiesen:
+            aufgaben = [
+                a for a in aufgaben if trifft(a, Filter.UNZUGEWIESEN, "", set(), heute)
+            ]
+        if faellig:
+            aufgaben = [a for a in aufgaben if a.faellig_am and a.faellig_am <= heute]
+        aufgaben = sortiert(aufgaben)
 
+    if als_json:
+        from accounti.anzeige import json_ohne_steuerzeichen
+
+        typer.echo(
+            json_ohne_steuerzeichen(
+                json.dumps(
+                    [_aufgabe_json(a) for a in aufgaben], ensure_ascii=False, indent=2
+                )
+            )
+        )
+        return
     if not aufgaben:
         console.print(
             f"[dim]Keine Aufgaben{f' für {escape(wer)}' if wer else ''}.[/dim]"
@@ -172,10 +239,27 @@ def liste(
         console.print(tabelle)
     if wer is not None and gemeinsam and not unzugewiesen:
         n = len(gemeinsam)
+        weiter = "--filter unzugewiesen" if gewaehlt is not None else "--unzugewiesen"
         console.print(
             f"{n} {'Aufgabe' if n == 1 else 'Aufgaben'} in der gemeinsamen Liste — "
-            "accounti aufgaben liste --unzugewiesen"
+            f"accounti aufgaben liste {weiter}"
         )
+
+
+def _aufgabe_json(a: Aufgabe) -> dict[str, object]:
+    """Felder für ``aufgaben liste --json`` (Baustein 10c P2)."""
+    return {
+        "nr": a.nr,
+        "art": a.art,
+        "titel": a.titel,
+        "zustaendig": a.zustaendig,
+        "rolle": a.rolle,
+        "faellig_am": a.faellig_am.isoformat() if a.faellig_am else None,
+        "status": a.status.value,
+        "prioritaet": a.prioritaet.value,
+        "objekt": str(a.objekt),
+        "version": a.version,
+    }
 
 
 def _kommentarzeile(k: Kommentar) -> str:

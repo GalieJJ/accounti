@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, or_, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -418,6 +418,19 @@ def aktualisiere_beleg(session: Session, b: Beleg) -> Beleg:
     session.query(BelegpositionRow).filter(BelegpositionRow.beleg_id == row.id).delete()
     _speichere_positionen(session, b)
     return b
+
+
+def anzahl_belege(session: Session, status: set[BelegStatus]) -> int:
+    """Wie ``len(lade_belege(session, status))``, als eine Zählabfrage (Übersicht,
+    Plan P2, D4)."""
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(BelegRow)
+            .where(BelegRow.status.in_([s.value for s in status]))
+        )
+        or 0
+    )
 
 
 def lade_belege(

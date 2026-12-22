@@ -161,3 +161,16 @@ def test_oss_ja_nein_ist_ein_fehler(tmp_path, wert):
     ):
         with pytest.raises(KonfigurationError, match="mandant.oss"):
             lies()
+
+
+def test_zm_zeitraum_optional(tmp_path):
+    """Baustein 10c P2 (D6, D29): ``elster.zm_zeitraum`` — ohne Angabe keine ZM in der
+    Fristenliste; ``monat`` oder ``quartal``, sonst ein benannter Fehler."""
+    assert ElsterEinstellungen().zm_zeitraum is None
+    datei = tmp_path / "a.yaml"
+    for wert in ("monat", "quartal"):
+        datei.write_text(f"elster:\n  zm_zeitraum: {wert}\n", encoding="utf-8")
+        assert lade_elster(datei).zm_zeitraum == wert
+    datei.write_text("elster:\n  zm_zeitraum: woche\n", encoding="utf-8")
+    with pytest.raises(KonfigurationError, match="elster.zm_zeitraum"):
+        lade_elster(datei)

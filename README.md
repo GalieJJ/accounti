@@ -1043,7 +1043,8 @@ kontieren will, braucht nur v0.1.
 - [x] Docker-Setup, verschlüsselte Sicherungen, Löschkonzept
 - [x] DE/EN in der Oberfläche
 - [x] Design-System und Seitengerüst: hell/dunkel je Benutzer, Handy-Navigation, Hilfe je Bereich, Fehlerseiten (Baustein 10c, Paket 1)
-- [ ] Übersicht „Heute zu tun“, neue Prüfschlange, Einstellungen und Einrichtung im Browser (Baustein 10c, Pakete 2–7)
+- [x] Übersicht „Heute zu tun“, Fristenliste, Aufgaben und Freigaben unterwegs im Browser (Baustein 10c, Paket 2)
+- [ ] Neue Prüfschlange, Einstellungen und Einrichtung im Browser (Baustein 10c, Pakete 3, 5–7)
 
 ### v0.6 — Integrationen *(Baustein 11)*
 - [ ] JTL-Wawi, Amazon (DE/FR/IT/ES/NL/UK/SE/PL), eBay, Shopify, PayPal

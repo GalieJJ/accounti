@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 from uuid import UUID
 
@@ -150,6 +150,13 @@ def lade_lauf(session: Session, nr: int) -> Zahlungslauf:
     return _lauf(session, _lauf_zeile(session, nr))
 
 
+def laufnummer(session: Session, lauf_id: str) -> int | None:
+    """Nummer des Laufs mit dieser ID, sonst ``None`` — für den Link einer Aufgabe am
+    Objekt ``zahlungslauf`` (Baustein 10c P2, D11)."""
+    nr = session.scalar(select(ZahlungslaufRow.nr).where(ZahlungslaufRow.id == lauf_id))
+    return int(nr) if nr is not None else None
+
+
 def lade_laeufe(
     session: Session, status: Iterable[LaufStatus] | None = None
 ) -> list[Zahlungslauf]:
@@ -256,26 +263,47 @@ def protokolliere(session: Session, eintrag: LaufProtokoll) -> LaufProtokoll:
     return eintrag
 
 
+def _protokolleintrag(z: LaufProtokollRow) -> LaufProtokoll:
+    return LaufProtokoll(
+        id=UUID(z.id),
+        lauf_id=UUID(z.lauf_id),
+        nr=z.nr,
+        zeitpunkt=z.zeitpunkt,
+        person=z.person,
+        aktion=z.aktion,
+        von_status=LaufStatus(z.von_status) if z.von_status else None,
+        nach_status=LaufStatus(z.nach_status) if z.nach_status else None,
+        text=z.text,
+    )
+
+
 def lade_protokoll(session: Session, lauf_id: UUID) -> list[LaufProtokoll]:
     zeilen = session.scalars(
         select(LaufProtokollRow)
         .where(LaufProtokollRow.lauf_id == str(lauf_id))
         .order_by(LaufProtokollRow.nr)
     ).all()
-    return [
-        LaufProtokoll(
-            id=UUID(z.id),
-            lauf_id=UUID(z.lauf_id),
-            nr=z.nr,
-            zeitpunkt=z.zeitpunkt,
-            person=z.person,
-            aktion=z.aktion,
-            von_status=LaufStatus(z.von_status) if z.von_status else None,
-            nach_status=LaufStatus(z.nach_status) if z.nach_status else None,
-            text=z.text,
-        )
-        for z in zeilen
-    ]
+    return [_protokolleintrag(z) for z in zeilen]
+
+
+def lade_protokolle(
+    session: Session, lauf_ids: Collection[UUID]
+) -> dict[UUID, list[LaufProtokoll]]:
+    """Die Protokolle mehrerer Läufe in **einer** Abfrage, je Lauf in der Reihenfolge
+    des Protokolls (``stand_der_freigaben_fuer``, P2 T12); Läufe ohne Einträge
+    fehlen."""
+    if not lauf_ids:
+        return {}
+    zeilen = session.scalars(
+        select(LaufProtokollRow)
+        .where(LaufProtokollRow.lauf_id.in_([str(i) for i in lauf_ids]))
+        .order_by(LaufProtokollRow.lauf_id, LaufProtokollRow.nr)
+    ).all()
+    je_lauf: dict[UUID, list[LaufProtokoll]] = {}
+    for z in zeilen:
+        eintrag = _protokolleintrag(z)
+        je_lauf.setdefault(eintrag.lauf_id, []).append(eintrag)
+    return je_lauf
 
 
 # --- Zahlungssperren -------------------------------------------------------------

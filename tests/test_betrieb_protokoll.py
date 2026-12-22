@@ -763,11 +763,17 @@ def test_schwaerzung_laesst_at_im_pfad(roh):
 def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
     """AK59 (Plan P1, Schritt 13): Marker im Anzeigenamen, im Namen der Gesellschaft, in
     einem 404-Pfad und in einer 500-Ausnahme — nach Vorlieben, /gesellschaft, /menue,
-    /hilfe, /muster, 404 und 500 steht keiner in der Protokollausgabe."""
+    /hilfe, /muster, 404 und 500 steht keiner in der Protokollausgabe. Plan P2,
+    Schritt 12: dazu ``/`` mit Marker im Namen eines Zahlungsempfängers und im Titel
+    einer Aufgabe (Rückfrage, auf der Karte als Freitext)."""
     from sqlalchemy import text as sql
 
     from accounti.api.seiten import start
+    from accounti.db import session_factory
     from tests.api_hilfe import csrf
+    from tests.gesellschaft_hilfe import zahlungslauf
+    from tests.uebersicht_hilfe import Welt, aufgabe
+    from tests.zahlung_hilfe import STICHTAG, kreditor, posten, speichere
 
     welt = webwelt(tmp_path)
     welt.person("erika.muster", Rolle.FREIGEBER)
@@ -785,11 +791,21 @@ def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
         assert client.get(pfad).status_code == 200, pfad
     assert "Anzeige-Marke" in client.get("/konto").text  # die Seite zeigt ihn …
     assert client.get("/Pfad-Marke/404").status_code == 404
+    engine, fabrik = session_factory(welt.umgebung.db["a"])
+    m = kreditor("Empfaenger-Marke GmbH", "79001")
+    speichere(fabrik, [m], [posten(m, "RE-M1", "250.00", faellig=STICHTAG)])
+    daten = Welt(fabrik, welt.umgebung.config["a"])
+    aufgabe(daten, "Aufgaben-Marke", art="rueckfrage", zustaendig="erika.muster")
+    engine.dispose()
+    zahlungslauf(welt.umgebung, "a")  # mit dem Posten des Empfängers
+    start_seite = client.get("/")
+    assert start_seite.status_code == 200 and "Aufgaben-Marke" in start_seite.text
+    assert "Empfaenger-Marke GmbH" in client.get("/freigaben").text  # in den Daten
 
     def wirft(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
         raise RuntimeError("Ausnahme-Marke Alpha Papier GmbH")
 
-    monkeypatch.setattr(start, "kennzahlen", wirft)
+    monkeypatch.setattr(start, "lade_start", wirft)
     assert client.get("/").status_code == 500
     text = ausgabe.getvalue()
     assert "GET /gesellschaft 200" in text and "GET (unbekannt) 404" in text
@@ -802,6 +818,8 @@ def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
         "Pfad-Marke",
         "Ausnahme-Marke",
         "dunkel",
+        "Empfaenger-Marke",
+        "Aufgaben-Marke",
     ):
         assert geheim not in text, geheim
 

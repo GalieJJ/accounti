@@ -16,7 +16,7 @@ from pathlib import PurePath
 from typing import Any
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
+from pypdf.errors import FileNotDecryptedError, PdfReadError
 
 from accounti.belege.extraktion import (
     GEKUERZT,
@@ -162,10 +162,16 @@ def hole_text(
         reader = _pdf(roh.inhalt)
         if reader is None:
             raise ErkennungError("PDF ist beschädigt und nicht lesbar")
-        text = "\n".join(seite.extract_text() or "" for seite in reader.pages)
-        if len(text.strip()) >= MIN_TEXTEBENE:
-            return text, "pdf"
-        bilder = _scanbilder(reader)
+        try:
+            text = "\n".join(seite.extract_text() or "" for seite in reader.pages)
+            if len(text.strip()) >= MIN_TEXTEBENE:
+                return text, "pdf"
+            bilder = _scanbilder(reader)
+        except FileNotDecryptedError as fehler:
+            msg = "PDF ist mit einem Kennwort geschützt und nicht lesbar"
+            raise ErkennungError(msg) from fehler
+        except PdfReadError as fehler:  # öffnen geht, die Seiten nicht (SI-3)
+            raise ErkennungError("PDF ist beschädigt und nicht lesbar") from fehler
         if not bilder:
             raise ErkennungError("PDF hat weder Textebene noch Seitenbilder")
     elif befund.format is Format.BILD:

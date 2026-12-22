@@ -149,6 +149,31 @@ def test_ids_eindeutig_trotz_zwei_rahmen(leo):
     assert 'id="hell-iban"' in beide and 'id="dunkel-iban"' in beide
 
 
+def test_p2_bausteine_auf_der_musterseite(leo):
+    """Plan P2 Schritt 8 (AK51): die neuen Bausteine hell und dunkel, dazu eine Karte
+    mit Navigationslink und eine mit Knopf (D2a)."""
+    hell, dunkel = _rahmen(_inhalt(leo.get("/muster").text))
+    for rahmen in (hell, dunkel):
+        for merkmal in (
+            'class="begruessung"',  # N1
+            'class="karte-anzahl" href=',  # N4
+            'class="kennzahl-wert" href=',  # N3
+            'class="meldezeile meldezeile-ok"',  # N5
+            'class="meldezeile meldezeile-warn"',
+            'class="meldezeile gesellschaftszeile"',  # N6, D15
+            'class="segment-wahl filter"',  # N7
+            'class="status status-neutral"',  # N8
+            "#circle",
+            '<ol class="verlauf">',  # N9
+            "verlauf-rueckfrage",
+            "#clipboard-check",  # N10
+        ):
+            assert merkmal in rahmen, merkmal
+        fuesse = re.findall(r'<div class="karte-fuss">(<a class="[^"]+")', rahmen)
+        assert '<a class="karte-aktion"' in fuesse, fuesse
+        assert any("knopf knopf-primaer" in f for f in fuesse), fuesse
+
+
 def test_zustaende_gezeigt(leo):
     html = _inhalt(leo.get("/muster?theme=hell").text)
     for merkmal in (

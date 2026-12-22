@@ -453,6 +453,25 @@ def test_belegangaben_begrenzen_leerraum_und_laenge(make_session, tmp_path):
     assert a.text is not None and len(a.text) <= 100_000
 
 
+def test_beschaedigtes_pdf_im_archiv_kostet_nur_seine_angaben(make_session, tmp_path):
+    """Gesamtprüfung P2, SI-3: Ein PDF, das sich öffnen, aber nicht lesen lässt
+    (``PdfReadError`` aus den Seiten), brach den ganzen Regellauf ab — jetzt zählen für
+    diesen Beleg die gespeicherten Felder, mit Hinweis."""
+    from accounti.pruefung.belegangaben import lies_angaben
+    from tests.pdf_hilfe import pdf_mit_text
+
+    kaputt = pdf_mit_text("Rechnung").replace(b"/Pages", b"/Pagez")
+    archiv, b = _archiviert(
+        make_session, tmp_path, kaputt, ".pdf", netto="500.00", steuer="95.00",
+        brutto="595.00",
+    )  # fmt: skip
+    a = lies_angaben(b, archiv)
+    assert not a.gelesen and a.hinweis is not None
+    assert "PDF ist beschädigt und nicht lesbar" in a.hinweis
+    befunde = pruefe(make_session, "pflichtangaben", archiv=archiv)
+    assert any(x.objekt_id == str(b.id) for x in befunde)
+
+
 def test_kleinbetragsrechnung_braucht_keine_steuernummer(make_session, tmp_path):
     archiv, _ = _archiviert(
         make_session, tmp_path, RECHNUNGSTEXT.format(zusatz="").encode()

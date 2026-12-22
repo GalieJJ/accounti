@@ -44,6 +44,10 @@ class SchemaError(RuntimeError):
 # gesperrte SQLite-Datei bzw. den Verbindungsaufbau zu PostgreSQL (Sekunden; wie die
 # Frist des Lesezugriffs, P1)
 QUELLE_WARTEN = 3
+# Zählquelle (Plan P2, D14, T5): kürzer als die Frist des Lesezugriffs, damit ein
+# gesperrter Schnappschuss nur die Zahl wegnimmt, die Einstellungen braucht
+ZAEHLER_QUELLE_WARTEN = 1
+ZAEHLER_QUELLE_ANWEISUNG = 2  # Sekunden je Anweisung unter PostgreSQL (SI-7)
 
 # Spalten, die ``init_db`` (create_all) in einer bestehenden Tabelle nicht anlegt —
 # ohne sie scheitert jede Anmeldung mit einem SQL-Fehler
@@ -56,6 +60,17 @@ PFLICHTSPALTEN = {
         "tastenkuerzel",
     )
 }
+
+
+def neue_zaehlquelle(url: str, *, behalten: bool = False) -> DatenbankQuelle:
+    """Einstellungen für die Zähler (Web und ``accounti uebersicht``): kurze Wartezeit,
+    unter PostgreSQL ein Zeitlimit je Anweisung und nur lesend (D14, SI-7)."""
+    return DatenbankQuelle(
+        url,
+        wartezeit=ZAEHLER_QUELLE_WARTEN,
+        anweisungsfrist=ZAEHLER_QUELLE_ANWEISUNG,
+        behalten=behalten,
+    )
 
 
 @dataclass
@@ -73,10 +88,16 @@ class Dienste:
     _engines: dict[str, tuple[Engine, sessionmaker[Session]]] = field(
         default_factory=dict, repr=False
     )
+    # über ``init_db`` und den Verbindungsaufbau gehalten (``_fabrik``) — nie im
+    # Event-Loop nehmen (Prüfung B, B1)
     _sperre: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    # nur für ``_quellen`` und ``_zaehlquellen``, nie über I/O gehalten: das Gerüst
+    # nimmt sie im Event-Loop (``zaehlquelle``)
+    _quellensperre: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _anmeldeplaetze: threading.BoundedSemaphore | None = field(default=None, repr=False)
     _einlieferung: dict[str, threading.Lock] = field(default_factory=dict, repr=False)
     _quellen: dict[str, DatenbankQuelle] = field(default_factory=dict, repr=False)
+    _zaehlquellen: dict[str, DatenbankQuelle] = field(default_factory=dict, repr=False)
 
     def _fabrik(self, url: str) -> sessionmaker[Session]:
         with self._sperre:
@@ -105,12 +126,25 @@ class Dienste:
         Schnappschuss; nur dieses Lesen scheitert, ``/gesellschaft``, Wechsel und
         Abmelden gehen weiter (Prüfung sicher-3)."""
         url = self.gesellschaften[kuerzel].datenbank
-        with self._sperre:  # DatenbankQuelle(…) verbindet noch nicht
+        with self._quellensperre:  # DatenbankQuelle(…) verbindet noch nicht
             if url not in self._quellen:
                 self._quellen[url] = DatenbankQuelle(
                     url, wartezeit=QUELLE_WARTEN, behalten=True
                 )
             return self._quellen[url]
+
+    def zaehlquelle(self, kuerzel: str) -> DatenbankQuelle:
+        """Einstellungen der Gesellschaft für Zähler der Navigation (Plan P2, D14):
+        eine zweite, behaltene Quelle je Datenbank, deren Schnappschuss höchstens
+        ``ZAEHLER_QUELLE_WARTEN`` Sekunden wartet — getrennt von der Quelle der
+        Anfragen (``quelle``), die die ganze Frist warten darf. Nimmt nur die
+        Quellensperre (nie über I/O gehalten), nie ``_sperre`` — das Gerüst ruft das im
+        Event-Loop (Prüfung B, B1)."""
+        url = self.gesellschaften[kuerzel].datenbank
+        with self._quellensperre:  # DatenbankQuelle(…) verbindet noch nicht
+            if url not in self._zaehlquellen:
+                self._zaehlquellen[url] = neue_zaehlquelle(url, behalten=True)
+            return self._zaehlquellen[url]
 
     def pruefe_schema(self) -> None:
         """Systemdatenbank auf dem Stand dieser Version? Sonst ``SchemaError`` mit
@@ -169,8 +203,10 @@ class Dienste:
             for engine, _ in self._engines.values():
                 engine.dispose()
             self._engines.clear()
-            quellen = list(self._quellen.values())
+        with self._quellensperre:
+            quellen = [*self._quellen.values(), *self._zaehlquellen.values()]
             self._quellen.clear()
+            self._zaehlquellen.clear()
         for quelle in quellen:
             quelle.schliesse()
 

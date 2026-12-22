@@ -18,12 +18,13 @@ Grundlage sind die offenen Posten aus [Kapitel 6](06-rechnungen-kontakte-opos.md
 |----------|-----|---------|
 | Zahlungsvorschlag, Lauf anlegen, prüfen, SEPA-Datei, Storno, Sperre | `accounti zahlung …` | — |
 | Zahlungslauf freigeben | `accounti zahlung freigeben` | **Freigaben** (`/freigaben`), mit Einmalcode |
-| Zahlungsläufe im Entwurf zählen | `accounti zahlung liste --status entwurf` | Übersicht (`/`): Karte „Zahlungsläufe im Entwurf“, Zähler an „Freigaben“ |
+| Zahlungsläufe im Entwurf zählen | `accounti zahlung liste --status entwurf` | Übersicht (`/`): Karte „Wartet auf Freigabe“, Zähler an „Freigaben“ (beide mit Freigaberecht, samt Voranmeldungen) |
 | Mahnlauf, Mahnschreiben, Versand, Mahnsperre | `accounti mahnwesen …` | — |
 | Kassenbuch | `accounti kasse …` | — |
 
-**Geplant** (Baustein 10c, P2): Freigaben „unterwegs“ mit Karten, die vor der Freigabe die
-Zahlungen zeigen, und die Übersichtskarte „Zahlungen“ (fällige Verbindlichkeiten, auslaufendes
+**Im Browser** (Baustein 10c, P2): Freigaben „unterwegs“ mit Karten, die vor der Freigabe die
+Zahlungen zeigen ([Kapitel 11](11-weboberflaeche.md#zahlungslauf)). **Geplant:** die
+Übersichtskarte „Zahlungen“ (fällige Verbindlichkeiten, auslaufendes
 Skonto; erscheint erst mit 10b-2). Zahlungsvorschlag und Mahnwesen bleiben laut
 [Bauplan](../bauplan.md) vorerst CLI.
 

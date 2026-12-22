@@ -8,6 +8,23 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Übersicht, Fristen, Aufgaben und Freigaben unterwegs im Browser** (Baustein 10c, Paket
+  P2): `/` zeigt „Heute zu tun“ als Karten nach Dringlichkeit (Steuerfristen, Freigaben,
+  Prüfen, Aufgaben, Bank, Einrichtung & Betrieb, „In anderen Gesellschaften“, Erledigt-Zeile
+  mit nächster Steuerfrist, „Alles erledigt“), gleich `accounti uebersicht`. Neu
+  `/steuern/fristen` (Fristenliste mit Meldestand), `/aufgaben` mit Filtern und
+  `/aufgaben/<nr>` mit Verlauf, Erledigen, „Mir zuweisen“ und Kommentieren (gleich `accounti
+  aufgaben liste --filter … --json` und den Befehlen der CLI). `/freigaben` zeigt Läufe und
+  Voranmeldungen als Karten mit Kennziffern, Zahllast, Befunden und „wartet auf eine
+  zweite Person“, „Anderer Zeitraum …“ (24 Monate) und „Freigegeben, noch nicht
+  übermittelt“. Die Navigation zählt bei Freigaben auch die Voranmeldungen, die auf Freigabe warten. Hilfe und
+  Englisch für alle neuen Seiten.
+- **CLI:** `accounti fristen --monate N [--ab JJJJ-MM-TT] [--json]` (Fristen mit Stand und
+  überfälligen), `accounti aufgaben liste --filter … --person … --json`, `accounti ustva
+  freigeben --gesehen <werte_hash>` (gibt nur die geprüften Werte frei), `accounti ustva
+  --stichtag JJJJ-MM-TT` (nur lesend), `accounti uebersicht`. Neues Feld
+  `elster.zm_zeitraum` (`monat`/`quartal`) für die ZM-Fristen.
+
 - **Vier-Augen-Prinzip für Steuermeldungen** (Baustein 10c, Paket P4c; `elster.vier_augen`,
   Standard aus): USt-Voranmeldung und Dauerfristantrag brauchen dann zwei Freigaben derselben
   Werte von zwei verschiedenen Personen mit dem Recht „Steuermeldungen freigeben“
@@ -535,6 +552,30 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   an der Abrechnung; die Befunde des Abgleichs nennen den Befehl mit der Umsatz-ID
 
 ### Geändert
+
+- **Übersicht ohne Kennzahlen und offene Posten** (Paket P2, D21): Die vier Zahlen (offene
+  Posten, Buchungen und Belege zur Prüfung, Zahlungsläufe im Entwurf) und die Liste „Fällige
+  offene Posten“ auf `/` entfallen. Buchungen zur Prüfung und Läufe stehen jetzt in den Karten
+  „Prüfen“ und „Wartet auf Freigabe“; offene Posten zeigt bis zur Auswertung im Browser
+  (Baustein 10b, Teil 2) nur `accounti opos liste`, Belege zur Prüfung
+  `accounti belege liste --status pruefung`.
+- **USt-VA-Freigabe im Browser** (Paket P2, D8): Der Browser zeigt die Warnungen und
+  Hinweise der Prüfregeln wie die CLI und speichert sie mit der Freigabe; er sperrt nicht
+  strenger als die CLI. Das Formular verlangt den Werte-Hash der gesehenen Karte
+  (`werte_hash`); weichen die Werte ab, lehnt accounti mit 409 ab — ohne den Code zu
+  verbrauchen, wenn die Änderung vor der Prüfung des Codes erkannt wird. Ändern sich die
+  Werte erst danach, ist der Code verbraucht und es entsteht keine Freigabe. Die Befunde
+  der Prüfregeln lädt jede Karte nach (`GET /freigaben/ustva/{zeitraum}/pruefregeln`,
+  ohne JavaScript als Seite), damit Werte, Codefeld und Knopf sofort stehen; beim
+  Freigeben laufen sie wie bisher und werden gespeichert.
+  Sind die Einstellungen der Prüfregeln ungültig oder fehlt die Kontenrahmen-Datei bzw. ist
+  sie defekt, nennen Browser, `accounti ustva` und die gespeicherten Hinweise weder Pfad noch
+  Ursache, sondern die Befehle dafür: `accounti einstellungen pruefen` (Werte), sonst
+  `accounti pruefen` (Kontenrahmen-Datei).
+- **Zähler der Navigation** liefern Teilergebnisse: Läuft die Frist ab oder scheitert ein
+  Zähler, fehlt nur seine Zahl; antwortet die Datenbank nicht (gesperrt, Zeitlimit),
+  entfallen auch die übrigen (`zaehle`, D14). Der Freigaben-Zähler liest die Einstellungen
+  der jeweiligen Gesellschaft.
 
 - **Eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte bis zur genutzten**
   (USt-VA und Dauerfristantrag, P4c, D19) — auch ohne `elster.vier_augen`: Eine ältere, doppelte

@@ -28,10 +28,10 @@ und die Zuordnung der Konten zu Kennziffern mit dem Steuerberater abstimmen.
 | Übermittlungsprotokoll, Zahllast nachholen, Zertifikats-PIN | `accounti elster protokoll`, `zahllast`, `pin` | — |
 | Vier-Augen-Prinzip für Steuermeldungen ein- oder ausschalten | `accounti einstellungen setzen elster.vier_augen true --grund …` | — (Einstellungsseiten **geplant**, P5); die zweite Freigabe geht auch auf **Freigaben** |
 
-**Geplant** (Baustein 10c, P2): Fristenliste im Browser (`/steuern/fristen`), Fristen-Karte in
-der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Zeitraumwahl aus dem
-Fristenkalender und Anzeige der Kennziffern vor der Freigabe, dazu der Stand „1 von 2
-Freigaben“ beim Vier-Augen-Prinzip. Siehe [Bauplan](../bauplan.md).
+**Im Browser** (Baustein 10c, P2): Fristenliste mit Stand (`/steuern/fristen`), Fristen-Karte
+in der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Kennziffern, Befunden,
+Zeitraumwahl und dem Stand „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip
+([Kapitel 11](11-weboberflaeche.md#umsatzsteuer-voranmeldung)).
 
 ## Grundlagen
 
@@ -80,6 +80,7 @@ aktivem Schalter ein **Antrag**, den eine zweite Person bestätigt
 | `hersteller_id` | — | eigene Hersteller-ID (TransferHeader, bis 2026 auch Kz 09); ohne sie nur Testmodus |
 | `produkt_name` | `accounti` | Produktname im Datensatz |
 | `uebermittler` | `eric` | `eric` oder `attrappe` (gibt nie ab, nur für `--test`/`--testfall`) |
+| `zm_zeitraum` | — | `monat` oder `quartal`: Meldezeitraum der Zusammenfassenden Meldung (Fristenliste, Übersicht); ohne Wert keine ZM-Fristen |
 | `vier_augen` | `false` | `true`: USt-VA und Dauerfristantrag brauchen zwei Freigaben von zwei Personen ([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)) |
 | `eric.bibliothek`, `eric.plugins`, `eric.log` | — | Pfade der ERiC-Bibliothek, ihrer Plugins (Standard `plugins2` daneben) und des Protokollordners |
 | `eric.zertifikat`, `eric.pin_datei` | — | ELSTER-Zertifikat (`.pfx`) und verschlüsselte PIN-Datei (`accounti elster pin`); ohne PIN-Datei gilt das Geheimnis `elster.pin` |
@@ -158,11 +159,12 @@ Nummer nicht, bricht die Übermittlung mit dem Grund ab (siehe
    ([unten](#vier-augen-prinzip-für-steuermeldungen)).
 
    **Im Browser:** **Freigaben** (`/freigaben`) → Abschnitt „Umsatzsteuer-Voranmeldung“:
-   Zeitraum eingeben (`2026-09` oder `2026-Q3`), Einmalcode eingeben, **Werte freigeben**.
+   Karte des Zeitraums öffnen oder ihn unter „Anderer Zeitraum …“ wählen, Einmalcode
+   eingeben, **Voranmeldung freigeben**.
    Die Seite meldet „Umsatzsteuer-Voranmeldung … freigegeben von … — Kz 83 … €“. Sind genau
    diese Werte schon freigegeben, meldet sie „nichts zu tun“; der Code wird bei fachlichen
-   Fehlern nicht verbraucht. Die Kennziffern zeigt die Seite vor der Freigabe noch nicht
-   (**geplant**, P2) — vorher mit `accounti ustva --period …` ansehen.
+   Fehlern nicht verbraucht. Die Karte zeigt vorher Kennziffern, Zahllast und Befunde;
+   freigegeben wird genau dieser Inhalt (Werte-Hash).
 
 5. **Im Testmodus übermitteln** — Datensatz erzeugen und prüfen, nichts abgeben:
 
@@ -527,7 +529,8 @@ Meldung selbst gibt der Nutzer im **BZSt-Online-Portal** ab — accounti übermi
 
 ## Fristenkalender
 
-**Wo:** CLI (`accounti fristen`); im Browser **geplant** (`/steuern/fristen`, P2).
+**Wo:** CLI (`accounti fristen`); im Browser `/steuern/fristen` (Liste mit Stand,
+[Kapitel 11](11-weboberflaeche.md#steuern-fristen)).
 
 ```bash
 accounti fristen --jahr 2026 --oss --zm quartal
@@ -573,7 +576,40 @@ Mit Dauerfristverlängerung als Monatszahler erscheint die Sondervorauszahlung
 | `--bundesland` | Feiertage dieses Landes (sonst `elster.bundesland`, sonst bundeseinheitlich) |
 
 Vergangene Fristen erscheinen grau. Ob eine Meldung schon abgegeben ist, zeigt der Kalender
-nicht — dafür `accounti elster protokoll`.
+nicht — dafür die **Fristenliste**.
+
+### Fristenliste mit Stand
+
+```bash
+accounti fristen --monate 12            # nächste 12 Monate und überfällige, mit Stand
+accounti fristen --monate 6 --ab 2026-11-20 --json
+```
+
+| Option | Bedeutung |
+|--------|-----------|
+| `--monate N` | Fristen der nächsten N Monate samt überfälligen (Standard 12 mit `--ab` oder `--json`) |
+| `--ab JJJJ-MM-TT` | Stichtag statt heute |
+| `--json` | maschinenlesbar, mit Stand je Frist |
+
+Der **Meldestand** je Frist: `offen`, `vorbereitet` (Zeitraum abgelaufen, noch keine
+zählende Freigabe), `1 von 2 Freigaben`
+(Vier-Augen-Prinzip), `freigegeben`, `übermittelt` (mit Berichtigung daneben: „Berichtigung:
+…“, in `--json` das Feld `berichtigung`) und für ZM und OSS „Abgabe im BZSt-Portal“
+(accounti gibt sie nicht selbst ab). Überfällig zählt eine Frist
+erst ab dem **Meldeweg über accounti**: ab der ersten echten Übermittlung bzw. der ersten
+Freigabe dieser Meldeart; davor gab der Betrieb anders ab. Die Werte der Fristen (Zeitraum,
+Dauerfrist, Bundesland) gelten je Jahr wie in den Einstellungen; ein Antrag auf
+Dauerfristverlängerung der Quartalszahler steht nicht in der Liste. Die ZM erscheint mit
+`elster.zm_zeitraum` (`monat` oder `quartal`). Dieselbe Liste zeigt der Browser unter
+`/steuern/fristen`, die dringenden auf der Übersicht.
+
+### Freigeben mit gesehenem Inhalt
+
+`accounti ustva --period 2026-10 --json` gibt den `werte_hash` der angezeigten Werte aus;
+`accounti ustva freigeben --period 2026-10 --gesehen <werte_hash>` gibt nur frei, wenn die
+Werte noch dieselben sind. Der Browser macht dasselbe: Das Formular trägt den Werte-Hash der
+Karte. `accounti ustva --stichtag JJJJ-MM-TT` rechnet die Anzeige zu einem anderen Tag (nur
+lesend; beim Freigeben gilt heute).
 
 ## ELSTER einrichten
 
@@ -667,9 +703,8 @@ und endet mit Fehler.
   ([Bauplan](../bauplan.md), Baustein 12).
 - Den OSS-Beginn mitten im Quartal (Überschreiten der Lieferschwelle, § 3c Abs. 4 UStG) bildet
   accounti nicht ab ([Kapitel 2](02-einrichtung.md#steuerliche-grundwerte-und-periodenwerte)).
-- Im Browser nur die Freigabe der Voranmeldung, ohne vorherige Anzeige der Kennziffern;
-  Fristenliste und Freigaben mit Werten sind **geplant** (P2), ebenso die Anzeige „1 von 2
-  Freigaben“ bzw. „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip (P2, P5).
+- Im Browser keine Übermittlung und keine Freigabe der Dauerfristverlängerung (CLI);
+  Einstellungen im Browser sind **geplant** (P5).
 - Das Vier-Augen-Prinzip ohne Benutzer ist so stark wie die Anmeldung am Rechner — wer zwei
   Konten hat oder die Datenbank direkt ändert, umgeht es. Schaltet die Datenbank-Version den
   Schalter ein, kann ihn keine Konfiguration abschalten (auch nicht mit

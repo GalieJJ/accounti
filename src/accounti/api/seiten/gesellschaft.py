@@ -2,7 +2,10 @@
 
 ``GET /gesellschaft`` (Baustein 10c, Plan P1 Schritt 8) zeigt die Gesellschaften mit
 Rolle samt Marke und Zählern (über den Lesezugriff, mit Frist; eine nicht erreichbare
-steht als „nicht erreichbar“ da); gewechselt wird mit ``POST /gesellschaft``."""
+steht als „nicht erreichbar“ da); gewechselt wird mit ``POST /gesellschaft``. Das
+optionale Feld ``weiter`` (Plan P2, D15: die Zahlen in „In anderen Gesellschaften“)
+führt nach dem Wechsel auf die Liste — nur relative Pfade (``sicheres_ziel``), sonst
+``/``."""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from accounti.api.formular import formular
 from accounti.api.geruest import gesellschaften_mit_zaehlern
+from accounti.api.seiten.anmeldung import sicheres_ziel
 from accounti.api.sitzung import AngemeldetDep, dienste_von
 from accounti.api.vorlagen import Seitenfehler, seite
 from accounti.auth.dienst import ereignis, wechsle_gesellschaft
@@ -29,7 +33,8 @@ async def liste(request: Request, a: AngemeldetDep) -> HTMLResponse:
 
 @router.post("/gesellschaft")
 async def wechseln(request: Request, a: AngemeldetDep) -> Response:
-    kuerzel = (await formular(request)).get("kuerzel", "")
+    felder = await formular(request)
+    kuerzel = felder.get("kuerzel", "")
     if kuerzel not in {g.kuerzel for g in a.gesellschaften}:
         raise Seitenfehler(
             403,
@@ -53,4 +58,4 @@ async def wechseln(request: Request, a: AngemeldetDep) -> Response:
             s.commit()
 
     await run_in_threadpool(speichern)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(sicheres_ziel(felder.get("weiter")), status_code=303)

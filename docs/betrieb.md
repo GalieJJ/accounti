@@ -82,9 +82,23 @@ Gesundheit: `GET /gesund` (prüft auch die Datenbank); das Abbild hat einen `HEA
 | `ACCOUNTI_PROTOKOLL_STUFE` / `_FORMAT` | `INFO` … / `text` oder `json` |
 | `ACCOUNTI_FINTS_PRODUKT_ID` | Produkt-ID der Installation (FinTS) |
 | `ACCOUNTI_SPEICHER` | Speichergrenze der Container `app` und `lauf` (Compose, Standard `1g`) |
+| `TZ` | Zeitzone des Prozesses, z. B. `Europe/Berlin` (siehe unten) |
+| `ACCOUNTI_TEST_LAST` | nur Entwicklung: `1` schaltet die Lasttests (`pytest`-Marker `last`) ein |
 
 Vorrang: ausdrückliche Option → Gesellschaft aus der Registry → Umgebungsvariable →
 bisheriger Standard (`sqlite:///accounti.db`, `archiv/belege`, `config/accounti.yaml`).
+
+**Zeitzone:** Der Server rechnet „heute“ (Fristen, Übersicht, Begrüßung) in der Ortszeit des
+Prozesses. Im Container ohne `TZ` ist das UTC; zwischen 0 und 2 Uhr deutscher Zeit gilt dann
+noch der Vortag. Abhilfe: `TZ=Europe/Berlin` in der Umgebung setzen (das Abbild braucht dafür
+`tzdata`). Mit der mitgelieferten `docker-compose.yml` genügt `.env` nicht, denn sie reicht
+nur die aufgezählten Variablen durch: `TZ: Europe/Berlin` im Block `environment` (unter
+`x-accounti`) eintragen, dann `docker compose up -d`; prüfen mit
+`docker compose exec app date`.
+
+**Lasttest:** `ACCOUNTI_TEST_LAST=1 python -m pytest -q -s tests/test_uebersicht_last.py`
+misst `/`, den Zähler der Navigation und `/freigaben` mit 50 000 Buchungen (SQLite); ohne
+den Schalter überspringt `pytest` diese Tests (auch in CI).
 
 Ist die globale Konfiguration kaputt (YAML-Syntax, Registry), laufen `accounti version`
 und Befehle mit ausdrücklichem `--db` mit einem Hinweis weiter; wer eine Gesellschaft
@@ -449,6 +463,17 @@ vorbei schützen nur die Rechte auf Server und Datenbank.
 ```bash
 docker compose exec app accounti einstellungen setzen mandant.rechnung.zahlungsziel_tage 21 --grund "neue AGB"
 ```
+
+### Neu mit P2: `elster.zm_zeitraum` und die Zähler der Navigation
+
+- `elster.zm_zeitraum` (`monat` oder `quartal`, ohne Wert keine ZM-Fristen) legt den
+  Meldezeitraum der Zusammenfassenden Meldung für Fristenliste und Übersicht fest; es gilt wie
+  die übrigen Werte von `elster` je Gesellschaft (Datei bzw. Datenbank-Version).
+- Der Zähler „Freigaben“ der Navigation liest auf jeder Seite die Einstellungen **der
+  jeweiligen Gesellschaft** (Vier-Augen-Schalter, Voranmeldungszeitraum) über eine eigene,
+  kurze Verbindung; die Zähler der anderen Gesellschaften auf `/` und `/gesellschaft` ebenso.
+  Ist ein Zähler nach 3 s nicht fertig oder scheitert er, fehlt nur seine Zahl (Protokoll:
+  „Zähler … nicht verfügbar“).
 
 ## Benutzer, Rollen, Anmeldung
 

@@ -24,9 +24,12 @@ def _url(pfad: Path) -> str:
     return f"sqlite:///{pfad.as_posix()}"
 
 
-def zwei_gesellschaften(tmp_path: Path, standard: str | None = None) -> Umgebung:
-    """A: Kreditor „Alpha Papier GmbH“ (SKR03), B: „Beta Rahmen KG“ (SKR04)."""
-    db = {k: _url(tmp_path / f"{k}.db") for k in ("a", "b")}
+def zwei_gesellschaften(
+    tmp_path: Path, standard: str | None = None, db: dict[str, str] | None = None
+) -> Umgebung:
+    """A: Kreditor „Alpha Papier GmbH“ (SKR03), B: „Beta Rahmen KG“ (SKR04). ``db``:
+    eigene (leere) Datenbanken je Kürzel, z. B. PostgreSQL — sonst SQLite-Dateien."""
+    db = {k: _url(tmp_path / f"{k}.db") for k in ("a", "b")} | (db or {})
     archiv = {k: tmp_path / f"archiv-{k}" for k in ("a", "b")}
     config = {k: tmp_path / f"{k}.yaml" for k in ("a", "b")}
     daten = {
