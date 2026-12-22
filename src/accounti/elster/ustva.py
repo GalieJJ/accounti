@@ -84,9 +84,11 @@ from accounti.steuer.zusammenfassende_meldung import (
 
 LOG = logging.getLogger("accounti.elster")
 
+# „accounti einstellungen pruefen“ nennt ungültige Werte, aber keine fehlende oder
+# defekte Kontenrahmen-Datei — die nennt „accounti pruefen“ (Gesamtprüfung P2, N-3)
 PRUEFREGELN_EINSTELLUNGEN = (
     "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
-    "einstellungen pruefen"
+    "einstellungen pruefen, sonst accounti pruefen"
 )
 
 

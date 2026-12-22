@@ -568,6 +568,10 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   der Prüfregeln lädt jede Karte nach (`GET /freigaben/ustva/{zeitraum}/pruefregeln`,
   ohne JavaScript als Seite), damit Werte, Codefeld und Knopf sofort stehen; beim
   Freigeben laufen sie wie bisher und werden gespeichert.
+  Sind die Einstellungen der Prüfregeln ungültig oder fehlt die Kontenrahmen-Datei bzw. ist
+  sie defekt, nennen Browser, `accounti ustva` und die gespeicherten Hinweise weder Pfad noch
+  Ursache, sondern die Befehle dafür: `accounti einstellungen pruefen` (Werte), sonst
+  `accounti pruefen` (Kontenrahmen-Datei).
 - **Zähler der Navigation** liefern Teilergebnisse: Läuft die Frist ab oder scheitert ein
   Zähler, fehlt nur seine Zahl; antwortet die Datenbank nicht (gesperrt, Zeitlimit),
   entfallen auch die übrigen (`zaehle`, D14). Der Freigaben-Zähler liest die Einstellungen

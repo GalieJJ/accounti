@@ -102,7 +102,9 @@ def test_pruefen_meldet_die_datei(welt):
 
 def test_ustva_json_mit_warnung_ohne_pfad(welt):
     """Gesamtprüfung P2 (FA-2, FA-4, SI-6): Die Voranmeldung läuft weiter; die Warnung
-    verweist auf „accounti einstellungen pruefen“ und nennt keinen Serverpfad."""
+    nennt keinen Serverpfad. N-3: Sie verweist auch auf „accounti pruefen“ — nur dieser
+    Befehl nennt eine defekte Kontenrahmen-Datei, „accounti einstellungen pruefen“
+    prüft allein die Einstellungen."""
     url, fabrik, konfig = welt
     tx = umsatz("-119.00", date(2026, 10, 5))
     anlegen(fabrik, tx, buchung(tx))
@@ -118,5 +120,9 @@ def test_ustva_json_mit_warnung_ohne_pfad(welt):
     assert warnung["schweregrad"] == "warnung"
     assert warnung["text"] == (
         "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
-        "einstellungen pruefen"
+        "einstellungen pruefen, sonst accounti pruefen"
     )
+    r = runner.invoke(
+        app, ["pruefen", "--db", url, "--config", konfig], env={"COLUMNS": "250"}
+    )
+    _ohne_traceback(r)

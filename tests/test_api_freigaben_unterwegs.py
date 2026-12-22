@@ -1248,7 +1248,7 @@ def test_pruefregeln_abschnitt_pruefung_ungueltig_ohne_ursache(uwelt, caplog, ar
     uwelt.gemeldet("2026-07")
     satz = (
         "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
-        "einstellungen pruefen"
+        "einstellungen pruefen, sonst accounti pruefen"
     )
     verraeter = (uwelt.konfig, "kleinbetrag_grenze", "kontenrahmen", "4711")
     r = _nachladen(uwelt.angemeldet("bea"))

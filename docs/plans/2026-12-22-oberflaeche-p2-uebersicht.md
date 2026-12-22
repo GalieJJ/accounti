@@ -2578,8 +2578,9 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
   da sind, hat sie nicht gesehen; sie stehen trotzdem bei der Freigabe (wie F21).
 - **Startseite ohne lesbare Einstellungen** zeigt nur einen Teil (D21a); `/freigaben`,
   `/steuern/fristen` und `/aufgaben` bleiben dann 500.
-- **Fehlende Kontenrahmen-Datei:** Der feste Text „… accounti einstellungen pruefen“ (FA-4)
-  führt dann nicht zur Ursache; sie nennt nur `accounti pruefen`.
+- **Fehlende oder defekte Kontenrahmen-Datei** (nicht lesbar, nicht in UTF-8, kein gültiges
+  YAML): `accounti einstellungen pruefen` prüft nur die Einstellungen und meldet sie nicht. Der
+  feste Text (FA-4) nennt darum danach `accounti pruefen`, das die Ursache nennt (N-3).
 
 ## Risiken
 
