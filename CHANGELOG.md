@@ -569,8 +569,9 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   ohne JavaScript als Seite), damit Werte, Codefeld und Knopf sofort stehen; beim
   Freigeben laufen sie wie bisher und werden gespeichert.
 - **Zähler der Navigation** liefern Teilergebnisse: Läuft die Frist ab oder scheitert ein
-  Zähler, fehlt nur seine Zahl (`zaehle`, D14). Der Freigaben-Zähler liest die
-  Einstellungen der jeweiligen Gesellschaft.
+  Zähler, fehlt nur seine Zahl; antwortet die Datenbank nicht (gesperrt, Zeitlimit),
+  entfallen auch die übrigen (`zaehle`, D14). Der Freigaben-Zähler liest die Einstellungen
+  der jeweiligen Gesellschaft.
 
 - **Eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte bis zur genutzten**
   (USt-VA und Dauerfristantrag, P4c, D19) — auch ohne `elster.vier_augen`: Eine ältere, doppelte

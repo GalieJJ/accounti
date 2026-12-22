@@ -53,10 +53,22 @@ def _text(name: str) -> str:
             "Zahllast, Befunden und „1 von 2 Freigaben“",
             "Zahllast, Befunden und „wartet auf eine zweite Person“",
         ),
+        (  # N-5: „danach“ bezog sich auf den übermittelten Zeitraum
+            "docs/handbuch/11-weboberflaeche.md",
+            "Sperrt danach ein Fehler die Abgabe",
+            "„Werte geändert — neu freigeben“. Sperrt nach der Freigabe ein Fehler die "
+            "Abgabe",
+        ),
+        (  # N-5: seit SI-7 entfallen bei gesperrter Datenbank auch die übrigen
+            "CHANGELOG.md",
+            "scheitert ein Zähler, fehlt nur seine Zahl (`zaehle`, D14). Der",
+            "antwortet die Datenbank nicht (gesperrt, Zeitlimit), entfallen auch die "
+            "übrigen",
+        ),
     ],
 )
 def test_doku_nennt_was_die_seiten_zeigen(datei, falsch, richtig):
-    """GA-7: Stand der Karte, Meldestand, 409 und „Beträge verbergen“."""
+    """GA-7: Stand der Karte, Meldestand, 409 und „Beträge verbergen“; N-5."""
     text = _text(datei)
     assert falsch not in text
     assert richtig in text

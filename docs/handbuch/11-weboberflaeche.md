@@ -306,11 +306,12 @@ abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
 die Karte den Stand „wartet auf eine zweite Person (freigegeben von …)“, die Fristenliste
 „1 von 2 Freigaben“. Ändern sich die Werte nach
 einer Freigabe, steht sie unter „Freigegeben, noch nicht übermittelt“ mit „Werte geändert —
-neu freigeben“. Ist ein Zeitraum schon übermittelt, sagt die Karte vor dem Codefeld, dass
-eine Freigabe eine berichtigte Voranmeldung (Kz 10) erzeugt und ob sich die Zahllast
-geändert hat; der Knopf heißt dann „Berichtigte Voranmeldung freigeben“. Sperrt danach ein Fehler die Abgabe (etwa eine Buchung ohne
-Steuerschlüssel), nennt die Karte ihn mit „Abgabe gesperrt“ statt des Befehls. Die Dauerfristverlängerung zeigt die Seite nur an; freigegeben wird sie in
-der CLI (`accounti ustva dauerfrist`).
+neu freigeben“. Sperrt nach der Freigabe ein Fehler die Abgabe (etwa eine Buchung ohne
+Steuerschlüssel), nennt die Karte ihn mit „Abgabe gesperrt“ statt des Befehls. Ist ein
+Zeitraum schon übermittelt, sagt die Karte vor dem Codefeld, dass eine Freigabe eine
+berichtigte Voranmeldung (Kz 10) erzeugt und ob sich die Zahllast geändert hat; der Knopf
+heißt dann „Berichtigte Voranmeldung freigeben“. Die Dauerfristverlängerung zeigt die Seite
+nur an; freigegeben wird sie in der CLI (`accounti ustva dauerfrist`).
 
 ## Mein Konto: Sprache und Darstellung
 
