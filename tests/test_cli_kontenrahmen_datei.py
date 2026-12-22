@@ -5,6 +5,7 @@ Meldung mit Exit 1, vor dem Einmalcode und ohne Buchung."""
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import pytest
@@ -97,3 +98,25 @@ def test_pruefen_meldet_die_datei(welt):
         env={"COLUMNS": "250"},
     )
     _ohne_traceback(r)
+
+
+def test_ustva_json_mit_warnung_ohne_pfad(welt):
+    """Gesamtprüfung P2 (FA-2, FA-4, SI-6): Die Voranmeldung läuft weiter; die Warnung
+    verweist auf „accounti einstellungen pruefen“ und nennt keinen Serverpfad."""
+    url, fabrik, konfig = welt
+    tx = umsatz("-119.00", date(2026, 10, 5))
+    anlegen(fabrik, tx, buchung(tx))
+    r = runner.invoke(
+        app,
+        ["ustva", "--period", "2026-10", "--stichtag", "2026-11-20", "--json",
+         "--db", url, "--config", konfig],
+    )  # fmt: skip
+    assert r.exit_code == 0, r.output
+    (warnung,) = [
+        b for b in json.loads(r.stdout)["befunde"] if b["regel"] == "pruefung"
+    ]
+    assert warnung["schweregrad"] == "warnung"
+    assert warnung["text"] == (
+        "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
+        "einstellungen pruefen"
+    )

@@ -1018,6 +1018,35 @@ def test_pruefregeln_datenbankfehler_bleibt_ein_fehler(uwelt, monkeypatch, art):
     assert "nicht gelaufen" not in r.text
 
 
+@pytest.mark.parametrize("art", ["abschnitt", "datei"])
+def test_pruefregeln_abschnitt_pruefung_ungueltig_ohne_ursache(uwelt, caplog, art):
+    """Gesamtprüfung FA-4, SI-6, ohne Attrappe: Ein ungültiger Abschnitt ``pruefung``
+    bzw. eine fehlende Kontenrahmen-Datei zeigt weder im nachgeladenen Teil noch in
+    den gespeicherten Hinweisen Serverpfad, Feld oder Ursache — nur den festen Text
+    mit Verweis; der Typname steht im Protokoll."""
+    inhalt = {
+        "abschnitt": "  kleinbetrag_grenze: geheimwert4711\n",
+        "datei": "  kontenrahmen_datei: /srv/geheim4711/skr.yaml\n",
+    }[art]
+    uwelt.konfiguration(f"pruefung:\n{inhalt}")
+    uwelt.gemeldet("2026-07")
+    satz = (
+        "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
+        "einstellungen pruefen"
+    )
+    verraeter = (uwelt.konfig, "kleinbetrag_grenze", "kontenrahmen", "4711")
+    r = _nachladen(uwelt.angemeldet("bea"))
+    assert r.status_code == 200, r.text
+    assert satz in r.text
+    assert not [v for v in verraeter if v in r.text]
+    _, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    (f,) = uwelt.freigaben("2026-08")
+    assert f"warnung: {satz}" in json.loads(f.hinweise)
+    assert not [v for v in verraeter if v in f.hinweise]
+    assert "KonfigurationError" in caplog.text and "4711" not in caplog.text
+
+
 def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):
     """C-6 (W79): Der Lauf mit einer Zahlung heißt auf ``/`` „1 Zahlung“ bzw.
     „1 payment“, nicht „1 Zahlungen“."""

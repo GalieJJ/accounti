@@ -517,7 +517,8 @@ def lade_pruefregelbefunde(
     T10), aber ohne die Voranmeldung: deren Werte und sperrende Befunde zeigt die
     Karte schon. 422 bei unbekanntem Zeitraum; eine ungültige Fachkonfiguration
     ergibt fail-closed keine Befunde und eine Meldezeile, die Ursache nur als
-    Typname im Protokoll."""
+    Typname im Protokoll — ebenso ein ungültiger Abschnitt ``pruefung``, den
+    ``pruef_befunde`` als Warnung meldet (Gesamtprüfung FA-4, SI-6)."""
     from accounti import konfiguration
     from accounti.elster.ustva import pruef_befunde
     from accounti.steuer.zeitraum import Zeitraum, ZeitraumError

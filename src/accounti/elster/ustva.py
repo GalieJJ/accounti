@@ -84,6 +84,11 @@ from accounti.steuer.zusammenfassende_meldung import (
 
 LOG = logging.getLogger("accounti.elster")
 
+PRUEFREGELN_EINSTELLUNGEN = (
+    "Prüfregeln (Baustein 7) nicht gelaufen: Einstellungen ungültig — accounti "
+    "einstellungen pruefen"
+)
+
 
 def kontenplan(
     buchhaltung: Buchhaltung,
@@ -265,7 +270,8 @@ def pruef_befunde(
     Aufrufers, P2 T10), sonst das Tagesdatum.
 
     Auch eine Regel, die abbricht, sperrt nicht (B22; Gesamtprüfung P2, FA-2, SI-3):
-    Jede Ausnahme wird eine Warnung mit ihrem Typnamen, ohne Meldung. Weiter fliegen
+    Jede Ausnahme wird eine Warnung mit ihrem Typnamen, ohne Meldung; ungültige
+    Einstellungen ergeben überall denselben festen Text (FA-4, SI-6). Weiter fliegen
     nur Fehler der Datenbank (die Sitzung kann unbrauchbar sein; gesperrt: 503) und
     nicht lesbare Einstellungen (fail-closed)."""
     from accounti.konfiguration import lade_eigene_firma
@@ -288,9 +294,13 @@ def pruef_befunde(
             archiv=BelegArchiv(ordner) if ordner.is_dir() else None,
         )
         bericht = fuehre_regeln_aus(k)
-    except (KonfigurationError, PruefungError) as fehler:
+    except PruefungError as fehler:
         text = f"Prüfregeln (Baustein 7) nicht gelaufen: {fehler}"
         return [Befund("pruefung", Schweregrad.WARNUNG, text)]
+    except KonfigurationError as fehler:
+        # nennt Serverpfad und Feld: nie in Karte, Hinweise oder JSON (FA-4, SI-6)
+        LOG.warning("Prüfregeln nicht gelaufen (%s)", type(fehler).__name__)
+        return [Befund("pruefung", Schweregrad.WARNUNG, PRUEFREGELN_EINSTELLUNGEN)]
     except (SQLAlchemyError, EinstellungenNichtLesbar, EinstellungsquelleFehlt):
         raise
     except Exception as fehler:  # noqa: BLE001 - die Prüfregeln sperren nie (B22)
