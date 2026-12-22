@@ -794,3 +794,26 @@ def test_alter_bereiter_zeitraum_zeilenlink_fuehrt_auf_die_freigabe(uwelt):
             assert ">Voranmeldung freigeben</button>" in karte, zeitraum
     for falsch in ("2024-05", "2024-04"):  # übermittelt bzw. vor dem Meldeweg
         assert chef.get(f"/freigaben?zeitraum={falsch}").status_code == 422, falsch
+
+
+def _reihenfolge(html: str) -> list[str]:
+    muster = r'<section class="abschnitt" aria-labelledby="([a-z]+)-titel"'
+    return re.findall(muster, html)
+
+
+def test_ohne_lauf_steht_ustva_zuerst(uwelt, lwelt):
+    """C-3 (W78, A126, AK101): Ohne Zahlungslauf, aber mit USt-VA-Einträgen steht der
+    Abschnitt USt-VA vor dem Leerzustand der Läufe — sonst schöbe der Leerblock Codefeld
+    und Knopf der ersten Karte bei 390 × 844 aus dem ersten Bildschirm. Mit Lauf und
+    ganz ohne Einträge bleibt die Reihenfolge des Plans (D22)."""
+    uwelt.gemeldet("2026-07")
+    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    assert _reihenfolge(html) == ["ustva", "laeufe"]
+    assert _karten_ids(html) == ["ustva-2026-08", "ustva-2026-09"]
+    teil = _abschnitt(html, "laeufe-titel")
+    assert "Kein Zahlungslauf wartet auf Freigabe." in teil
+    assert 'href="/hilfe/freigaben#zahlungslauf"' in teil  # AK54: Satz mit Link
+    _lwelt_gemeldet(lwelt, "2026-08")
+    html = _main(lwelt.angemeldet("freigeber").get("/freigaben").text)
+    assert _reihenfolge(html) == ["laeufe", "ustva"]
+    assert _karten_ids(html) == ["ustva-2026-09"]

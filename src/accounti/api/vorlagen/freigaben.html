@@ -43,6 +43,8 @@
 <div class="seite">
 <div class="seitenkopf"><h1>{{ _("Freigaben") }}</h1></div>
 {% if d.zeitraum_fehler %}{{ k.fehlerliste([("zeitraum", d.zeitraum_fehler)]) }}{% endif %}
+{#- C-3 (W78): ohne Zahlungslauf, aber mit USt-VA-Einträgen steht der Abschnitt USt-VA zuerst — so liegen Codefeld und Knopf der ersten Karte bei 390 × 844 im ersten Bildschirm (A126); der Leerzustand der Läufe folgt darunter -#}
+{% set abschnitt_laeufe %}
 <section class="abschnitt" aria-labelledby="laeufe-titel">
 <h2 class="etikett" id="laeufe-titel">{{ _("Zahlungsläufe") }}</h2>
 {% for l in d.laeufe %}{% set lauf = l.lauf %}
@@ -69,6 +71,8 @@
 {{ k.leer(_("Kein Zahlungslauf wartet auf Freigabe."), aktion_text=_("So entsteht ein Zahlungslauf"), aktion_href="/hilfe/freigaben#zahlungslauf") }}
 {% endfor %}
 </section>
+{% endset %}
+{% set abschnitt_ustva %}
 <section class="abschnitt" aria-labelledby="ustva-titel">
 <h2 class="etikett" id="ustva-titel">{{ _("Umsatzsteuer-Voranmeldung") }}</h2>
 {% if not d.ustva_lesbar %}
@@ -98,6 +102,8 @@
 {% endcall %}
 {% endif %}
 </section>
+{% endset %}
+{% if not d.laeufe and (d.karten or d.zeilen) %}{{ abschnitt_ustva }}{{ abschnitt_laeufe }}{% else %}{{ abschnitt_laeufe }}{{ abschnitt_ustva }}{% endif %}
 {% if d.dauerfrist %}
 <section class="abschnitt" aria-labelledby="hinweise-titel">
 <h2 class="etikett" id="hinweise-titel">{{ _("Hinweise") }}</h2>
