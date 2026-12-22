@@ -132,7 +132,10 @@ def liste(
         "Seite Aufgaben; nicht mit --zustaendig, --unzugewiesen, --faellig, --alle)",
     ),
     person: str | None = typer.Option(
-        None, "--person", help="für wen (Standard: aufgaben.ich / Login)"
+        None,
+        "--person",
+        help="für wen bei --filter an-mich, --filter an-meine-rolle und --zustaendig "
+        "ich (Standard: aufgaben.ich / Login)",
     ),
     stichtag: str | None = STICHTAG_OPTION,
     als_json: bool = typer.Option(False, "--json", help="Maschinenlesbar"),
@@ -160,6 +163,14 @@ def liste(
                 "--faellig oder --alle[/red]"
             )
             raise typer.Exit(2)
+    fuer_person = gewaehlt in (Filter.AN_MICH, Filter.AN_MEINE_ROLLE)
+    if person is not None and not (fuer_person or zustaendig == "ich"):
+        # sonst gälte die Liste scheinbar für die Person (Plan P2, Prüfung A, F7)
+        console.print(
+            "[red]--person gilt nur mit --filter an-mich, --filter an-meine-rolle "
+            "oder --zustaendig ich[/red]"
+        )
+        raise typer.Exit(2)
     einstellungen = _einstellungen(config)
     heute = _stichtag(stichtag)
     with _sitzung(db) as s:

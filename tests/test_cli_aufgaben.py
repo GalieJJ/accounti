@@ -393,3 +393,39 @@ def test_person_option_statt_wer_bin_ich(liste_welt):
     # --stichtag verschiebt „überfällig“
     spaeter = _liste_json(liste_welt, "--filter", "ueberfaellig", stichtag="2026-11-21")
     assert _nrn(spaeter) == [4, 2, 3]
+
+
+def test_faellig_mit_stichtag(liste_welt):
+    """``--stichtag`` gilt auch für ``--faellig`` (heute oder früher fällig; Prüfung
+    A, F7)."""
+    assert _nrn(_liste_json(liste_welt, "--faellig")) == [4, 2, 3]
+    assert _nrn(_liste_json(liste_welt, "--faellig", stichtag="2026-11-25")) == [
+        4,
+        2,
+        3,
+        7,
+        1,
+    ]
+
+
+@pytest.mark.parametrize(
+    "zusatz",
+    [
+        [],
+        ["--filter", "alle"],
+        ["--filter", "unzugewiesen"],
+        ["--filter", "ueberfaellig"],
+        ["--zustaendig", "eva"],
+        ["--unzugewiesen"],
+        ["--faellig"],
+    ],
+)
+def test_person_ohne_passenden_filter_ist_fehler(liste_welt, zusatz):
+    """``--person`` gilt nur für ``--filter an-mich``, ``--filter an-meine-rolle``
+    und ``--zustaendig ich`` — sonst ein Fehler statt still übergangen (Prüfung A,
+    F7)."""
+    r = _run(liste_welt, "liste", "--person", "bert", *zusatz)
+    assert r.exit_code == 2, r.output
+    assert "--person" in _klar(r)
+    ich = _liste_json(liste_welt, "--zustaendig", "ich", "--person", "eva")
+    assert _nrn(ich) == [2, 5]
