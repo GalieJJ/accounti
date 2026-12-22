@@ -159,6 +159,79 @@ def test_zaehler_ohne_stand_liest_keine_datenbank_einstellungen(lz, db, tmp_path
     assert ergebnis == {"gut": 2} and gesehen == [EinstellungsquelleFehlt]
 
 
+def _zaehlt(s) -> int:  # noqa: ANN001
+    return int(s.execute(text("SELECT count(*) FROM buchungssaetze")).scalar())
+
+
+def test_gesperrte_datenbank_belegt_thread_nur_einmal(lz, db, caplog):
+    """Gesamtprüfung P2, SI-7 (D14): Wartet der erste Zähler vergeblich auf eine
+    gesperrte Datenbank, versuchen es die übrigen nicht mehr — sonst hielte jeder den
+    Thread erneut 2 s, und wenige Aufrufe nähmen gesunden Gesellschaften die Zahlen."""
+    aufrufe: list[str] = []
+
+    def zaehler(name: str):  # noqa: ANN202
+        def zaehle_echt(s) -> int:  # noqa: ANN001
+            aufrufe.append(name)
+            return _zaehlt(s)
+
+        return zaehle_echt
+
+    sperre = sqlite3.connect(db.removeprefix("sqlite:///"), isolation_level=None)
+    sperre.execute("BEGIN EXCLUSIVE")
+    try:
+        beginn = time.monotonic()
+        ergebnis = asyncio.run(
+            zaehle(lz, db, {n: zaehler(n) for n in ("a", "b", "c")}, frist=10)
+        )
+        dauer = time.monotonic() - beginn
+    finally:
+        sperre.rollback()
+        sperre.close()
+    assert ergebnis is None and aufrufe == ["a"]
+    assert dauer < 3, dauer
+    assert "OperationalError" in caplog.text
+
+
+def test_fehlende_tabelle_laesst_die_anderen_zaehlen(lz, db):
+    """SI-7: Ein anderer Datenbankfehler (Tabelle fehlt) nimmt weiter nur seine Zahl
+    weg."""
+
+    def ohne_tabelle(s) -> int:  # noqa: ANN001
+        return int(s.execute(text("SELECT count(*) FROM gibt_es_nicht")).scalar())
+
+    assert asyncio.run(zaehle(lz, db, {"fehlt": ohne_tabelle, "gut": _zaehlt})) == {
+        "gut": 0
+    }
+
+
+def test_antwortet_nicht_erkennt_sperre_zeitlimit_und_verbindung():
+    """SI-7 für PostgreSQL ohne Server: Zeitlimit der Anweisung (57014), Sperre und
+    fehlende Verbindung ja, ein Fehler der Anweisung selbst nein."""
+    from psycopg import OperationalError as Verbindungsfehler
+    from psycopg import errors
+    from sqlalchemy.exc import ProgrammingError
+
+    from accounti.api.datenbankfehler import antwortet_nicht, datenbank_beschaeftigt
+
+    def op(orig: BaseException) -> OperationalError:
+        return OperationalError("SELECT 1", {}, orig)
+
+    for orig in (
+        errors.QueryCanceled("canceling statement due to statement timeout"),
+        errors.LockNotAvailable("lock timeout"),
+        errors.AdminShutdown("terminating connection"),
+        Verbindungsfehler("connection timeout expired"),
+        sqlite3.OperationalError("database is locked"),
+    ):
+        assert antwortet_nicht(op(orig)), type(orig).__name__
+    assert not antwortet_nicht(op(sqlite3.OperationalError("no such table: x")))
+    tabelle = ProgrammingError("SELECT 1", {}, errors.UndefinedTable("fehlt"))
+    assert not antwortet_nicht(tabelle)
+    assert not antwortet_nicht(RuntimeError("database is locked"))
+    # die 503-Seite bleibt bei Sperren — ein Zeitlimit setzen nur die Zähler
+    assert not datenbank_beschaeftigt(op(errors.QueryCanceled("timeout")))
+
+
 def test_schliessen_wartet_nicht_auf_haengende_zaehler(db):
     zugriff = Lesezugriff()
     frei = threading.Event()
@@ -192,6 +265,38 @@ def test_verbindung_mit_fristen():
         verbindung("sqlite://")
 
 
+def test_zaehlquelle_postgresql_nur_lesend_mit_zeitlimit(tmp_path, monkeypatch):
+    """Gesamtprüfung P2, SI-7 (D14): Die Zählquelle der Dienste bekommt unter
+    PostgreSQL dieselben Grenzen wie der Lesezugriff, sonst hielte eine Sperre auf
+    ``einstellungen`` den Thread unbegrenzt; ``options`` der Adresse bleiben. Die
+    Quelle der Anfragen bleibt, wie sie ist."""
+    import sqlalchemy
+
+    from accounti.api.dienste import Dienste, einzelne_gesellschaft
+
+    optionen: list[dict[str, object]] = []
+
+    def merke(_url, *, connect_args, **_kw):  # noqa: ANN001, ANN202
+        optionen.append(connect_args)
+        raise OperationalError("SELECT 1", {}, Exception("kein Server"))
+
+    monkeypatch.setattr(sqlalchemy, "create_engine", merke)
+    url = "postgresql+psycopg://u:p@127.0.0.1:1/x?options=-csearch_path%3Dbuch"
+    g = einzelne_gesellschaft(url, str(tmp_path), str(tmp_path / "k.yaml"))
+    dienste = Dienste(_url(tmp_path / "system.db"), {g.kuerzel: g})
+    optionen.clear()  # der Name der Gesellschaft kam schon aus der Datenbank
+    assert dienste.zaehlquelle(g.kuerzel).schnappschuss().fehler
+    assert dienste.quelle(g.kuerzel).schnappschuss().fehler
+    zaehlend, anfrage = optionen
+    assert zaehlend == {
+        "connect_timeout": 1,
+        "options": "-csearch_path=buch -c statement_timeout=2000 "
+        "-c default_transaction_read_only=on",
+    }
+    assert anfrage == {"connect_timeout": 3}
+    assert str(verbindung(url).optionen["options"]).startswith("-csearch_path=buch ")
+
+
 @mit_postgresql
 def test_postgresql_mit_zeitlimits(lz, pg_datenbank):  # noqa: F811
     url = pg_datenbank()
@@ -204,3 +309,31 @@ def test_postgresql_mit_zeitlimits(lz, pg_datenbank):  # noqa: F811
             s.execute(text("SELECT pg_sleep(3)"))
     with lz.sitzung(url) as s, pytest.raises(Exception, match="read-only"):
         s.execute(text("CREATE TABLE neu (x INTEGER)"))
+
+
+@mit_postgresql
+def test_postgresql_zaehlquelle_mit_zeitlimit(pg_datenbank):  # noqa: F811
+    """Gesamtprüfung P2, SI-7: Eine Sperre auf ``einstellungen`` hält den Schnappschuss
+    der Zählquelle höchstens bis zum Zeitlimit ihrer Anweisung auf."""
+    from accounti.api.dienste import (
+        ZAEHLER_QUELLE_ANWEISUNG,
+        ZAEHLER_QUELLE_WARTEN,
+        neue_zaehlquelle,
+    )
+
+    url = pg_datenbank()
+    engine, _ = session_factory(url)
+    init_db(engine)
+    quelle = neue_zaehlquelle(url, behalten=True)
+    try:
+        assert quelle.schnappschuss().fehler is None
+        with engine.connect() as sperre, sperre.begin():
+            sperre.execute(text("LOCK TABLE einstellungen IN ACCESS EXCLUSIVE MODE"))
+            beginn = time.monotonic()
+            ergebnis = quelle.schnappschuss()
+            dauer = time.monotonic() - beginn
+        assert ergebnis.fehler and "statement timeout" in ergebnis.fehler
+        assert dauer < ZAEHLER_QUELLE_WARTEN + ZAEHLER_QUELLE_ANWEISUNG + 1
+    finally:
+        quelle.schliesse()
+        engine.dispose()

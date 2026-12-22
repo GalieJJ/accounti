@@ -26,6 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from accounti.api import rest, seiten
+from accounti.api.datenbankfehler import datenbank_beschaeftigt
 from accounti.api.dienste import Dienste
 from accounti.api.einstellungsstand import Einstellungsstand
 from accounti.api.geruest import zurueck_pfad
@@ -105,18 +106,6 @@ async def fehlerseite(
     }
     vorlage = "_fehler.html" if fragment else "fehler.html"
     return await seite(request, vorlage, werte, status=status, zaehler=False)
-
-
-def datenbank_beschaeftigt(fehler: OperationalError) -> bool:
-    """SQLite „database is locked“/„busy“, PostgreSQL Sperr-Zeitüberschreitung."""
-    text_ = str(getattr(fehler, "orig", fehler)).lower()
-    code = getattr(getattr(fehler, "orig", None), "sqlstate", None)
-    return (
-        "database is locked" in text_
-        or "database is busy" in text_
-        or "lock timeout" in text_
-        or code in ("55P03", "40P01")
-    )
 
 
 def _ist_api(request: Request) -> bool:

@@ -226,7 +226,7 @@ def test_andere_haengender_freigaben_zaehler_ist_nicht_nichts_offen(
     10/2026 auf Freigabe)."""
     import threading
 
-    from accounti.api import lesezugriff
+    from accounti.api import dienste, lesezugriff
     from accounti.db import session_factory
     from accounti.einstellungen import leser
     from tests.meldestand_hilfe import frei, gemeldet
@@ -247,7 +247,8 @@ def test_andere_haengender_freigaben_zaehler_ist_nicht_nichts_offen(
                 haengt.wait(10)
             return super().schnappschuss(stichtag)
 
-    monkeypatch.setattr(leser, "DatenbankQuelle", Haengend)
+    # die CLI nimmt die Zählquelle der Dienste (``neue_zaehlquelle``, SI-7)
+    monkeypatch.setattr(dienste, "DatenbankQuelle", Haengend)
     monkeypatch.setattr(lesezugriff, "FRIST", 0.5)
     try:
         d = als_json(
@@ -270,7 +271,7 @@ def test_andere_zaehlquelle_wartet_kurz(tmp_path, monkeypatch):
     import time
 
     import accounti.api.geruest as geruest
-    from accounti.api.dienste import ZAEHLER_QUELLE_WARTEN
+    from accounti.api.dienste import ZAEHLER_QUELLE_ANWEISUNG, ZAEHLER_QUELLE_WARTEN
 
     u = _registry(tmp_path, monkeypatch)
     echt = geruest.zaehle_andere
@@ -284,6 +285,8 @@ def test_andere_zaehlquelle_wartet_kurz(tmp_path, monkeypatch):
     monkeypatch.setattr(geruest, "zaehle_andere", merke)
     als_json(uebersicht(u.db["a"], u.config["a"], "--json"))
     (quelle,) = quellen
+    # unter PostgreSQL auch ein Zeitlimit je Anweisung (Gesamtprüfung SI-7)
+    assert quelle._anweisungsfrist == ZAEHLER_QUELLE_ANWEISUNG
     sperre = sqlite3.connect(tmp_path / "b.db", isolation_level=None)
     sperre.execute("BEGIN EXCLUSIVE")
     try:

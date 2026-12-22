@@ -232,19 +232,18 @@ def _andere(
 ) -> list[AndereGesellschaft]:
     """Die Zähler der anderen Gesellschaften wie im Web (D30), auch die mit
     Einstellungen (D14): je Gesellschaft ihre Konfiguration und eine eigene Quelle mit
-    kurzer Wartezeit (``ZAEHLER_QUELLE_WARTEN``)."""
+    kurzer Wartezeit und Zeitlimit je Anweisung (``neue_zaehlquelle``)."""
     if not rechte_je:
         return []
     import asyncio
 
-    from accounti.api.dienste import ZAEHLER_QUELLE_WARTEN
+    from accounti.api.dienste import neue_zaehlquelle
     from accounti.api.geruest import zaehle_andere
     from accounti.api.lesezugriff import Lesezugriff
     from accounti.api.registry import Zaehlkontext
-    from accounti.einstellungen.leser import DatenbankQuelle
 
     def kontext(g: Gesellschaft) -> Zaehlkontext:
-        quelle = DatenbankQuelle(g.datenbank, wartezeit=ZAEHLER_QUELLE_WARTEN)
+        quelle = neue_zaehlquelle(g.datenbank)
         return Zaehlkontext(g.konfiguration, quelle, heute)
 
     lesezugriff = Lesezugriff()

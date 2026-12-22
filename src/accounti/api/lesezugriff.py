@@ -35,9 +35,10 @@ from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
+from accounti.api.datenbankfehler import antwortet_nicht
 from accounti.api.sicherheit import FEHLER
 from accounti.db import AccountiSitzung, registriere_ereignisse
-from accounti.einstellungen.leser import neuer_stand
+from accounti.einstellungen.leser import neuer_stand, pg_nur_lesend
 
 FRIST = 3.0  # Sekunden je Aufruf (Seite wartet höchstens so lange)
 SQLITE_WARTEN = 2
@@ -77,8 +78,7 @@ def verbindung(url: str) -> Verbindung:
             url,
             {
                 "connect_timeout": PG_VERBINDEN,
-                "options": f"-c statement_timeout={PG_ANWEISUNG_MS} "
-                "-c default_transaction_read_only=on",
+                "options": pg_nur_lesend(adresse, PG_ANWEISUNG_MS),
             },
         )
     raise LeseError(f"Datenbankart {adresse.get_backend_name()} nicht vorgesehen")
@@ -155,7 +155,9 @@ async def zaehle(
     (keine SQLite-Datei, Tabellen fehlen), gilt die Datenbank als nicht erreichbar
     (P1 Runde 2). Läuft die Frist (Standard ``FRIST``) ab, gelten die bis dahin
     fertigen Zähler (Plan P2, D14, T5) — ein hängender Zähler nimmt nur seine Zahl
-    weg.
+    weg. Antwortet die Datenbank einem Zähler nicht (gesperrt, Zeitlimit, keine
+    Verbindung), entfallen die übrigen: Der Thread bleibt höchstens **einmal** bis zum
+    Zeitlimit belegt (Gesamtprüfung P2, SI-7).
 
     Der Lauf hat einen eigenen, ungebundenen Web-Stand der Einstellungen: Wer
     Einstellungen braucht, liest sie unter ``mit_quelle`` (``Zaehlkontext``); ohne
@@ -173,6 +175,8 @@ async def zaehle(
                     FEHLER.warning(
                         "Zähler %s nicht verfügbar (%s)", name, type(fehler).__name__
                     )
+                    if antwortet_nicht(fehler):
+                        break  # die übrigen warteten genauso lange (D14, SI-7)
                     s.rollback()
                     continue
                 with sperre:

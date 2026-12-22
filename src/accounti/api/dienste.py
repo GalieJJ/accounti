@@ -47,6 +47,7 @@ QUELLE_WARTEN = 3
 # Zählquelle (Plan P2, D14, T5): kürzer als die Frist des Lesezugriffs, damit ein
 # gesperrter Schnappschuss nur die Zahl wegnimmt, die Einstellungen braucht
 ZAEHLER_QUELLE_WARTEN = 1
+ZAEHLER_QUELLE_ANWEISUNG = 2  # Sekunden je Anweisung unter PostgreSQL (SI-7)
 
 # Spalten, die ``init_db`` (create_all) in einer bestehenden Tabelle nicht anlegt —
 # ohne sie scheitert jede Anmeldung mit einem SQL-Fehler
@@ -59,6 +60,17 @@ PFLICHTSPALTEN = {
         "tastenkuerzel",
     )
 }
+
+
+def neue_zaehlquelle(url: str, *, behalten: bool = False) -> DatenbankQuelle:
+    """Einstellungen für die Zähler (Web und ``accounti uebersicht``): kurze Wartezeit,
+    unter PostgreSQL ein Zeitlimit je Anweisung und nur lesend (D14, SI-7)."""
+    return DatenbankQuelle(
+        url,
+        wartezeit=ZAEHLER_QUELLE_WARTEN,
+        anweisungsfrist=ZAEHLER_QUELLE_ANWEISUNG,
+        behalten=behalten,
+    )
 
 
 @dataclass
@@ -131,9 +143,7 @@ class Dienste:
         url = self.gesellschaften[kuerzel].datenbank
         with self._quellensperre:  # DatenbankQuelle(…) verbindet noch nicht
             if url not in self._zaehlquellen:
-                self._zaehlquellen[url] = DatenbankQuelle(
-                    url, wartezeit=ZAEHLER_QUELLE_WARTEN, behalten=True
-                )
+                self._zaehlquellen[url] = neue_zaehlquelle(url, behalten=True)
             return self._zaehlquellen[url]
 
     def pruefe_schema(self) -> None:

@@ -64,7 +64,7 @@ from accounti.einstellungen.inventar import (
 )
 
 if TYPE_CHECKING:
-    from sqlalchemy import Connection, Engine
+    from sqlalchemy import URL, Connection, Engine
 
 
 class KonfigurationError(ValueError):
@@ -404,6 +404,19 @@ def _fehlertext(fehler: BaseException) -> str:
     return f"{type(ursache).__name__}: {zeile}"[:300]
 
 
+def pg_nur_lesend(adresse: URL, anweisung_ms: int) -> str:
+    """``options`` einer PostgreSQL-Verbindung der Zähler: jede Anweisung höchstens
+    ``anweisung_ms``, nur lesend — hinter den ``options`` der Adresse, die
+    ``connect_args`` sonst ersetzte (z. B. ``search_path``)."""
+    eigene = adresse.query.get("options", ())
+    teile = [eigene] if isinstance(eigene, str) else list(eigene)
+    teile += [
+        f"-c statement_timeout={anweisung_ms}",
+        "-c default_transaction_read_only=on",
+    ]
+    return " ".join(teile)
+
+
 class DatenbankQuelle:
     """Einstellungen aus einer Datenbank — über eine URL oder eine vorhandene Engine.
 
@@ -412,6 +425,8 @@ class DatenbankQuelle:
     ``Dienste.quelle``: ohne ``init_db``, ohne Sperre über einem Verbindungsaufbau;
     ``schliesse`` gibt sie frei). ``wartezeit``: Sekunden für eine gesperrte
     SQLite-Datei bzw. den Verbindungsaufbau zu PostgreSQL (ohne: 30 s für SQLite).
+    ``anweisungsfrist``: unter PostgreSQL höchstens so viele Sekunden je Anweisung, nur
+    lesend — für die Zähler (P2 D14, SI-7), sonst wartete eine Sperre unbegrenzt.
     Legt keine SQLite-Datei an; ohne Tabelle ``einstellungen`` (Schema vor P4) ist sie
     leer; ist die Datenbank nicht lesbar, steht der Fehler im Schnappschuss."""
 
@@ -421,6 +436,7 @@ class DatenbankQuelle:
         *,
         engine: Engine | None = None,
         wartezeit: float | None = None,
+        anweisungsfrist: float | None = None,
         behalten: bool = False,
     ) -> None:
         if (url is None) == (engine is None):
@@ -429,6 +445,7 @@ class DatenbankQuelle:
         self._url = url
         self._engine = engine
         self._wartezeit = wartezeit
+        self._anweisungsfrist = anweisungsfrist
         self._behalten = behalten
         self._eigene: Engine | None = None
         self._sperre = threading.Lock()
@@ -477,14 +494,13 @@ class DatenbankQuelle:
 
     def _engine_der_url(self, url: str) -> Engine:
         if not self._behalten:
-            return self._neue_engine(url, self._wartezeit, pool=False)
+            return self._neue_engine(url, pool=False)
         with self._sperre:  # create_engine verbindet noch nicht
             if self._eigene is None:
-                self._eigene = self._neue_engine(url, self._wartezeit, pool=True)
+                self._eigene = self._neue_engine(url, pool=True)
             return self._eigene
 
-    @staticmethod
-    def _neue_engine(url: str, wartezeit: float | None, *, pool: bool) -> Engine:
+    def _neue_engine(self, url: str, *, pool: bool) -> Engine:
         """SQLite immer ohne Pool (keine offenen Dateien zwischen zwei Schnappschüssen),
         sonst mit ``pool`` ein Pool, der tote Verbindungen vor dem Gebrauch erkennt."""
         from sqlalchemy import create_engine
@@ -492,16 +508,17 @@ class DatenbankQuelle:
         from sqlalchemy.pool import NullPool
 
         adresse = make_url(url)
+        wartezeit, frist = self._wartezeit, self._anweisungsfrist
         verbinden: dict[str, Any] = {}
         zusatz: dict[str, Any] = {"poolclass": NullPool}
         if adresse.get_backend_name() == "sqlite":
             verbinden["timeout"] = 30 if wartezeit is None else wartezeit
         else:
-            if wartezeit is not None and adresse.get_driver_name() in (
-                "psycopg",
-                "psycopg2",
-            ):
-                verbinden["connect_timeout"] = max(1, math.ceil(wartezeit))
+            if adresse.get_driver_name() in ("psycopg", "psycopg2"):
+                if wartezeit is not None:
+                    verbinden["connect_timeout"] = max(1, math.ceil(wartezeit))
+                if frist is not None:
+                    verbinden["options"] = pg_nur_lesend(adresse, int(frist * 1000))
             if pool:
                 zusatz = {"pool_pre_ping": True}
         return create_engine(

@@ -236,13 +236,18 @@ def test_zaehler_nicht_fuer_fragmente(qw):
 
 
 @pytest.mark.parametrize(
-    "fehler",
+    ("fehler", "freigaben", "aufgaben"),
     [
-        RuntimeError("geheim-4711"),
-        OperationalError("SELECT …", {}, Exception("database is locked")),
+        (RuntimeError("geheim-4711"), 1, 0),
+        (OperationalError("SELECT …", {}, Exception("no such table: x")), 1, 0),
+        # umgestellt (Gesamtprüfung P2, SI-7): Eine gesperrte Datenbank hielte jeden
+        # weiteren Zähler genauso auf — die übrigen entfallen
+        (OperationalError("SELECT …", {}, Exception("database is locked")), None, None),
     ],
 )
-def test_zaehler_fehler_laesst_nur_den_zaehler_weg(qw, fehler, caplog):
+def test_zaehler_fehler_laesst_nur_den_zaehler_weg(
+    qw, fehler, freigaben, aufgaben, caplog
+):
     def zaehler(s):  # noqa: ANN001, ANN202
         raise fehler
 
@@ -254,8 +259,8 @@ def test_zaehler_fehler_laesst_nur_den_zaehler_weg(qw, fehler, caplog):
         "/": None,
         "/pruefen": None,
         "/steuern/fristen": None,
-        "/freigaben": 1,
-        "/aufgaben": 0,
+        "/freigaben": freigaben,
+        "/aufgaben": aufgaben,
     }
     assert type(fehler).__name__ in caplog.text
     assert "geheim-4711" not in caplog.text and "database is locked" not in caplog.text
