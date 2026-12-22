@@ -210,7 +210,7 @@ def test_antwortet_nicht_erkennt_sperre_zeitlimit_und_verbindung():
     fehlende Verbindung ja, ein Fehler der Anweisung selbst nein."""
     from psycopg import OperationalError as Verbindungsfehler
     from psycopg import errors
-    from sqlalchemy.exc import ProgrammingError
+    from sqlalchemy.exc import InterfaceError, ProgrammingError
 
     from accounti.api.datenbankfehler import antwortet_nicht, datenbank_beschaeftigt
 
@@ -221,10 +221,16 @@ def test_antwortet_nicht_erkennt_sperre_zeitlimit_und_verbindung():
         errors.QueryCanceled("canceling statement due to statement timeout"),
         errors.LockNotAvailable("lock timeout"),
         errors.AdminShutdown("terminating connection"),
+        errors.ConnectionFailure("server closed the connection"),  # 08006 (N-6)
         Verbindungsfehler("connection timeout expired"),
         sqlite3.OperationalError("database is locked"),
     ):
         assert antwortet_nicht(op(orig)), type(orig).__name__
+    # SQLAlchemy hat die Verbindung verworfen, gleich mit welcher Art Fehler (N-6)
+    getrennt = Exception("connection is closed")
+    for verworfen in (True, False):
+        fehler = InterfaceError("SELECT 1", {}, getrennt, False, verworfen)
+        assert antwortet_nicht(fehler) is verworfen
     assert not antwortet_nicht(op(sqlite3.OperationalError("no such table: x")))
     tabelle = ProgrammingError("SELECT 1", {}, errors.UndefinedTable("fehlt"))
     assert not antwortet_nicht(tabelle)

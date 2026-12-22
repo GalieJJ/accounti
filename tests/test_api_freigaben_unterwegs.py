@@ -601,17 +601,20 @@ def _ohne_aufklapper(karte: str) -> str:
 def test_betrag_im_kartenkopf_ist_beschriftet(uwelt):
     """Gesamtprüfung GA-5 (A126): Der Kopf der Karte sagt, was der Betrag ist —
     „Zahllast (Kz 83)“, bei Vorsteuerüberhang „Überschuss (Kz 83)“, ohne einen
-    Aufklapper zu öffnen."""
+    Aufklapper zu öffnen. Eine Nullmeldung ist kein Überschuss (N-6)."""
 
-    def kopf() -> str:
+    def kopf(zeitraum: str = "2026-08") -> str:
         html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
-        karte = _karte(html, "ustva-2026-08")
+        karte = _karte(html, f"ustva-{zeitraum}")
         kopf = re.sub(r"<[^>]+>", " ", karte.split(">", 1)[1].split("</div>")[0])
         return " ".join(kopf.split())
 
     uwelt.gemeldet("2026-07")
     titel = "Umsatzsteuer-Voranmeldung August 2026"
     assert kopf() == f"{titel} Zahllast (Kz 83) {ZAHLLAST_AUGUST} €"
+    assert kopf("2026-09") == (
+        "Umsatzsteuer-Voranmeldung September 2026 Zahllast (Kz 83) 0,00 €"
+    )
     uwelt.mit(
         lambda s: speichere_buchung(
             s, buchung("4930", "70001", "50000.00", 9, "9500.00")
@@ -1211,18 +1214,22 @@ def test_pruefregel_wirft_sperrt_nicht(uwelt, monkeypatch, caplog):
     assert "PermissionError" in caplog.text and "geheim" not in caplog.text
 
 
-@pytest.mark.parametrize("art", ["datenbank", "einstellungen"])
+@pytest.mark.parametrize("art", ["datenbank", "einstellungen", "quelle"])
 def test_pruefregeln_datenbankfehler_bleibt_ein_fehler(uwelt, monkeypatch, art):
     """FA-2, SI-3: Ein Fehler der Datenbank (Sitzung unbrauchbar, gesperrt: 503) oder
     nicht lesbare Einstellungen (fail-closed) werden nicht zur Warnung."""
     from sqlalchemy.exc import OperationalError
 
-    from accounti.einstellungen.leser import EinstellungenNichtLesbar
+    from accounti.einstellungen.leser import (
+        EinstellungenNichtLesbar,
+        EinstellungsquelleFehlt,
+    )
     from accounti.pruefung import regeln
 
     fehler = {
         "datenbank": OperationalError("SELECT", {}, Exception("database is locked")),
         "einstellungen": EinstellungenNichtLesbar("nicht lesbar"),
+        "quelle": EinstellungsquelleFehlt("kein Stand gebunden"),
     }[art]
 
     def wirft(_k: object) -> object:
@@ -1230,7 +1237,7 @@ def test_pruefregeln_datenbankfehler_bleibt_ein_fehler(uwelt, monkeypatch, art):
 
     monkeypatch.setattr(regeln, "fuehre_regeln_aus", wirft)
     r = _nachladen(uwelt.angemeldet("bea"))
-    assert r.status_code == {"datenbank": 503, "einstellungen": 500}[art]
+    assert r.status_code == (503 if art == "datenbank" else 500)
     assert "nicht gelaufen" not in r.text
 
 
