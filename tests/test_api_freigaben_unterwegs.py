@@ -720,3 +720,51 @@ def test_gleichlauf_ustva_freigabe_browser_und_cli(uwelt, tmp_path):
     engine.dispose()
     for feld in ("art", "zeitraum", "inhalt_hash", "werte", "freigegeben_von"):
         assert getattr(web, feld) == getattr(cli_f, feld), feld
+
+
+# ---------------------------------------------------------------------------
+# Prüfung des Abschnitts C (C-1 bis C-5)
+# ---------------------------------------------------------------------------
+
+
+def _lwelt_gemeldet(w: Webwelt, zeitraum: str) -> None:
+    engine, fabrik = session_factory(w.umgebung.db["a"])
+    with fabrik() as s:
+        gemeldet(s, zeitraum)
+        s.commit()
+    engine.dispose()
+
+
+def test_konfiguration_kaputt_lauf_bleibt_ustva_faellt_weg(lwelt, caplog):
+    """C-1 (W76): Eine ungültige Fachkonfiguration (``KonfigurationError``) nimmt nur
+    den USt-VA-Teil weg — fail-closed, ohne Karten, Zeilen und Formulare, mit einer
+    Meldezeile ohne Ursache (die Ursache ins Protokoll). Die Lauf-Karte bleibt mit
+    Formular und lässt sich im Browser freigeben; 200 statt 500."""
+    _lwelt_gemeldet(lwelt, "2026-06")
+    pfad = lwelt.umgebung.config["a"]
+    with open(pfad, "a", encoding="utf-8") as datei:
+        datei.write("ustid_pruefung:\n  max_alter_tage: kaputt4711\n")
+    client = lwelt.angemeldet("freigeber")
+    for adresse in ("/freigaben", "/freigaben?zeitraum=2026-07"):
+        r = client.get(adresse)
+        assert r.status_code == 200, (adresse, r.text)
+        html = _main(r.text)
+        karte = _karte(html, "lauf-1")
+        assert ">Zahlungslauf freigeben</button>" in karte
+        assert 'name="freigabe_hash"' in karte
+        teil = _abschnitt(html, "ustva-titel")
+        assert _karten_ids(html) == [] and _zeilen_ids(html) == []
+        assert 'action="/freigaben/ustva"' not in html and "werte_hash" not in html
+        assert 'class="hinweis hinweis-fehler"' in teil
+        assert "Einstellungen nicht lesbar" in teil
+        assert "Keine Voranmeldung wartet auf Freigabe." not in teil
+        assert "kaputt4711" not in r.text and "max_alter_tage" not in r.text
+    assert "KonfigurationError" in caplog.text
+    daten = {
+        "csrf": csrf(client),
+        "einmalcode": lwelt.personen["freigeber"].codes.pop(),
+        "freigabe_hash": freigabe_hash(client, 1),
+    }
+    r = client.post("/freigaben/zahlungslauf/1", data=daten)
+    assert r.status_code == 200, r.text
+    assert "Zahlungslauf 1 freigegeben von freigeber" in r.text

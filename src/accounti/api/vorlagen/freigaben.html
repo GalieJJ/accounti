@@ -71,6 +71,10 @@
 </section>
 <section class="abschnitt" aria-labelledby="ustva-titel">
 <h2 class="etikett" id="ustva-titel">{{ _("Umsatzsteuer-Voranmeldung") }}</h2>
+{% if not d.ustva_lesbar %}
+{#- C-1 (W76): ungültige Fachkonfiguration — kein USt-VA-Teil, die Ursache steht nur im Protokoll -#}
+{% call k.hinweis("fehler") %}{{ _("Einstellungen nicht lesbar — accounti einstellungen pruefen") }}{% endcall %}
+{% else %}
 {% for m in d.karten %}
 {% call k.karte(ustva_titel(m), summe=m.v.voranmeldung.kz83, ebene=3, id="ustva-" ~ m.zeitraum) %}
 {% call k.angaben() %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% call k.angabe(_("Stand")) %}{{ stand(m) }}{% endcall %}{% endcall %}
@@ -92,6 +96,7 @@
   <div class="knopfreihe">{{ k.knopf(_("Anzeigen"), art="sekundaer") }}</div>
 </form>
 {% endcall %}
+{% endif %}
 </section>
 {% if d.dauerfrist %}
 <section class="abschnitt" aria-labelledby="hinweise-titel">

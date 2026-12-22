@@ -18,6 +18,7 @@ Freigabe für etwas Ungesehenes — vor dem Einmalcode ohne verbrauchten Code.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
     from accounti.zahlung.freigabe import LaufStand
 
 router = APIRouter()
+LOG = logging.getLogger("accounti.api")
 ERGEBNIS = N_("Ergebnis der Freigabe")  # Titel der Seite nach einer Freigabe
 
 
@@ -175,6 +177,9 @@ class Freigabeseite:
     zur_wahl: list[tuple[str, Any]]
     gewaehlt: str | None
     zeitraum_fehler: Text | None
+    # False: die Fachkonfiguration ist ungültig (``KonfigurationError``) — der
+    # USt-VA-Teil fehlt fail-closed, die Läufe bleiben (Prüfung C, C-1, W76)
+    ustva_lesbar: bool = True
 
 
 class _ZeitraumText:
@@ -270,20 +275,12 @@ def lade_freigaben(
 ) -> Freigabeseite:
     """Alles für ``/freigaben`` im Threadpool (D22): die Einstellung einmal
     (``fristwerte`` samt Schalter), die Geschichte einmal je Meldeart (D7), das
-    Protokoll aller Läufe einmal (D10), höchstens zwei Vorbereitungen (D8, T2)."""
-    from accounti.elster.meldestand import meldestand
-    from accounti.elster.ustva import vorbereitungen
-    from accounti.models.elster import Meldeart
-    from accounti.steuer.fristenliste import (
-        bereite_meldungen,
-        freigegebene_meldungen,
-        fristenliste,
-        fristwerte,
-        jahre_im_fenster,
-        lade_meldegeschichten,
-    )
-    from accounti.steuer.zeitraum import Zeitraum
-    from accounti.uebersicht.karten import MONATE
+    Protokoll aller Läufe einmal (D10), höchstens zwei Vorbereitungen (D8, T2).
+
+    Ist die Fachkonfiguration ungültig (``KonfigurationError`` aus ``fristwerte`` oder
+    ``vorbereitungen``), fehlt nur der USt-VA-Teil (C-1, W76); unlesbare Einstellungen
+    (``EinstellungenNichtLesbar``) bleiben 500 (D21a, Q31)."""
+    from accounti.konfiguration import KonfigurationError
     from accounti.zahlung.freigabe import freigabe_hash, stand_der_freigaben_fuer
     from accounti.zahlung.konfiguration import lade_zahlung
 
@@ -313,6 +310,53 @@ def lade_freigaben(
                 and not (st is not None and person in st.personen),
             )
         )
+
+    try:
+        return _mit_ustva(s, a, heute, zeitraum_text, lauf_karten)
+    except KonfigurationError as fehler:
+        # C-1 (W76): nur der USt-VA-Teil fällt weg; die Ursache nur ins Protokoll
+        # (ohne Text, er kann Werte der Konfiguration tragen) — wie D21a
+        LOG.warning(
+            "Freigaben: Umsatzsteuer-Voranmeldung ohne gültige Konfiguration (%s)",
+            type(fehler).__name__,
+        )
+        return Freigabeseite(
+            laeufe=lauf_karten,
+            karten=[],
+            zeilen=[],
+            dauerfrist=[],
+            freigegeben=[],
+            zur_wahl=[],
+            gewaehlt=None,
+            zeitraum_fehler=None,
+            ustva_lesbar=False,
+        )
+
+
+def _mit_ustva(
+    s: Session,
+    a: Angemeldet,
+    heute: date,
+    zeitraum_text: str | None,
+    lauf_karten: list[LaufKarte],
+) -> Freigabeseite:
+    """Der USt-VA-Teil von ``/freigaben`` (Fristenliste, Karten, Zeilen, Auswahl)."""
+    from accounti.elster.meldestand import meldestand
+    from accounti.elster.ustva import vorbereitungen
+    from accounti.models.elster import Meldeart
+    from accounti.steuer.fristenliste import (
+        bereite_meldungen,
+        freigegebene_meldungen,
+        fristenliste,
+        fristwerte,
+        jahre_im_fenster,
+        lade_meldegeschichten,
+    )
+    from accounti.steuer.zeitraum import Zeitraum
+    from accounti.uebersicht.karten import MONATE
+
+    pfad = a.gesellschaft.konfiguration
+    person = a.benutzer.name
 
     # Fristenliste: Einstellung und Geschichte je einmal (D7, D22)
     geschichte = lade_meldegeschichten(s)
