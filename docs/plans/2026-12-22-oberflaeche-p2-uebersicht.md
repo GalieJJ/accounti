@@ -1401,23 +1401,23 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 1 — CSS zusammenlegen (ohne sichtbare Änderung)
 
-- [ ] **Schutz:** Vorher die berechneten Stile von `/muster` und den P1-Seiten als
+- [x] **Schutz:** Vorher die berechneten Stile von `/muster` und den P1-Seiten als
   Referenz festhalten: `scripts/browserprobe/probe.mjs --bilder --seiten /muster,/,/freigaben`
   mit der Welt aus `tests/browserprobe_welt.py`, nur Chromium, über `begrenzt`. Danach dieselbe
   Probe; die Bilder sind gleich (Bildvergleich `--vergleich`).
-- [ ] **Zusammenlegen:**
+- [x] **Zusammenlegen:**
   - Kommentare kürzen. Nur Schichtköpfe und Kommentare bleiben, die ein Test liest
     (`tests/test_design_token.py`).
   - Gleiche Deklarationsblöcke zusammenführen.
   - Ungenutzte Selektoren entfernen. Ungenutzt heißt: kein Treffer in `api/vorlagen/**`,
     `statisch/*.js`, `hilfe_inhalt.py` (`git grep -n` je Klasse).
   - Ziel: ≥ 1 600 Bytes frei.
-- [ ] *Tests* (bestehend, grün):
+- [x] *Tests* (bestehend, grün):
   - `tests/test_design_token.py`;
   - `tests/test_api_muster.py`;
   - `tests/test_api_bestand_design.py`;
   - `tests/test_api_statisch.py`.
-- [ ] Commit „Oberfläche P2: CSS zusammengelegt (Platz für P2)“. Die Größe vorher/nachher steht
+- [x] Commit „Oberfläche P2: CSS zusammengelegt (Platz für P2)“. Die Größe vorher/nachher steht
   in der Commit-Nachricht.
 
 ### Schritt 2 — Meldestand und Fristenliste (Fachfunktionen, A120, AK11, AK64)
@@ -2614,6 +2614,43 @@ nannte „Oberfläche P2: “).
 | W7 | Schritt 3: „Modus `--monate` (bzw. `--json` ohne `--jahr`)“ lässt `--jahr` mit `--json` offen | `--jahr` zusammen mit `--monate`, `--ab` oder `--json` ist ein Fehler (Exit 2): JSON gibt es nur für die Fristenliste mit Stand. `--ab` allein schaltet wie `--json` in den Modus `--monate` (12) |
 | W8 | `Fristeintrag.ziel` nennt nur `/freigaben#ustva-…`; die Sondervorauszahlung hat auf `/freigaben` den Abschnitt „Hinweise“ (D5, D22) | Sondervorauszahlung mit Meldeweg und Stand vorbereitet, 1 von 2 oder freigegeben: Ziel `/freigaben#dauerfrist-{jahr}` (Schritt 13 setzt diesen Anker) |
 | W9 | Schritt 4: `--filter` mit „alter Option“ ist Exit 2; offen, ob `--alle` (auch Erledigte) dazugehört | Ja: `--filter` verträgt sich nicht mit `--zustaendig`, `--unzugewiesen`, `--faellig` und `--alle` (die Filter gelten für aktive Aufgaben, D11). `--json` geht mit beiden Formen |
+
+### Schritt 1
+
+- **CSS:** 39 743 → 37 001 Bytes; frei 3 959 statt 1 217 (Ziel ≥ 1 600).
+  - Kommentare: 2 103 → rund 700 Bytes. Es bleiben der Dateikopf und kurze Abschnittsköpfe;
+    kein Test liest einen Kommentar (`tests/design_hilfe.py` überspringt sie).
+  - Ungenutzt und entfernt: `.layout-einspaltig` und `.unternavigation` (vier Regeln, auch
+    unter `pointer: coarse`). Alle übrigen Klassen ohne wörtlichen Treffer entstehen in den
+    Makros aus Teilen (`status-{{ art }}`, `knopf-…`, `hinweis-{{ art }}`, `marke-…`,
+    `sicherheit-{{ stufe }}`, `farbfeld-{{ name }}`, `symbol-{groesse}`, `aufklapper-…`,
+    `betrag-…`, `breite-…`, `feld-warnung`) und bleiben. P5 legt die Unternavigation der
+    Einstellungen neu an (Plan P1, L-Tabelle „Unternavigation“).
+  - Zusammengelegt, jeweils an der ersten Stelle in derselben Ebene und demselben
+    `@media`: der Schleier beim Überfahren (sieben Regeln), 44 px unter `pointer: coarse`
+    (drei Einzeiler, an der letzten Stelle), Nebentext klein/grau (vier), Anzahl/Pflicht
+    (drei), Hilfe-/Standzeile, Schritt- und Navigationsliste, aktueller Schritt und
+    Navigationseintrag, `caption` der Kartenform, `.formular` mit den Spalten der
+    Arbeitsfläche. Nicht zusammengelegt: Regeln mit Herstellerpräfix im Selektor
+    (`::-webkit-…`, `::-moz-…` — ein unbekannter Selektor verwürfe die ganze Liste) und
+    `display:none` (`.kopf-konto` muss nach `.kopf-hilfe, .kopf-konto{display:inline-flex}`
+    stehen).
+- **Nachweis ohne sichtbare Änderung:**
+  - Deklarationen je Ebene, `@media` und Einzelselektor vorher/nachher gleich (Parser aus
+    `tests/design_hilfe.py`); verschwunden sind genau die Deklarationen der beiden
+    ungenutzten Selektoren. Jede Verschiebung ist gegen Regeln gleicher Spezifität
+    dazwischen geprüft (z. B. `.knopf:disabled{background-image:none}` steht weiter nach dem
+    Schleier).
+  - Browserprobe: eine Welt (`tests/browserprobe_welt.py`, Port 8491), Chromium,
+    `--seiten /muster,/,/freigaben --bilder`, alle fünf Benutzer, 1440/390/320 px, hell und
+    dunkel. Vorher und nachher je 120 Messungen ohne Befund; **die 120 Bilder sind
+    pixelgleich** (Pixelvergleich mit Pillow).
+  - Abweichung: `--vergleich` stellt Bilder der Anwendung neben die der Leinwand und
+    vergleicht nicht vorher/nachher; der Pixelvergleich ist der strengere Nachweis.
+- **Tests:** `test_design_token`, `test_api_muster`, `test_api_bestand_design`,
+  `test_api_statisch` und die übrigen Leser der CSS (`test_komponenten`, `test_api_geruest`,
+  `test_api_gesellschaften`, `test_api_belege`, `test_symbole`, `test_abhaengigkeiten`):
+  263 passed.
 
 ---
 
