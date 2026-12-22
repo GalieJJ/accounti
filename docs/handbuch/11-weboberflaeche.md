@@ -285,8 +285,9 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
    „Anderer Zeitraum …“ wählt einen der letzten 24 Monate; er steht danach als erste Karte
    dieses Abschnitts. Die Befunde der Prüfregeln
    lädt jede Karte getrennt nach (bei sehr vielen Buchungen dauert das länger); ohne
-   JavaScript führt „Befunde der Prüfregeln ansehen“ zu ihnen. Sie sperren die Freigabe
-   nicht.
+   JavaScript führt „Befunde der Prüfregeln ansehen“ zu ihnen. Meldet die Karte „Befunde der
+   Prüfregeln nicht geladen“, denselben Link öffnen oder die Seite neu laden. Die Befunde
+   sperren die Freigabe nicht.
 2. Werte und Befunde prüfen: Freigegeben wird **genau der gesehene Inhalt** (Werte-Hash im
    Formular); ändern sich die Werte vor dem Absenden, lehnt accounti ab (409).
 3. Code eingeben, „Voranmeldung freigeben“.

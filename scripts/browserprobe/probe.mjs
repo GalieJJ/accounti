@@ -18,7 +18,8 @@
 // mit Textabständen); Runde 2 je Breite (z. B. --breiten 1920,1440,1280,1024,390,320) ohne
 // und mit Textabständen „abschnitt“ (nichts abgeschnitten, scrollende Rahmen bedienbar,
 // jedes Bedienelement anklickbar, Seitentitel im Kopf ganz); --ablaeufe dazu AK7, AK8,
-// AK45, AK53 und AK54, für P2 AK101, AK63 (Handy) und AK43 (Tastatur). --vergleich legt Bilder der
+// AK45, AK53 und AK54, für P2 AK101, AK63 (Handy), AK43 (Tastatur) und
+// das gescheiterte Nachladen der Prüfregeln (Gesamtprüfung N-1). --vergleich legt Bilder der
 // Anwendung neben die Referenzbilder aus leinwand.mjs (ergebnisse/<datum>-vergleich.html).
 // Ergebnis: ergebnisse/<datum>-<browser>.json; Rückgabewert 1 bei einem Befund.
 import { chromium, firefox } from 'playwright';
@@ -779,6 +780,42 @@ async function ak101(browser, welt, stand) {
   return { ok: befunde.every((x) => x.ok), karte: m.karte, knopfText: m.knopfText, grob: m.grob, befunde };
 }
 
+// Gesamtprüfung P2, N-1: Zwei USt-VA-Karten laden die Befunde der Prüfregeln nacheinander;
+// scheitert der erste Abruf (500, 503, Netzabbruch), sagt es seine Karte dauerhaft — auch
+// nachdem der zweite gelaufen ist —, mit dem Link auf dieselben Befunde. Einen schon
+// sichtbaren #netzhinweis (Fehler einer anderen Aktion) blendet das Nachladen nicht aus.
+async function nachladenGescheitert(browser, welt, stand) {
+  const befunde = [];
+  for (const art of [500, 503, 'abbruch']) {
+    const kontext = await browser.newContext({ storageState: stand });
+    const seite = await kontext.newPage();
+    let abrufe = 0;
+    await seite.route(/\/pruefregeln$/, async (r) => {
+      abrufe += 1;
+      if (abrufe > 1) return r.continue();
+      // ein Hinweis, der schon da steht, bevor der zweite Abruf startet
+      await seite.waitForSelector('#netzhinweis', { state: 'attached' });
+      await seite.evaluate(() => { document.getElementById('netzhinweis').hidden = false; });
+      return art === 'abbruch' ? r.abort() : r.fulfill({ status: art, body: 'x' });
+    });
+    await seite.goto(`${welt.basis}/freigaben`, { waitUntil: 'networkidle' });
+    const m = await seite.evaluate(() => ({
+      karten: [...document.querySelectorAll('.nachladen')].map((e) => ({ text: e.innerText.replace(/\s+/g, ' ').trim(), links: [...e.querySelectorAll('a')].filter((a) => a.getClientRects().length).length })),
+      hinweis: !document.getElementById('netzhinweis').hidden,
+    }));
+    await kontext.close();
+    const [erste, zweite] = m.karten;
+    const satz = 'Befunde der Prüfregeln nicht geladen';
+    befunde.push(
+      { name: `${art}: zwei Karten, zwei Abrufe`, ok: m.karten.length === 2 && abrufe === 2, wert: `${m.karten.length}/${abrufe}` },
+      { name: `${art}: erste Karte nennt den Fehler`, ok: !!erste?.text.includes(satz) && erste.links === 1, wert: erste?.text.slice(0, 120) },
+      { name: `${art}: zweite Karte nicht`, ok: !!zweite && !zweite.text.includes(satz), wert: zweite?.text.slice(0, 60) },
+      { name: `${art}: anderer Hinweis bleibt`, ok: m.hinweis },
+    );
+  }
+  return { ok: befunde.every((x) => x.ok), befunde };
+}
+
 // AK63 (Teil Handy): Hauptaktion jeder Karte auf / bei 390 px — Knopf und Navigationslink
 // im Kartenfuß volle Breite und ≥ 44 px (D2a, F7)
 async function ak63handy(browser, welt, stand) {
@@ -930,6 +967,7 @@ async function ablaeufe(browser, welt) {
   // AK101 ohne Lauf (erste Karte ist die USt-VA)
   const fritz = await anmelden(browser, welt.basis, 'fritz', welt.benutzer.fritz);
   liste.push(eintrag('ak101 mit Lauf', await sicher(() => ak101(browser, welt, fritz))));
+  liste.push(eintrag('Prüfregeln nicht geladen', await sicher(() => nachladenGescheitert(browser, welt, fritz))));
   liste.push(eintrag('ak63 Handy', await sicher(() => ak63handy(browser, welt, stand))));
   liste.push(eintrag('ak43 Tastatur P2', await sicher(() => ak43p2(browser, welt))));
   liste.push(eintrag('ak101 ohne Lauf', await sicher(() => ak101(browser, welt, fritz))));

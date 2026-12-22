@@ -1095,6 +1095,31 @@ def test_pruefregeln_nachgeladen_nicht_beim_oeffnen(uwelt, monkeypatch):
     assert "Diesen Zeitraum gibt es nicht" in falsch.text
 
 
+def test_pruefregeln_nicht_geladen_steht_auf_der_karte(uwelt):
+    """Gesamtprüfung N-1: Scheitert das Nachladen, muss es die Karte selbst sagen — den
+    gemeinsamen ``#netzhinweis`` blendete der Abruf der nächsten Karte sofort wieder
+    aus. Die Meldung steht verborgen in jeder Karte, ``accounti.js`` zeigt sie (das
+    Verhalten im Browser: ``--ablaeufe`` der Browserprobe, „Prüfregeln nicht
+    geladen“)."""
+    from tests.design_hilfe import STATISCH
+
+    uwelt.gemeldet("2026-07")
+    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    for zeitraum in ("2026-08", "2026-09"):
+        karte = _karte(html, f"ustva-{zeitraum}")
+        adresse = f"/freigaben/ustva/{zeitraum}/pruefregeln"
+        assert re.search(
+            r'<div data-nicht-geladen hidden><p class="meldezeile meldezeile-warn">.*?'
+            r"<strong>Achtung:</strong> Befunde der Prüfregeln nicht geladen\. "
+            rf'<a href="{adresse}">Befunde der Prüfregeln ansehen</a>',
+            karte,
+            re.S,
+        ), karte
+    skript = (STATISCH / "accounti.js").read_text(encoding="utf-8")
+    for teil in ('".nachladen"', '"[data-nicht-geladen]"', "!nachladend(e)"):
+        assert teil in skript, teil
+
+
 def test_pruefregeln_nachgeladen_konfiguration_kaputt(uwelt, monkeypatch, caplog):
     """D-1 wie C-1 (W76): Ist die Fachkonfiguration ungültig, zeigt der nachgeladene
     Teil die Meldezeile „Einstellungen nicht lesbar“ — die Ursache nur als Typname im

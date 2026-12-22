@@ -862,6 +862,7 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Zurück zur Freigabe": "Back to the approval"
 "Die Prüfregeln laufen getrennt von den Werten.": "The check rules run separately from the figures."
 "Befunde der Prüfregeln ansehen": "View findings of the check rules"
+"Befunde der Prüfregeln nicht geladen.": "Findings of the check rules not loaded."
 "Diesen Zeitraum gibt es nicht — erwartet z.B. 2026-08, 2026-Q3": "This period does not exist — expected e.g. 2026-08, 2026-Q3"
 "Vier-Augen-Prinzip: 1 von 2": "Four-eyes principle: 1 of 2"
 "Verlangt die Gesellschaft zwei Personen, steht nach der ersten Freigabe auf der Karte „wartet auf eine zweite Person (freigegeben von …)“ und in der Fristenliste „1 von 2 Freigaben“. Freigeben muss dann eine andere Person.": "If the company requires two people, the card shows “waiting for a second person (approved by …)” after the first approval and the list of deadlines “1 of 2 approvals”. Another person must then approve."

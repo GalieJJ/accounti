@@ -23,7 +23,9 @@
 {% if befunde %}{% for art, wort, text in m.befunde %}{% set befund %}<span lang="de">{{ text }}</span>{% endset %}{{ k.meldezeile(art, befund, wort=_(wort)) }}{% endfor %}
 {#- Prüfung D, D-1 (Q25, N2): die Prüfregeln laufen nicht beim Öffnen — ihre Befunde lädt die Karte nach; ohne JavaScript der Link; hx-sync: zwei Karten nacheinander, zugleich dauerten beide länger (SI-2, GA-3) -#}
 {%- set nachladen = "/freigaben/ustva/" ~ m.zeitraum ~ "/pruefregeln" %}
-<div class="nachladen" id="pruefregeln-{{ m.zeitraum }}" role="status" hx-get="{{ nachladen }}" hx-trigger="load" hx-sync="closest .seite:queue all" hx-swap="innerHTML"><p class="neben">{{ _("Die Prüfregeln laufen getrennt von den Werten.") }} <a href="{{ nachladen }}">{{ _("Befunde der Prüfregeln ansehen") }}</a></p></div>
+<div class="nachladen" id="pruefregeln-{{ m.zeitraum }}" role="status" hx-get="{{ nachladen }}" hx-trigger="load" hx-sync="closest .seite:queue all" hx-swap="innerHTML"><p class="neben">{{ _("Die Prüfregeln laufen getrennt von den Werten.") }} <a href="{{ nachladen }}">{{ _("Befunde der Prüfregeln ansehen") }}</a></p>
+{#- N-1: scheitert der Abruf, zeigt accounti.js diese Meldung — der gemeinsame Hinweis verschwände mit dem Abruf der nächsten Karte -#}
+<div data-nicht-geladen hidden>{% call k.meldezeile("warn", wort=_("Achtung:")) %}{{ _("Befunde der Prüfregeln nicht geladen.") }} <a href="{{ nachladen }}">{{ _("Befunde der Prüfregeln ansehen") }}</a>{% endcall %}</div></div>
 {% endif %}
 {% call k.aufklapper(_("Kennziffern ansehen"), art="karte") %}
 {% call k.tabelle(_("Kennziffern %(zeitraum)s", zeitraum=m.zeitraum | zeitraum), [Spalte(_("Kz")), Spalte(_("Bezeichnung")), Spalte(_("Wert"), zahl=true)], in_karte=true) %}
