@@ -95,7 +95,7 @@
 {% endfor %}
 {% if d.zeilen %}
 <ul class="karte-liste">
-{% for m in d.zeilen %}<li id="ustva-{{ m.zeitraum }}"><span>{{ ustva_titel(m) }}{% if m.eintrag %} · {{ frist(m.eintrag) }}{% endif %} · {{ stand(m) }}<br><a class="karte-aktion" href="/freigaben?zeitraum={{ m.zeitraum }}#ustva-{{ m.zeitraum }}">{{ _("Ansehen und freigeben") if darf_steuer else _("Ansehen") }}</a></span></li>{% endfor %}
+{% for m in d.zeilen %}<li id="ustva-{{ m.zeitraum }}"><span>{{ ustva_titel(m) }}{% if m.eintrag %} · {{ frist(m.eintrag) }}{% endif %} · {{ stand(m) }}{% if m.info.zahllast is not none and m.info.freigabe_am %} · {{ _("Zahllast laut Freigabe vom %(datum)s: %(betrag)s", datum=m.info.freigabe_am.date() | datum, betrag=m.info.zahllast | betrag_anzeige) }}{% endif %}<br><a class="karte-aktion" href="/freigaben?zeitraum={{ m.zeitraum }}#ustva-{{ m.zeitraum }}">{{ _("Ansehen und freigeben") if darf_steuer else _("Ansehen") }}</a></span></li>{% endfor %}
 </ul>
 {% endif %}
 {% if not d.karten and not d.zeilen %}

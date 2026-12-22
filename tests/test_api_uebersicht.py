@@ -273,7 +273,9 @@ def _eintraege(client, ziel: str) -> int:  # noqa: ANN001
 
 def test_ak10_jede_zahl_ist_link_mit_gleicher_liste(welt, daten):
     """AK10: jede Zahl der Karten führt auf eine Liste mit genau so vielen Einträgen:
-    Prüfen, Aufgaben je Filter, Prüfhinweise je Art, Freigaben."""
+    Prüfen, Aufgaben je Filter, Prüfhinweise je Art, Freigaben. Jeder Betrag steht im
+    Ziel seines Links noch einmal — auch der dritte bereite Zeitraum, der auf
+    ``/freigaben`` nur eine Zeile ist (Gesamtprüfung GA-6, D5)."""
     buchung_zur_pruefung(daten)
     buchung_zur_pruefung(daten, date(2026, 11, 5))
     lauf(daten, person="bert")
@@ -282,6 +284,9 @@ def test_ak10_jede_zahl_ist_link_mit_gleicher_liste(welt, daten):
     aufgabe(daten, "Offen für alle")
     aufgabe(daten, "Beleg fehlt – Amazon", art="beleg_fehlt", typ="transaktion")
     _konfiguration(welt, "aufgaben:\n  rollen:\n    buchhaltung: [alle]\n")
+    _konfiguration(welt, "elster:\n  vier_augen: true\n")
+    daten.mit(lambda s: gemeldet(s, "2026-07"))  # bereit: August, September und
+    daten.mit(lambda s: frei(s, "2026-10", "anna", vermerk=True, zahllast="1987.65"))
     client = welt.angemeldet("alle")
     links = _zahllinks(client.get("/").text)
     assert len(links) >= 6, links
@@ -289,11 +294,15 @@ def test_ak10_jede_zahl_ist_link_mit_gleicher_liste(welt, daten):
     assert {"/pruefen", "/freigaben"} <= {z.split("#")[0] for z in ziele}
     assert "/aufgaben?filter=alle&art=beleg_fehlt" in ziele
     for zahl, ziel in links:
-        if zahl.startswith("•••") or "," in zahl:
-            continue  # Beträge: Ziel ist die Karte des Laufs (unten)
+        if "," in zahl:  # Betrag: dieselbe Zahl im Element mit dem Anker des Ziels
+            adresse, anker = ziel.split("#")
+            baum = Baum(_main(client.get(adresse).text))
+            am_ziel = [e for e in baum.elemente if e.attrs.get("id") == anker]
+            assert len(am_ziel) == 1 and zahl in text(am_ziel[0]), (zahl, ziel)
+            continue
         assert _eintraege(client, ziel) == int(zahl), (zahl, ziel)
     betraege = [ziel for zahl, ziel in links if "," in zahl]
-    assert betraege and all(z.startswith("/freigaben#lauf-") for z in betraege)
+    assert {"/freigaben#lauf-1", "/freigaben#ustva-2026-10"} <= set(betraege)
 
 
 def _testkarten(monkeypatch):  # noqa: ANN001, ANN202

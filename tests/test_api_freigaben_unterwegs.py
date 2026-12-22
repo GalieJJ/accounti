@@ -340,6 +340,25 @@ def test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen(uwelt, monkeypatch):
     assert _zaehler(seite) == 4
 
 
+def test_zeile_nennt_die_zahllast_laut_freigabe(uwelt):
+    """Gesamtprüfung GA-6 (A16, D5): Der dritte bereite Zeitraum ist „1 von 2“ — seine
+    Zeile nennt dieselbe Zahllast „laut Freigabe vom …“ wie die Übersicht, die auf
+    diese Zeile verlinkt; ohne Freigabe steht kein Betrag da."""
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-06")
+    uwelt.mit(lambda s: frei(s, "2026-09", "vize", vermerk=True, zahllast="1987.65"))
+    chef = uwelt.angemeldet("chef")
+    start = _main(chef.get("/").text)
+    assert 'href="/freigaben#ustva-2026-09"' in start and "1.987,65\xa0€" in start
+    html = _main(chef.get("/freigaben").text)
+    assert _zeilen_ids(html) == ["ustva-2026-09"]
+    zeile = _karte(html, "ustva-2026-09")
+    assert "Zahllast laut Freigabe vom 05.10.2026: 1.987,65\xa0€" in zeile
+    html = _main(chef.get("/freigaben?zeitraum=2026-09").text)
+    assert _zeilen_ids(html) == ["ustva-2026-08"]
+    assert "laut Freigabe" not in _karte(html, "ustva-2026-08")
+
+
 def test_zeitraum_parameter_hat_vorrang(uwelt):
     uwelt.gemeldet("2026-05")
     html = _main(uwelt.angemeldet("chef").get("/freigaben?zeitraum=2026-09").text)

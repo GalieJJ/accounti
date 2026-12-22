@@ -827,6 +827,7 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "übermitteln in der Befehlszeile:": "transmit in the command line:"
 "Freigegeben, noch nicht übermittelt": "Approved, not yet transmitted"
 "Zahllast laut Freigabe vom %(datum)s": "Amount payable according to the approval of %(datum)s"
+"Zahllast laut Freigabe vom %(datum)s: %(betrag)s": "Amount payable according to the approval of %(datum)s: %(betrag)s"
 "Freigegeben von": "Approved by"
 "Werte geändert — neu freigeben": "Figures changed — approve again"
 "Werte ansehen": "View figures"
