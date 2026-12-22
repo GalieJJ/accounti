@@ -809,7 +809,8 @@ def test_geruest_ohne_personenbezug(tmp_path, ausgabe, monkeypatch):
 def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
     """Baustein 10c P4b (A116): setzen, übernehmen, Geheimnis setzen, Antrag, Start
     von ``serve`` mit Abweichung und Fehlerwege schreiben weder IBAN, Steuernummer,
-    USt-IdNr., E-Mail-Adresse, Namen noch ein Geheimnis ins Protokoll."""
+    USt-IdNr., E-Mail-Adresse, Namen noch ein Geheimnis ins Protokoll — ebenso
+    ``einstellungen export`` (P4c, Schritt 14)."""
     from typer.testing import CliRunner
 
     from accounti.api import server
@@ -877,6 +878,12 @@ def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
     lauf("einstellungen", "verlauf", "mandant")
     lauf("einstellungen", "zeigen")
     lauf("einstellungen", "pruefen")
+    # P4c (Schritt 14): export auf stdout, in eine Datei, abgewiesen (Datei gibt es)
+    assert werte["email"] in lauf("einstellungen", "export")
+    stand = tmp_path / "stand.yaml"
+    lauf("einstellungen", "export", "--ziel", str(stand))
+    assert werte["email"] in stand.read_text(encoding="utf-8")
+    assert "gibt es schon" in lauf("einstellungen", "export", "--ziel", str(stand))
     konfig.write_text(
         konfig.read_text(encoding="utf-8").replace("Weg 1", "Weg 2"), encoding="utf-8"
     )
@@ -904,3 +911,86 @@ def test_einstellungen_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
         assert wert not in text, art
     for teil in ("0000000202051", "815/08154", "811569869", "musterfrau@", "Jana"):
         assert teil not in text, teil
+
+
+def test_vier_augen_steuer_ohne_werte_im_protokoll(tmp_path, ausgabe, monkeypatch):
+    """Baustein 10c P4c (A116, A125): Freigabe mit Vier-Augen-Prinzip, abgewiesene
+    zweite Freigabe derselben Person, ``--von`` mit anderem Namen, verweigerte und
+    gelungene Abgabe (USt-VA und Dauerfristantrag) schreiben weder Steuernummer, IBAN,
+    Beträge noch die Namen der Freigebenden ins Protokoll."""
+    from typer.testing import CliRunner
+
+    from accounti.cli import app
+    from accounti.db import session_factory
+    from accounti.db.repo_elster import lade_freigaben, lade_uebermittlungen
+    from tests.elster_hilfe import als_eric
+    from tests.test_cli_ustva import KONFIG, mit_attrappe, umgebung
+
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    monkeypatch.chdir(tmp_path)
+    url, konfig = umgebung(tmp_path)
+    with open(konfig, "a", encoding="utf-8") as datei:
+        datei.write("  vier_augen: true\n  dauerfristverlaengerung: true\n")
+    mit_attrappe(konfig)
+    als_eric(monkeypatch)
+    angemeldet = {"name": "Hannelore"}
+    monkeypatch.setattr(
+        "accounti.elster.freigabe.betriebssystem_benutzer", lambda: angemeldet["name"]
+    )
+    runner = CliRunner()
+    archiv = ["--archiv", str(tmp_path / "archiv")]
+
+    def ustva(*args: str) -> str:
+        periode = ["--period", "2026-08"]
+        r = runner.invoke(
+            app, ["ustva", *args, *periode, "--db", url, "--config", konfig]
+        )
+        return " ".join(r.output.split())
+
+    def dauerfrist(*args: str) -> str:
+        r = runner.invoke(
+            app,
+            ["ustva", "dauerfrist", "--jahr", "2026", "--summe-vorjahr", "39000"]
+            + ["--svz-vorjahr", "5000", *args, "--db", url, "--config", konfig],
+        )
+        return " ".join(r.output.split())
+
+    assert "Erste Freigabe von Hannelore" in ustva("freigeben")
+    assert "bereits freigegeben" in ustva("freigeben")
+    assert "nicht erlaubt" in ustva("freigeben", "--von", "Wilfried")
+    ustva("uebermitteln", "--test", *archiv)
+    assert "zweite Person muss freigeben" in ustva("uebermitteln", *archiv)
+    assert "Erste Freigabe von Hannelore" in dauerfrist("--freigeben")
+    assert "bereits freigegeben" in dauerfrist("--freigeben")
+    angemeldet["name"] = "Wilfried"
+    assert "Hannelore und Wilfried" in ustva("freigeben")
+    assert "freigegeben von Hannelore und Wilfried" in ustva("uebermitteln", *archiv)
+    assert "Hannelore und Wilfried" in dauerfrist("--freigeben")
+    dauerfrist("--uebermitteln", *archiv)  # Testmodus beim ersten Lauf
+    dauerfrist("--uebermitteln", *archiv)
+    engine, fabrik = session_factory(url)
+    with fabrik() as s:  # die Wege liefen wirklich
+        assert len(lade_freigaben(s)) == 4
+        echt = [u for u in lade_uebermittlungen(s) if u.modus.value == "echt"]
+        assert [u.erfolgreich for u in echt] == [True, True]
+    engine.dispose()
+    logging.getLogger("accounti.probe").warning("Probe-Zeile")  # die Ausgabe lebt
+    text = ausgabe.getvalue()
+    assert "Probe-Zeile" in text
+    assert "181/815/08155" in KONFIG
+    for wert in (
+        "181/815/08155",
+        "9181081508155",
+        "08155",
+        IBAN,
+        "0532013000",
+        "2.145,18",
+        "2145.18",
+        "4.000,00",
+        "4000.00",
+        "Hannelore",
+        "Wilfried",
+    ):
+        assert wert not in text, wert

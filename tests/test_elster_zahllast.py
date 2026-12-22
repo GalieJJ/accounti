@@ -53,12 +53,13 @@ def abgeben(s, einstellungen, archiv, modus=Modus.ECHT, buchhaltung=None):
     buchhaltung = buchhaltung or Buchhaltung()
     v = bereite_vor(s, AUGUST, buchhaltung=buchhaltung, einstellungen=einstellungen)
     if modus is Modus.ECHT:
-        gib_frei(s, v, "Erika Muster", jetzt=JETZT)
+        gib_frei(s, v, "Erika Muster", jetzt=JETZT, vier_augen=False)
         if not hat_testlauf(s, Meldeart.USTVA, "eric"):
             abgeben(s, einstellungen, archiv, Modus.PRUEFUNG, buchhaltung)
     u = uebermittle(
         s, v, modus=modus, kontext=KONTEXT, uebermittler=EricDoppel(),
         archiv=archiv, jetzt=JETZT,
+        vier_augen=False,
     )  # fmt: skip
     s.commit()
     return u

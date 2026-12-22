@@ -24,8 +24,13 @@ Schlüssel einer Zuordnung. Ein geändertes, neues oder entferntes Element über
 K2-Feld (ein neues Postfach, ``mandant.bank`` neu) zählt wie das Feld.
 
 Die Lockerungen an ``elster.vier_augen`` (Schwelle senken, Prüfregeln abschalten,
-ausschalten) stehen schon hier; das Feld bringt erst P4c (Schritt 11) — bis dahin kennt
-das Modell es nicht, und die Kontrolle ist nie an (``kontrolle_an``).
+ausschalten) greifen seit P4c (Schritt 11, A125): Seitdem kennt das Modell das Feld.
+Eine Kontrolle, die das Modell (noch) nicht kennt, ist nie an (``kontrolle_an``,
+``NOCH_OHNE_FELD``). Eine Kontrolle aus ``NUR_EINSCHALTBAR`` ist auch an, wenn sie
+nur die Datenbank-Version einschaltet (der Dienst, Prüfung P4c code-n2); ihre
+Lockerungen zählen auch gegenüber einer Basis, die die Datei nicht wählen kann
+(``gegen_basis``: Datenbank-Version des Abschnitts, sonst Standard; Nachprüfung P4c
+code-m1).
 """
 
 from __future__ import annotations
@@ -123,16 +128,21 @@ KONTROLLEN: dict[str, Recht] = {
     "elster.vier_augen": Recht.STEUER_FREIGEBEN,
 }
 
+# Kontrollen, die eine Konfiguration nur einschalten kann (A125; Prüfung P4c sicher-1,
+# Gegenprüfung code-n2): an, wenn der alte wirksame Stand ODER die jüngste
+# Datenbank-Version sie einschaltet — auch wenn die Datei den Abschnitt festlegt; wie
+# ``elster.freigabe.wirksamer_schalter`` für Freigabe und Abgabe
+NUR_EINSCHALTBAR: frozenset[str] = frozenset({"elster.vier_augen"})
+
 # Kein Aussperren (A125, R13): einschalten nur, wenn es mit eingerichteten Benutzern
 # mindestens zwei aktive Personen mit dem Recht gibt
 NUR_MIT_ZWEITER_PERSON: dict[str, Recht] = {
     "elster.vier_augen": Recht.STEUER_FREIGEBEN,
 }
 
-# Felder dieser Tabellen, die das Modell noch nicht kennt — je mit Grund
-NOCH_OHNE_FELD: dict[str, str] = {
-    "elster.vier_augen": "Feld kommt mit P4c (Schritt 11, A125); bis dahin nie an",
-}
+# Felder dieser Tabellen, die das Modell noch nicht kennt — je mit Grund (bis P4c
+# stand hier ``elster.vier_augen``; heute keines)
+NOCH_OHNE_FELD: dict[str, str] = {}
 
 Vergleicher = Literal[
     "aus",
@@ -410,7 +420,7 @@ def _kanonisch(abschnitt: str, werte: Mapping[str, Any]) -> dict[str, Any]:
 
 def kontrolle_an(feld: str, werte: Mapping[str, Any], *, typisiert: bool) -> bool:
     """Ist die Kontrolle ``feld`` in ``werte`` (der wirksame Abschnitt) an? Kennt das
-    Modell das Feld nicht, ist sie aus (``elster.vier_augen`` vor P4c); ein Rohwert,
+    Modell das Feld nicht, ist sie aus (so ``elster.vier_augen`` vor P4c); ein Rohwert,
     der sich nicht deuten lässt, gilt als an (fail-closed)."""
     if _modellfeld(feld) is None:
         return False
@@ -446,21 +456,76 @@ def stufe(
         for p in geaendert
         if p and any(_trifft(m, p) for m in muster)
     )
+    k3, gelockert = _lockerungen(
+        abschnitt,
+        alt,
+        neu,
+        kontrollen,
+        alt_typisiert=typisiert,
+        neu_typisiert=typisiert,
+    )
+    hoechste: Stufe = "K3" if k3 else "K2" if k2 else "K1"
+    return Bewertung(hoechste, k2, tuple(k3), frozenset(gelockert))
+
+
+def _lockerungen(
+    abschnitt: str,
+    alt: Mapping[str, Any],
+    neu: Mapping[str, Any],
+    kontrollen: Mapping[str, bool],
+    *,
+    alt_typisiert: bool,
+    neu_typisiert: bool,
+) -> tuple[list[str], set[str]]:
+    """Die Lockerungen aus ``LOCKERUNGEN`` von ``alt`` nach ``neu`` (Feld der Regel)
+    und die gelockerten Kontrollen — nur Kontrollen, die ``kontrollen`` als an nennt;
+    Rohwerte schon unter dem Datei-Schlüssel (``_kanonisch``)."""
     k3: list[str] = []
     gelockert: set[str] = set()
     for regel in LOCKERUNGEN:
         kopf = regel.feld.partition(".")[0]
         if kopf != abschnitt or not kontrollen.get(regel.kontrolle, False):
             continue
-        a = _wert(alt, regel.feld, typisiert)
-        n = _wert(neu, regel.feld, typisiert)
+        a = _wert(alt, regel.feld, alt_typisiert)
+        n = _wert(neu, regel.feld, neu_typisiert)
         if (a is FEHLT and n is FEHLT) or _gleich(a, n):
             continue
         if _LOCKERT[regel.vergleicher](a, n):
             k3.append(regel.feld)
             gelockert.add(regel.kontrolle)
-    hoechste: Stufe = "K3" if k3 else "K2" if k2 else "K1"
-    return Bewertung(hoechste, k2, tuple(k3), frozenset(gelockert))
+    return k3, gelockert
+
+
+def gegen_basis(
+    abschnitt: str,
+    basis: Mapping[str, Any],
+    neu: Mapping[str, Any],
+    kontrollen: Mapping[str, bool],
+    *,
+    typisiert: bool = True,
+) -> Bewertung:
+    """Lockerungen einer Kontrolle aus ``NUR_EINSCHALTBAR`` gegenüber einer Basis, die
+    die Datei nicht wählen kann (Nachprüfung P4c, code-m1): ``basis`` sind Rohwerte —
+    die Datenbank-Version des Abschnitts, ohne sie ``{}`` (je Feld der Standard des
+    Modells); ``neu`` ist der wirksame Abschnitt nach der Änderung (``typisiert`` wie
+    in ``stufe``). Sonst nähme der Vergleich mit dem alten wirksamen Stand den alten
+    Wert aus der Datei des Aufrufers, solange der Abschnitt keine Version hat — eine
+    eigene Konfiguration, die den gelockerten Wert schon enthält, speicherte ihn ohne
+    Antrag. Nur K3 oder K1: K2 entscheidet der Vergleich mit dem alten Stand."""
+    an = {k: v for k, v in kontrollen.items() if v and k in NUR_EINSCHALTBAR}
+    if not typisiert:
+        neu = _kanonisch(abschnitt, neu)
+    k3, gelockert = _lockerungen(
+        abschnitt,
+        _kanonisch(abschnitt, basis),
+        neu,
+        an,
+        alt_typisiert=False,
+        neu_typisiert=typisiert,
+    )
+    if not k3:
+        return Bewertung()
+    return Bewertung("K3", (), tuple(k3), frozenset(gelockert))
 
 
 __all__ = [
@@ -468,10 +533,12 @@ __all__ = [
     "KONTROLLEN",
     "LOCKERUNGEN",
     "NOCH_OHNE_FELD",
+    "NUR_EINSCHALTBAR",
     "NUR_MIT_ZWEITER_PERSON",
     "Bewertung",
     "Lockerung",
     "Stufe",
+    "gegen_basis",
     "kontrolle_an",
     "stufe",
 ]

@@ -26,11 +26,12 @@ und die Zuordnung der Konten zu Kennziffern mit dem Steuerberater abstimmen.
 | OSS-Meldung | `accounti marktplatz oss` | — |
 | Fristenkalender | `accounti fristen` | — |
 | Übermittlungsprotokoll, Zahllast nachholen, Zertifikats-PIN | `accounti elster protokoll`, `zahllast`, `pin` | — |
+| Vier-Augen-Prinzip für Steuermeldungen ein- oder ausschalten | `accounti einstellungen setzen elster.vier_augen true --grund …` | — (Einstellungsseiten **geplant**, P5); die zweite Freigabe geht auch auf **Freigaben** |
 
 **Geplant** (Baustein 10c, P2): Fristenliste im Browser (`/steuern/fristen`), Fristen-Karte in
 der Übersicht und Freigabe der Voranmeldung „unterwegs“ mit Zeitraumwahl aus dem
-Fristenkalender und Anzeige der Kennziffern vor der Freigabe. **Geplant** (P4c):
-Vier-Augen-Prinzip für Steuermeldungen (`elster.vier_augen`). Siehe [Bauplan](../bauplan.md).
+Fristenkalender und Anzeige der Kennziffern vor der Freigabe, dazu der Stand „1 von 2
+Freigaben“ beim Vier-Augen-Prinzip. Siehe [Bauplan](../bauplan.md).
 
 ## Grundlagen
 
@@ -62,7 +63,10 @@ Voranmeldungszeitraum und Dauerfristverlängerung eines Jahres mit freigegebener
 ([Kapitel 2 › Verlauf und Sperren](02-einrichtung.md#verlauf-und-sperren)). Finanzamt,
 Steuernummer, Bundesland und Voranmeldungszeitraum gehören zur Stufe mit Einmalcode (in der
 CLI braucht mit Benutzern ohnehin jede Änderung den Code); eine neue IBAN des Finanzamts ist
-meldepflichtig.
+meldepflichtig. `vier_augen` einschalten gehört ebenfalls zu dieser Stufe; ausschalten ist bei
+aktivem Schalter ein **Antrag**, den eine zweite Person bestätigt
+([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)). Jede Änderung an
+`vier_augen` ist meldepflichtig.
 
 | Schlüssel | Standard | Bedeutung |
 |-----------|----------|-----------|
@@ -76,6 +80,7 @@ meldepflichtig.
 | `hersteller_id` | — | eigene Hersteller-ID (TransferHeader, bis 2026 auch Kz 09); ohne sie nur Testmodus |
 | `produkt_name` | `accounti` | Produktname im Datensatz |
 | `uebermittler` | `eric` | `eric` oder `attrappe` (gibt nie ab, nur für `--test`/`--testfall`) |
+| `vier_augen` | `false` | `true`: USt-VA und Dauerfristantrag brauchen zwei Freigaben von zwei Personen ([Vier-Augen-Prinzip](#vier-augen-prinzip-für-steuermeldungen)) |
 | `eric.bibliothek`, `eric.plugins`, `eric.log` | — | Pfade der ERiC-Bibliothek, ihrer Plugins (Standard `plugins2` daneben) und des Protokollordners |
 | `eric.zertifikat`, `eric.pin_datei` | — | ELSTER-Zertifikat (`.pfx`) und verschlüsselte PIN-Datei (`accounti elster pin`); ohne PIN-Datei gilt das Geheimnis `elster.pin` |
 | `abweichung_prozent`, `abweichung_mindestens` | 50, 1000 | Hinweis, wenn Kz 83 so stark vom Vormonat/Vorjahresmonat abweicht |
@@ -147,7 +152,10 @@ Nummer nicht, bricht die Übermittlung mit dem Grund ab (siehe
    Mit eingerichteten Benutzern muss `--von` ein Benutzer mit Rolle `freigeber` sein, der
    seinen Einmalcode eingibt. Ändert sich danach eine Buchung im Zeitraum, passt die
    Freigabe nicht mehr; ein neuer Fehler-Befund sperrt die Abgabe auch mit Freigabe. Eine
-   Freigabe trägt genau eine erfolgreiche Abgabe.
+   erfolgreiche Abgabe verbraucht die genutzte Freigabe und jede ältere Freigabe derselben
+   Werte — eine doppelte Freigabe trägt keine zweite Abgabe; eine berichtigte Anmeldung
+   braucht eine neue Freigabe. Mit `elster.vier_augen: true` geben zwei Personen frei
+   ([unten](#vier-augen-prinzip-für-steuermeldungen)).
 
    **Im Browser:** **Freigaben** (`/freigaben`) → Abschnitt „Umsatzsteuer-Voranmeldung“:
    Zeitraum eingeben (`2026-09` oder `2026-Q3`), Einmalcode eingeben, **Werte freigeben**.
@@ -215,6 +223,108 @@ Die Attrappe gibt nichts ab — echte Abgabe nur über ERiC; Probeläufe mit --t
 | `--testfall` | mit Testmerker senden (schließt `--test` aus) |
 | `--ausgabe DATEI` | Datensatz zusätzlich in diese Datei schreiben |
 | `--archiv` | Belegarchiv für den übermittelten Datensatz (Standard `archiv/belege`) |
+
+### Vier-Augen-Prinzip für Steuermeldungen
+
+**Wo:** CLI (`ustva freigeben`, `ustva dauerfrist --freigeben`); die Freigabe der
+Voranmeldung auch im Browser. Einstellung `elster.vier_augen` (Standard `false`).
+
+Wozu: Eine Voranmeldung ist eine Steueranmeldung (§ 150 Abs. 1 Satz 3, § 168 AO) — wer allein
+freigibt, kann sich auch allein irren. Mit dem Schalter gibt accounti eine Voranmeldung oder
+einen Dauerfristantrag erst ab, wenn **zwei verschiedene Personen** genau dieselben Werte
+freigegeben haben (GoBD Rz. 100–102, internes Kontrollsystem).
+
+1. **Einschalten** — mit eingerichteten Benutzern nur, wenn es mindestens zwei aktive
+   Benutzer mit dem Recht „Steuermeldungen freigeben“ (Rolle `freigeber`) gibt, sonst bliebe
+   jede Meldung vor der Frist hängen:
+
+   ```bash
+   accounti einstellungen setzen elster.vier_augen true --grund "zwei Personen geben Steuermeldungen frei"
+   ```
+
+   ```
+   elster: Version 2 gespeichert
+   Meldepflichtige Änderung: elster.vier_augen
+   ```
+
+   Gibt es zwei solche Personen und ist der Schalter aus, empfiehlt ihn `accounti
+   einstellungen pruefen` als Hinweis — „aus“ heißt wie für Freigabe und Abgabe: weder die
+   Konfiguration noch die Datenbank-Version schalten ihn ein. Ist die Systemdatenbank nicht
+   lesbar (ungültige Adresse, nicht erreichbar, Datei fehlt), läuft `pruefen` trotzdem durch
+   und sagt „Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“; eine
+   fehlende Datei legt es nicht an. Steht `vier_augen: true` nur in der Datei (keine Version
+   schaltet ihn ein), sagt `pruefen` „Hinweis elster: elster.vier_augen kommt nur aus der
+   Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene --config
+   ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen true
+   --grund …“ (bei festgelegtem `elster` mit dem Weg: „(dafür elster vorübergehend aus
+   einstellungen.festgelegt nehmen)“ bzw. bei `einstellungen.quelle: datei` „(dafür
+   einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+   frei)“) — dann wie in diesem Schritt als Version festhalten.
+
+2. **Erste Freigabe** — wie gewohnt, ohne `--von` (ohne Benutzer zählt der Anmeldename am
+   Rechner):
+
+   ```bash
+   accounti ustva freigeben --period 2026-08
+   ```
+
+   ```
+   Erste Freigabe von anna — das Vier-Augen-Prinzip verlangt eine zweite Person.
+   Die zweite Person gibt frei mit: accounti ustva freigeben --period 2026-08
+   ```
+
+3. **Zweite Freigabe** — eine andere Person, angemeldet mit ihrem eigenen Konto am Rechner
+   bzw. mit ihrem eigenen Einmalcode:
+
+   ```bash
+   accounti ustva freigeben --period 2026-08
+   ```
+
+   ```
+   Freigegeben von anna und bob am 21.12.2026 12:35 — Kz 83 171,00 € (Werte-Hash 24d64cb1b2fd…)
+   Abgeben: accounti ustva uebermitteln --period 2026-08
+   ```
+
+4. **Abgeben** — `accounti ustva uebermitteln --period 2026-08` wie oben. Vorher endet die
+   Abgabe mit „UStVA 2026-08: erst eine Freigabe — eine zweite Person muss freigeben
+   (Vier-Augen-Prinzip, elster.vier_augen)“. Das Übermittlungsprotokoll nennt beide
+   („frei: anna und bob“).
+
+Wer als Person zählt:
+
+| Lage | Person | Regel |
+|------|--------|-------|
+| mit Benutzern (CLI) | der Benutzer, dessen Einmalcode bestätigt wurde (Rolle `freigeber`) | `--von` wählt nur, wessen Code gefragt wird; ohne `--von` der aktuelle Benutzer (`ACCOUNTI_BENUTZER` bzw. Anmeldename) |
+| mit Benutzern (Browser) | der angemeldete Benutzer mit Einmalcode | **Freigaben** → „Umsatzsteuer-Voranmeldung“; die erste Freigabe meldet „Erste Freigabe von … — das Vier-Augen-Prinzip verlangt eine zweite Person.“ |
+| ohne Benutzer | Anmeldename des **Betriebssystems** | `--von` und `ACCOUNTI_BENUTZER` zählen nicht; ein `--von` mit anderem Namen ist ein Fehler |
+
+Dieselbe Person ein zweites Mal wird abgewiesen („anna hat bereits freigegeben — eine zweite
+Person muss freigeben“) — vor der Abfrage des Einmalcodes, der Code bleibt unverbraucht (auch
+beim Dauerfristantrag). Eine Freigabe von **vor** dem Einschalten zählt nicht mit; ändern sich
+die Werte zwischen den beiden Freigaben, beginnt es von vorn. Der Dauerfristantrag geht genauso
+(`ustva dauerfrist --jahr 2027 … --freigeben` durch beide Personen, dann `--uebermitteln`).
+
+**Ausschalten** ist bei aktivem Schalter eine Lockerung: `einstellungen setzen
+elster.vier_augen false --grund …` legt einen **Antrag** an, den eine zweite Person mit dem
+Recht „Steuermeldungen freigeben“ innerhalb von 7 Tagen bestätigt (`accounti einstellungen
+antraege bestaetigen NR`). Schaltet ihn die jüngste Datenbank-Version ein, geht er nur so
+aus: Eine Konfigurationsdatei kann ihn dann nicht **abschalten** — er bleibt an, auch wenn die
+Datei `elster` festlegt (`einstellungen.quelle: datei`, `festgelegt`) oder jemand eine eigene
+`--config` übergibt; die CLI sagt dann „Vier-Augen-Prinzip aus der Datenbank-Version
+(elster.vier_augen) — eine Konfiguration kann es nur einschalten“. Steht `vier_augen: true`
+dagegen nur in der Datei (noch keine Version von `elster`), gilt die Datei: Wer sie ändert
+oder ohne Registry bzw. ohne eingerichtete Benutzer eine eigene `--config` übergibt,
+schaltet ihn ab. Wer sich auf den Schalter
+verlassen will, hält ihn als Version fest: `accounti einstellungen setzen elster.vier_augen
+true --grund "…"`. Eine erste Freigabe, die noch mit Schalter entstand, trägt allein keine
+Abgabe; nach dem Abschalten neu freigeben.
+Ebenso bei aktivem Schalter: die Schwelle für automatisches Buchen
+(`llm.auto_buchen_schwelle`) senken und Prüfregeln abschalten (`pruefung.abgeschaltet`) —
+beides ändert, was in der Voranmeldung landet
+([Kapitel 2](02-einrichtung.md#bestätigung-und-anträge)). Gemessen wird dabei auch an der
+jüngsten Datenbank-Version von `llm` bzw. `pruefung` (ohne Version am Standard): Eine eigene
+`--config`, die die gesenkte Schwelle schon enthält, macht aus `setzen` oder `uebernehmen
+--aus-datei` trotzdem einen Antrag.
 
 ### Plausibilisierung
 
@@ -340,7 +450,7 @@ den Antrag ohne Sondervorauszahlung; er gilt fort.
 | `--jahr` | Jahr der Dauerfristverlängerung (Pflicht) |
 | `--summe-vorjahr` | Summe der Vorauszahlungen (Kz 83) im Vorjahr, z. B. `39000` oder `39.000,00` |
 | `--svz-vorjahr` | im Vorjahr abgezogene Sondervorauszahlung |
-| `--freigeben`, `--von` | Freigabe erteilen (mit Benutzern: Rolle `freigeber`, Einmalcode) |
+| `--freigeben`, `--von` | Freigabe erteilen (mit Benutzern: Rolle `freigeber`, Einmalcode; mit `elster.vier_augen` zwei Personen, ohne Benutzer zählt der Anmeldename statt `--von`) |
 | `--uebermitteln` | abgeben |
 | `--test`, `--testfall` | nur erzeugen und prüfen bzw. mit Testmerker senden |
 
@@ -558,8 +668,20 @@ und endet mit Fehler.
 - Den OSS-Beginn mitten im Quartal (Überschreiten der Lieferschwelle, § 3c Abs. 4 UStG) bildet
   accounti nicht ab ([Kapitel 2](02-einrichtung.md#steuerliche-grundwerte-und-periodenwerte)).
 - Im Browser nur die Freigabe der Voranmeldung, ohne vorherige Anzeige der Kennziffern;
-  Fristenliste und Freigaben mit Werten sind **geplant** (P2), das Vier-Augen-Prinzip für
-  Steuermeldungen (P4c).
+  Fristenliste und Freigaben mit Werten sind **geplant** (P2), ebenso die Anzeige „1 von 2
+  Freigaben“ bzw. „wartet auf eine zweite Person“ beim Vier-Augen-Prinzip (P2, P5).
+- Das Vier-Augen-Prinzip ohne Benutzer ist so stark wie die Anmeldung am Rechner — wer zwei
+  Konten hat oder die Datenbank direkt ändert, umgeht es. Schaltet die Datenbank-Version den
+  Schalter ein, kann ihn keine Konfiguration abschalten (auch nicht mit
+  `einstellungen: {quelle: datei}`), und eine erste Freigabe unter dem Schalter trägt nie
+  allein eine Abgabe. Steht er nur in der Datei (keine Version von `elster`), übergeht ihn ohne
+  Registry oder ohne eingerichtete Benutzer eine eigene `--config` — wer die CLI so aufruft,
+  handelt als Betreiber; mit Registry und Benutzern weist `ustva freigeben` eine abweichende
+  `--config` ab. Wer sich auf
+  den Schalter verlassen will, speichert ihn als Version (`accounti einstellungen setzen
+  elster.vier_augen true --grund "…"`). Fehlt die zweite Person dauerhaft, hilft dann keine
+  Festlegung in der Datei: eine zweite Person mit „Steuermeldungen freigeben“ einrichten (ohne
+  Benutzer: ein zweites Konto am Rechner).
 - Der Fristenkalender kennt nur die Umsatzsteuer-Meldungen (USt-VA, Sondervorauszahlung, ZM,
   OSS) und keine Fristverlängerung im Einzelfall; ob eine Meldung abgegeben ist, zeigt er
   nicht.
@@ -583,6 +705,15 @@ und endet mit Fehler.
 | `elster.voranmeldungszeitraum: gesperrt für 2026 – …` | Das Jahr hat schon eine freigegebene oder übermittelte Meldung; den Wechsel mit `--ab` für das nächste offene Jahr setzen ([Kapitel 2](02-einrichtung.md#verlauf-und-sperren)). |
 | `ERiC: ACCOUNTI_SCHLUESSEL fehlt — ohne ihn bleibt die PIN verschlossen` | Tresor-Schlüssel in der Umgebung setzen. |
 | `--test und --testfall schließen sich aus` | nur eine der beiden Optionen. |
+| `… hat bereits freigegeben — eine zweite Person muss freigeben` | Vier-Augen-Prinzip: Die zweite Freigabe gibt eine andere Person (eigene Anmeldung bzw. eigener Einmalcode). |
+| `… erst eine Freigabe — eine zweite Person muss freigeben (Vier-Augen-Prinzip, elster.vier_augen)` | Abgabe erst nach der zweiten Freigabe derselben Werte. |
+| `--von ist mit elster.vier_augen nicht erlaubt — es gibt frei, wer am Rechner angemeldet ist (…)` | Ohne Benutzer zählt der Anmeldename: `--von` weglassen; die zweite Person meldet sich selbst an. |
+| `Wer gibt frei? Name angeben (--von)` | Ohne Vier-Augen-Prinzip ist `--von` Pflicht (mit Benutzern dazu der Einmalcode); nur mit `elster.vier_augen` zählt ohne `--von` die eigene Anmeldung. |
+| `… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben` | Die jüngste Freigabe entstand mit Schalter, er ist inzwischen aus: eine zweite Person gibt frei, oder neu freigeben (die neue Freigabe trägt). |
+| `Vier-Augen-Prinzip aus der Datenbank-Version (elster.vier_augen) — eine Konfiguration kann es nur einschalten` | Hinweis: Die Konfiguration sagt `vier_augen: false` (festgelegt oder eigene `--config`), die Datenbank-Version an — es gilt an. Ausschalten nur per Antrag. |
+| `Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — …` (`einstellungen pruefen`) | Der Schalter steht nur in der Datei, keine Datenbank-Version schaltet ihn ein: mit `accounti einstellungen setzen elster.vier_augen true --grund "…"` als Version festhalten; legt die Datei `elster` fest, die Festlegung dafür vorübergehend aufheben (`elster` aus `einstellungen.festgelegt` bzw. `einstellungen.quelle: datei` heraus — der Hinweis nennt die Stelle). |
+| `Vier-Augen braucht eine zweite Person mit dem Recht ‚Steuermeldungen freigeben‘ – zuerst einladen …` | Beim Einschalten gibt es weniger als zwei aktive Benutzer mit Rolle `freigeber`: erst die zweite Person einrichten ([Kapitel 2](02-einrichtung.md#benutzer-rollen-und-zweiter-faktor)). |
+| `… ist nicht freigegeben (accounti ustva freigeben)` nach einer Abgabe | Die Abgabe hat die Freigaben derselben Werte verbraucht; eine berichtigte Anmeldung braucht eine neue Freigabe. |
 | `Im Protokoll fehlen Voranmeldungen …` (Dauerfrist) | `--summe-vorjahr` angeben. |
 | `Daten für 2027 nimmt ELSTER erst ab dem 01.01.2027 an …` | ELSTER verarbeitet ein neues Jahr erst ab dem 1. Januar; bis dahin nur `--test`, danach erneut aufrufen. |
 | `Kz09 gibt es ab 2027 nicht mehr …` | Datensatz von außen verändert oder alt; accounti neu erzeugen lassen. |

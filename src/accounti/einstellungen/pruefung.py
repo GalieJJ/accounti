@@ -71,6 +71,7 @@ from accounti.einstellungen.leser import (
     KonfigurationError,
     aktuelles_kuerzel,
     datei_abschnitt,
+    festlegung,
     gespeichert,
     herkunft_roh,
     lies_abschnitt,
@@ -87,6 +88,8 @@ from accounti.einstellungen.leser import (
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from accounti.models.auth import Recht
 
 # ---------------------------------------------------------------------------
 # Auflösen und Serialisieren
@@ -1334,6 +1337,92 @@ def _befunde_geheimnisse(s: Session, kuerzel: str) -> list[Befund]:
     return befunde
 
 
+def _geladener_schalter(pfad: Path) -> bool | None:
+    """``elster.vier_augen`` im geladenen Stand (Version, Datei bzw. Umgebung) —
+    ``None``, wenn der Abschnitt ungültig ist (das meldet die Gültigkeitsprüfung)."""
+    try:
+        with pruefmodus():
+            return bool(aufloesen(HAUPTLADER["elster"])(pfad).vier_augen)
+    except KonfigurationError:
+        return None
+
+
+NUR_AUS_DER_KONFIGURATION = (
+    "elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne "
+    "eingerichtete Benutzer kann eine eigene --config ihn übergehen; festhalten mit "
+    "accounti einstellungen setzen elster.vier_augen true --grund …"
+)
+NUR_AUS_DER_KONFIGURATION_FESTGELEGT = (
+    " (dafür elster vorübergehend aus einstellungen.festgelegt nehmen)"
+)
+NUR_AUS_DER_KONFIGURATION_QUELLE = (
+    " (dafür einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das "
+    "gibt alle Abschnitte frei)"
+)
+NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT = (
+    " (dafür einstellungen.quelle: datei und elster in einstellungen.festgelegt "
+    "vorübergehend aus der Datei nehmen — das gibt alle Abschnitte frei)"
+)
+
+
+def _befunde_schalter(pfad: Path, arten: Mapping[str, Herkunft]) -> list[Befund]:
+    """Hinweis (Nachprüfung P4c, Einordnung b): Schaltet nur der geladene Stand
+    ``elster.vier_augen`` ein und keine Datenbank-Version, gilt er nur für diese
+    Konfiguration — ohne Registry oder ohne eingerichtete Benutzer wählt, wer
+    ``uebermitteln`` aufruft, mit ``--config`` eine andere. Eine Version hält ihn
+    fest (``wirksamer_schalter``). Ist die Datenbank nicht lesbar, gilt er ohnehin
+    als an — kein Hinweis, kein Abbruch. Ohne Werte. Legt die Datei ``elster`` fest,
+    nennt der Hinweis den Weg je Art der Festlegung (``setzen`` weist den Abschnitt
+    sonst ab; Runde 3, r3-n3): ``festgelegt: [elster]``, ``quelle: datei`` oder
+    beides."""
+    from accounti.elster.freigabe import wirksamer_schalter
+
+    if not _geladener_schalter(pfad) or wirksamer_schalter(False).an:
+        return []
+    text = NUR_AUS_DER_KONFIGURATION
+    if arten["elster"].art == "festgelegt":  # setzen weist den Abschnitt sonst ab
+        nur_datei, liste = festlegung(pfad)
+        if not nur_datei:
+            text += NUR_AUS_DER_KONFIGURATION_FESTGELEGT
+        elif "elster" in liste:
+            text += NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT
+        else:
+            text += NUR_AUS_DER_KONFIGURATION_QUELLE
+    return [Befund("hinweis", "elster", text)]
+
+
+def _befunde_empfehlung(
+    pfad: Path, berechtigte: Callable[[Recht], int | None] | None
+) -> list[Befund]:
+    """Empfehlung „Vier-Augen für Steuermeldungen“ (A125): Haben mindestens zwei
+    aktive Benutzer ``STEUER_FREIGEBEN`` und ist der Schalter aus — ein Hinweis.
+    accounti schaltet nie selbst ein; ohne Zählung keine Empfehlung. Der Schalter wie
+    für Freigabe und Abgabe (``wirksamer_schalter``; Nachprüfung P4c, Einordnung a):
+    Legt die Datei ``elster`` mit ``vier_augen: false`` fest und schaltet ihn eine
+    Datenbank-Version ein, ist er an."""
+    from accounti.elster.freigabe import wirksamer_schalter
+    from accounti.models.auth import Recht
+
+    if berechtigte is None:
+        return []
+    anzahl = berechtigte(Recht.STEUER_FREIGEBEN)
+    if anzahl is None or anzahl < 2:
+        return []
+    geladen = _geladener_schalter(pfad)
+    if geladen is None or wirksamer_schalter(geladen).an:
+        return []
+    return [
+        Befund(
+            "hinweis",
+            "elster",
+            "Vier-Augen für Steuermeldungen einschalten? Mindestens zwei Benutzer "
+            "dürfen Steuermeldungen freigeben — mit elster.vier_augen geben zwei "
+            "Personen jede USt-VA und jeden Dauerfristantrag frei (accounti "
+            "einstellungen setzen elster.vier_augen true --grund …)",
+        )
+    ]
+
+
 _REIHENFOLGE = {"fehler": 0, "warnung": 1, "hinweis": 2}
 
 
@@ -1343,11 +1432,13 @@ def pruefe_alles(
     *,
     name_der_registry: str | None = None,
     kuerzel: str | None = None,
+    berechtigte: Callable[[Recht], int | None] | None = None,
 ) -> list[Befund]:
     """Alle Befunde zu Datei, Datenbank und Standards (Plan Schritt 13), Fehler zuerst.
     ``name_der_registry``: der Name der Gesellschaft in der Registry (D21);
-    ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22). Die Empfehlung
-    „Vier-Augen für Steuermeldungen“ kommt mit dem Feld in P4c."""
+    ``kuerzel``: Bezug der Geheimnisse (ohne: der des Stands, D22);
+    ``berechtigte``: aktive Benutzer je Recht (``None`` als Ergebnis: keine
+    eingerichtet) — für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125, P4c)."""
     pfad = Path(pfad)
     try:
         arten = {
@@ -1366,6 +1457,8 @@ def pruefe_alles(
         *_befunde_fachlich(pfad, arten, name_der_registry),
         *_befunde_standards(s),
         *_befunde_geheimnisse(s, kuerzel or aktuelles_kuerzel()),
+        *_befunde_empfehlung(pfad, berechtigte),
+        *_befunde_schalter(pfad, arten),
     ]
     return sorted(befunde, key=lambda b: _REIHENFOLGE[b.stufe])
 

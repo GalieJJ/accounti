@@ -26,6 +26,7 @@ from accounti.einstellungen.inventar import (
     GEHEIMFELDER,
     KEIN_BETRIEBSFELD,
     LADER,
+    MELDEPFLICHTIG,
     MODELL,
     PERIODENFELDER,
     UMZUG,
@@ -33,6 +34,30 @@ from accounti.einstellungen.inventar import (
 
 WURZEL = Path(__file__).resolve().parents[1]
 PFADNAME = re.compile(r"datei|pfad|archiv|zuordnung|schema|rechtsstand|ordner")
+
+# Wie die Doku ein meldepflichtiges Feld (A60) in ihren Aufzählungen nennt: mit dem
+# Feldnamen oder einem dieser Begriffe. Die Kontrollen des Zahlungsverkehrs fasst sie
+# zusammen; den Schalter der Steuermeldungen nur mit Namen — „Vier-Augen-Prinzip“ allein
+# wäre auch der des Zahlungsverkehrs.
+MELDEPFLICHTIG_BEGRIFFE: dict[str, tuple[str, ...]] = {
+    "mandant.bank": ("Bankverbindung",),
+    "elster.finanzamt.iban": ("IBAN des Finanzamts",),
+    "elster.vier_augen": (),
+    "zahlung.auftraggeber": ("Auftraggeber",),
+    "zahlung.vier_augen": ("Zahlungsverkehrs",),
+    "zahlung.ersteller_darf_freigeben": ("Zahlungsverkehrs",),
+    "zahlung.freigeber": ("Zahlungsverkehrs",),
+    "zahlung.hoechstbetrag": ("Zahlungsverkehrs",),
+    "zahlung.hoechstbetrag_zahlung": ("Zahlungsverkehrs",),
+}
+
+# Die Stellen, die alle meldepflichtigen Änderungen aufzählen: Datei und Text darin
+MELDEPFLICHTIG_IN_DER_DOKU = (
+    ("docs/betrieb.md", "meldet die CLI als „Meldepflichtige Änderung"),
+    ("docs/handbuch/glossar.md", "**Meldepflichtige Änderung** —"),
+    ("docs/handbuch/02-einrichtung.md", "`Meldepflichtige Änderung: mandant.bank`"),
+    ("docs/handbuch/02-einrichtung.md", "Meldepflichtige Änderungen ("),
+)
 
 
 def _objekt(punktname: str, trenner: str = ".") -> Any:
@@ -308,3 +333,36 @@ def test_einstellungsquelle_und_einrichtung():
     assert ABSCHNITTE["einrichtung"].ziel == "nur_db"
     for abschnitt in ("datev", "llm", "import", "einrichtung", "einstellungen"):
         assert abschnitt in MODELL, abschnitt
+
+
+def _absatz(text: str, anker: str) -> str:
+    """Der Absatz, Listenpunkt oder die Tabellenzeile mit ``anker`` (genau eine),
+    Leerraum und Zeilenumbrüche zusammengefasst."""
+    bloecke: list[list[str]] = [[]]
+    for zeile in text.splitlines():
+        if not zeile.strip() or zeile.lstrip().startswith(("- ", "|")):
+            bloecke.append([])
+        bloecke[-1].append(zeile)
+    absaetze = [" ".join(" ".join(block).split()) for block in bloecke]
+    treffer = [absatz for absatz in absaetze if anker in absatz]
+    assert len(treffer) == 1, (anker, len(treffer))
+    return treffer[0]
+
+
+def test_doku_nennt_jedes_meldepflichtige_feld():
+    """A60: Jede Aufzählung der meldepflichtigen Änderungen in Betriebsdoku, Glossar
+    und Kapitel 2 nennt jedes Feld aus ``MELDEPFLICHTIG`` (mit Namen oder Begriff) —
+    ein neues meldepflichtiges Feld fehlte dort sonst still (Vollständigkeitsprüfung
+    P4c: ``elster.vier_augen`` an drei Stellen)."""
+    assert set(MELDEPFLICHTIG_BEGRIFFE) == MELDEPFLICHTIG
+    luecken = {}
+    for datei, anker in MELDEPFLICHTIG_IN_DER_DOKU:
+        absatz = _absatz((WURZEL / datei).read_text(encoding="utf-8"), anker)
+        fehlt = sorted(
+            feld
+            for feld, begriffe in MELDEPFLICHTIG_BEGRIFFE.items()
+            if not any(b in absatz for b in (feld, *begriffe))
+        )
+        if fehlt:
+            luecken[f"{datei}: {anker}"] = fehlt
+    assert luecken == {}

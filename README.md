@@ -93,7 +93,7 @@ Was gebaut wird, steht im [Bauplan](docs/bauplan.md) — zwölf Bausteine, jeder
 | ✅ | **Ordnungsmäßigkeit** | Pflichtangaben nach § 14 Abs. 4 UStG aus dem Original (Kleinbetragsrechnung § 33 UStDV bis 250 €), Rechenprobe, Steuerschlüssel ./. Sachkonto (DATEV-Automatikkonten), Bankumsatz ohne Bankkonto (Regel aus fremdem Kontenrahmen), Steuersatz zum Land, Adressat, Vorsteuer aus ig. Erwerb ohne USt-IdNr., Dubletten, Zeitgerechtheit, Festschreibung — `accounti pruefen` |
 | ✅ | **Belegnachforderung** | Fehlende Belege werden Aufgaben mit Umsatz, Betrag und Gegenpartei, erinnern und verstummen, sobald der Beleg abgeglichen ist; Anfrage an den Lieferanten als Entwurf, gesendet nur auf Befehl |
 | ✅ | **Unveränderbares Journal** | Jede Buchung, Freigabe, Korrektur, jedes Storno, jeder Export, Beleg und Zahlungslauf hash-verkettet im Journal (`journal pruefen` findet Manipulationen, auch am Bestand vorbei); freigegebene Buchungen nur per Storno mit Neubuchung; Monate festschreiben; mit Benutzern nur mit Rolle und Einmalcode, im Journal steht der Benutzer; Verfahrensdokumentation aus dem eingerichteten System |
-| ✅ | **Einstellungen mit Verlauf** | Einstellungen je Gesellschaft in der Datenbank — nur anfügend versioniert mit Person, Grund und Journal; Werte, die vom Zeitraum abhängen (Voranmeldungszeitraum, Dauerfrist, OSS, Gewinnermittlung), wirken nie zurück; Lockerungen von Kontrollen nur auf Antrag mit zweiter Person; Geheimnisse verschlüsselt; die YAML bleibt Startwert und Festlegung (`accounti einstellungen`) |
+| ✅ | **Einstellungen mit Verlauf** | Einstellungen je Gesellschaft in der Datenbank — nur anfügend versioniert mit Person, Grund und Journal, Verfahrensdokumentation zu jedem Stichtag; Werte, die vom Zeitraum abhängen (Voranmeldungszeitraum, Dauerfrist, OSS, Gewinnermittlung), wirken nie zurück; Lockerungen von Kontrollen nur auf Antrag mit zweiter Person; Geheimnisse verschlüsselt; die YAML bleibt Startwert, Festlegung und Rückweg (`accounti einstellungen`) |
 | ✅ | **Aufgaben & Rückfragen** | Aufgaben mit Bezug auf Buchung, Beleg, Umsatz, Kontakt oder Bankkonto; Prüfläufe (unsichere Kontierung, Beleg fehlt, Beleg/Kontakt zur Prüfung, Bankfreigabe) idempotent und mit Selbstabschluss; Zuständigkeit an Person oder Rolle, sonst gemeinsame Liste; Rückfragen am Beleg; gebündelte Tagesübersicht per E-Mail oder Webhook |
 | ✅ | **Supervisionsansicht** | Prüfen im Browser: Beleg links (PDF, Bild, E-Rechnung lesbar), Vorschlag rechts mit Confidence und gespeicherter Herkunft und Begründung; freigeben, korrigieren, zurückstellen per Tastatur; aus einer Korrektur wird auf Wunsch eine Regel mit Vorschau — nur in der Zahlungsrichtung des Umsatzes, abschaltbar —, die beim nächsten Lauf Vorrang hat; freigegebene Buchungen nur per Storno mit Einmalcode |
 
@@ -103,7 +103,7 @@ Was gebaut wird, steht im [Bauplan](docs/bauplan.md) — zwölf Bausteine, jeder
 |--------|---------|-------------|
 | ✅ | **Umsatzsteuer** | USt/VSt-Berechnung, Steuerautomatik, Geschäftsvorfall-Bestimmung |
 | ✅ | **OSS-Verfahren** | EU-weite MwSt (27 Länder), Schwellenwertprüfung, Quartalsmeldung |
-| ✅ | **USt-Voranmeldung** | Kennziffern nach Vordruck 2026 aus den Buchungen (Steuerschlüssel + Automatikkonten), volle Euro wie ELSTER, Plausibilisierung (ohne Steuerschlüssel, unbestätigte USt-IdNr., Verprobung, Vormonatsvergleich, Prüfregeln des Zeitraums, offene Marktplatz-Befunde, Abweichung von der abgegebenen Anmeldung, Zeitraum noch nicht abgelaufen), Freigabe durch den Menschen; nach der Abgabe wird das Festschreiben angeboten |
+| ✅ | **USt-Voranmeldung** | Kennziffern nach Vordruck 2026 aus den Buchungen (Steuerschlüssel + Automatikkonten), volle Euro wie ELSTER, Plausibilisierung (ohne Steuerschlüssel, unbestätigte USt-IdNr., Verprobung, Vormonatsvergleich, Prüfregeln des Zeitraums, offene Marktplatz-Befunde, Abweichung von der abgegebenen Anmeldung, Zeitraum noch nicht abgelaufen), Freigabe durch den Menschen (wählbar mit zwei Personen: `elster.vier_augen`); nach der Abgabe wird das Festschreiben angeboten |
 | 🟨 | **Elektronische Übermittlung** | ELSTER-Datensatz UStVA/Dauerfristverlängerung, Testmodus ohne Abgabe, ERiC-Anbindung über ctypes (mit eigener Hersteller-ID und Zertifikat), unveränderbares Protokoll, Zahllast als offener Posten beim Finanzamt; Zusammenfassende Meldung als Portaldatei |
 | ✅ | **Fristenkalender** | UStVA, Dauerfristverlängerung, Sondervorauszahlung, ZM, OSS — verschoben nach § 108 Abs. 3 AO mit Feiertagen des Bundeslands |
 | 🟨 | **BWA** | Betriebswirtschaftliche Auswertung nach DATEV-Schema (Berechnung vorhanden, Ausgabe über `accounti bwa` folgt) |
@@ -444,7 +444,13 @@ auch mit Freigabe. Der erste Lauf eines Betriebs ist immer der Testmodus: Ohne e
 Prüflauf über ERiC wird nur geprüft, erst der nächste Aufruf gibt ab. Ohne ERiC (Registrierung beim
 Bayerischen Landesamt für Steuern, eigene Hersteller-ID, Zertifikat) bleibt der Testmodus: Der
 Datensatz wird erzeugt und geprüft, aber nicht abgegeben; die Attrappe (`elster.uebermittler:
-attrappe`) prüft und testet nur, sie gibt nie ab.
+attrappe`) prüft und testet nur, sie gibt nie ab. Mit `elster.vier_augen: true` brauchen
+Voranmeldung und Dauerfristantrag zwei Freigaben derselben Werte von zwei Personen (mit Benutzern
+je mit Einmalcode, ohne Benutzer der Anmeldename am Rechner — `--von` zählt dann nicht);
+einschalten lässt sich der Schalter mit Benutzern nur, wenn es zwei Personen mit dem Recht gibt.
+Schaltet ihn die Datenbank-Version ein, kann ihn keine Konfiguration abschalten (auch keine
+eigene `--config`), nur ein bestätigter Antrag; eine erste Freigabe unter dem Schalter trägt nie
+allein eine Abgabe.
 
 ### Marktplätze und DATEV-Übergabe
 
@@ -603,6 +609,7 @@ accounti periode schliessen 2026-08            # keine Buchung mehr im August
 accounti periode oeffnen 2026-08 --grund "Rechnung nachgereicht"
 accounti opos verbuchen --buchungsdatum eingang   # Rechnung zu einem festgeschriebenen Monat
 accounti verfahrensdoku --ausgabe verfahrensdoku.md --pdf verfahrensdoku.pdf
+accounti verfahrensdoku --stichtag 2026-06-30 --ausgabe vd-2026-06-30.md   # Einstellungen von damals
 accounti journal uebernehmen                   # einmal nach dem Update einer älteren Datenbank
 ```
 
@@ -680,6 +687,7 @@ accounti einstellungen setzen elster.voranmeldungszeitraum quartal --ab 2027 \
 accounti einstellungen verlauf elster                    # Versionen: Feld alt → neu, Person, Grund
 accounti einstellungen pruefen                           # Validierung, Verlauf, Datei ≠ Datenbank
 printf '%s' "$SMTP_PASS" | accounti einstellungen geheimnis setzen versand.smtp.passwort
+accounti einstellungen export --ziel accounti-stand.yaml # Rückweg zur Datei
 ```
 
 Mit eingerichteten Benutzern braucht jede Änderung die Rolle `verwalter` und den Einmalcode.

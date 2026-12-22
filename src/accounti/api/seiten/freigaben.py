@@ -242,7 +242,9 @@ def _ustva_freigeben(
         FreigabeError,
         gib_frei,
         offene_freigabe,
+        stand_der_freigaben,
         ustva_inhalt,
+        wirksamer_schalter,
     )
     from accounti.elster.konfiguration import lade_elster, lade_oss
     from accounti.elster.ustva import bereite_vor
@@ -257,18 +259,27 @@ def _ustva_freigeben(
     pfad = a.gesellschaft.konfiguration
     try:
         zeitraum = Zeitraum.lies(zeitraum_text)
+        einstellungen = lade_elster(pfad)
+        # die Konfiguration kann den Schalter nur einschalten (Prüfung P4c sicher-1)
+        schalter = wirksamer_schalter(einstellungen.vier_augen)
         v = bereite_vor(
             s,
             zeitraum,
             buchhaltung=lade_buchhaltung(pfad),
-            einstellungen=lade_elster(pfad),
+            einstellungen=einstellungen,
             ustid_max_alter_tage=lade_ustid_pruefung(pfad).max_alter_tage,
             oss_aktiv=lade_oss(pfad, zeitraum.von),  # OSS im Quartal des Zeitraums
         )
         if probe:
             try:
                 inhalt = ustva_inhalt(v)
-                schon = offene_freigabe(s, Meldeart.USTVA, str(zeitraum), inhalt)
+                schon = offene_freigabe(
+                    s,
+                    Meldeart.USTVA,
+                    str(zeitraum),
+                    inhalt,
+                    vier_augen=schalter.an,
+                )
             except FreigabeError:
                 schon = None
             if schon is not None:
@@ -282,7 +293,14 @@ def _ustva_freigeben(
                         person=schon.freigegeben_von,
                     ),
                 )
-        f = gib_frei(s, v, a.benutzer.name)
+        f = gib_frei(s, v, a.benutzer.name, vier_augen=schalter.an)
+        stand = stand_der_freigaben(
+            s,
+            Meldeart.USTVA,
+            str(zeitraum),
+            ustva_inhalt(v),
+            vier_augen=schalter.an,
+        )
     except (ZeitraumError, KonfigurationError) as fehler:
         s.rollback()
         raise HTTPException(422, str(fehler)) from fehler
@@ -293,17 +311,30 @@ def _ustva_freigeben(
         s.rollback()  # Fachprobe vor dem Einmalcode: nichts bleibt
     else:
         s.commit()
-    return {
-        "titel": ERGEBNIS,
-        "ergebnis": Text(
+    if stand.fehlt_zweite and schalter.hinweis:  # der Schalter nur aus der Datenbank
+        ergebnis = Text(
+            "Umsatzsteuer-Voranmeldung %(zeitraum)s: Erste Freigabe von %(person)s — "
+            "das Vier-Augen-Prinzip (Datenbank-Version, die Konfiguration kann es nur "
+            "einschalten) verlangt eine zweite Person.",
+            zeitraum=str(zeitraum),
+            person=f.freigegeben_von,
+        )
+    elif stand.fehlt_zweite:  # Vier-Augen-Prinzip (A125): die zweite Person fehlt
+        ergebnis = Text(
+            "Umsatzsteuer-Voranmeldung %(zeitraum)s: Erste Freigabe von %(person)s — "
+            "das Vier-Augen-Prinzip verlangt eine zweite Person.",
+            zeitraum=str(zeitraum),
+            person=f.freigegeben_von,
+        )
+    else:
+        ergebnis = Text(
             "Umsatzsteuer-Voranmeldung %(zeitraum)s freigegeben von %(person)s — "
             "Kz 83 %(kz83)s €.",
             zeitraum=str(zeitraum),
-            person=f.freigegeben_von,
+            person=stand.von if stand.vier_augen else f.freigegeben_von,
             kz83=betrag_de(v.voranmeldung.kz83),
-        ),
-        "zurueck": "/freigaben",
-    }
+        )
+    return {"titel": ERGEBNIS, "ergebnis": ergebnis, "zurueck": "/freigaben"}
 
 
 @router.post("/freigaben/ustva", response_class=HTMLResponse)

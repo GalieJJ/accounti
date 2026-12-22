@@ -30,7 +30,7 @@ def protokoll(
 
     from rich.table import Table
 
-    from accounti.anzeige import betrag_de, datum_de
+    from accounti.anzeige import betrag_de, datum_de, maskiere
     from accounti.belege.archiv import BelegArchiv
     from accounti.db import init_db, session_factory
     from accounti.db.repo_elster import lade_uebermittlungen
@@ -57,8 +57,8 @@ def protokoll(
             )
             kz = 83 if u.art is Meldeart.USTVA else 38  # Sondervorauszahlung
             ergebnis = f"{u.ergebnis} · Kz {kz} {betrag_de(u.betrag)} €"
-            if u.freigegeben_von:
-                ergebnis += f" · frei: {u.freigegeben_von}"
+            if u.freigegeben_von:  # Namen aus der Datenbank (ohne Schalter: --von)
+                ergebnis += f" · frei: {maskiere(u.freigegeben_von)}"
             tabelle.add_row(
                 str(u.nr),
                 f"{datum_de(u.zeitpunkt.date())} {u.zeitpunkt:%H:%M:%S}",

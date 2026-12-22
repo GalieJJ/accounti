@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from accounti.elster.freigabe import FreigabeStand
     from accounti.elster.konfiguration import ElsterEinstellungen
     from accounti.elster.uebermittlung import Uebermittler
     from accounti.elster.ustva import Vorbereitung
@@ -243,29 +244,100 @@ def pruefen(
         raise typer.Exit(1)
 
 
+VON_HILFE = (
+    "Wer gibt frei (Name) — mit elster.vier_augen zählt der Anmeldename bzw. der "
+    "Benutzer mit Einmalcode, nie ein anderer Name"
+)
+
+
+def lies_vier_augen(config: str) -> bool:
+    """``elster.vier_augen`` (A125) — vor der Rechteprüfung, sie hängt daran."""
+    from accounti.elster.konfiguration import KonfigurationError, lade_elster
+
+    try:
+        geladen = lade_elster(config).vier_augen
+    except KonfigurationError as fehler:
+        ende(fehler)
+    return vier_augen_wirksam(geladen)
+
+
+def vier_augen_wirksam(geladen: bool) -> bool:
+    """Der Schalter für Freigabe und Abgabe: ``--config`` kann ihn nur einschalten,
+    nicht abschalten (``wirksamer_schalter``, Prüfung P4c sicher-1). Kommt er nur aus
+    der Datenbank-Version, sagt das ein Hinweis — sonst rätselt, wer eine Datei mit
+    ``vier_augen: false`` übergibt."""
+    from accounti.elster.freigabe import wirksamer_schalter
+
+    schalter = wirksamer_schalter(geladen)
+    if schalter.hinweis:
+        console.print(f"[yellow]{escape(schalter.hinweis)}[/yellow]")
+    return schalter.an
+
+
+def kandidat_fuer_freigabe(von: str | None, vier_augen: bool) -> str:
+    """Wen die Rechteprüfung fragt: ``--von``; mit Vier-Augen-Prinzip ohne ``--von``
+    der aktuelle Benutzer (der Einmalcode bestätigt ihn). Ohne Schalter bleibt
+    ``--von`` Pflicht."""
+    from accounti.auth.cli import aktueller_benutzername
+
+    if von is not None and von.strip():
+        return von
+    if not vier_augen:
+        ende("Wer gibt frei? Name angeben (--von)")
+    return aktueller_benutzername()
+
+
+def zeige_freigabe(stand: FreigabeStand, person: str, zusatz: str = "") -> bool:
+    """Meldung nach einer Freigabe; ``False``: mit Vier-Augen-Prinzip fehlt die
+    zweite Person noch (A125). Namen maskiert — sie kommen aus der Datenbank."""
+    from accounti.anzeige import maskiere
+
+    if stand.fehlt_zweite:
+        console.print(
+            f"[yellow]Erste Freigabe von {escape(maskiere(person))}[/yellow] — das "
+            "Vier-Augen-Prinzip verlangt eine zweite Person."
+        )
+        return False
+    wer = stand.von if stand.vier_augen else person
+    console.print(f"[green]Freigegeben von {escape(maskiere(wer))}[/green]{zusatz}")
+    return True
+
+
 @befehl.command("freigeben")
 def freigeben(
     period: str | None = PERIOD_OPTION,
-    von: str = typer.Option(..., "--von", help="Wer gibt frei (Name)"),
+    von: str | None = typer.Option(None, "--von", help=VON_HILFE),
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
-    """Werte des Zeitraums zur Abgabe freigeben — immer durch einen Menschen."""
+    """Werte des Zeitraums zur Abgabe freigeben — immer durch einen Menschen; mit
+    elster.vier_augen durch zwei Personen."""
     from accounti.anzeige import betrag_de
     from accounti.auth.cli import befehlsrecht_oder_ende
-    from accounti.elster.freigabe import FreigabeError, gib_frei
+    from accounti.elster.freigabe import (
+        FreigabeError,
+        gib_frei,
+        person_fuer_freigabe,
+        stand_der_freigaben,
+        ustva_inhalt,
+    )
     from accounti.models.auth import Recht
+    from accounti.models.elster import Meldeart
     from accounti.pruefung.person import geprueft_als
 
+    vier_augen = lies_vier_augen(config)
+    kandidat = kandidat_fuer_freigabe(von, vier_augen)
+
     def probe() -> None:
-        """Erst Zeitraum und Fachlogik (Befunde, die die Freigabe sperren), zur Probe
-        und zurückgerollt — ein Fehler kostet den Einmalcode nicht (wie im Browser;
-        Runde 4, g3w-web N2)."""
+        """Erst Zeitraum und Fachlogik (Befunde, die die Freigabe sperren; mit
+        Vier-Augen-Prinzip: dieselbe Person schon), zur Probe und zurückgerollt — ein
+        Fehler kostet den Einmalcode nicht (wie im Browser; Runde 4, g3w-web N2).
+        Die Probe läuft nur mit Benutzern; geprüft wird für ``kandidat``."""
         with sitzung(period, db, config) as (s, lauf):
             try:
                 v = lauf.vorbereiten(s)
                 try:
-                    gib_frei(s, v, von)
+                    gib_frei(s, v, kandidat, vier_augen=vier_augen)
                 except FreigabeError as fehler:
                     zeige_befunde(v.befunde)
                     ende(fehler, 1)
@@ -274,8 +346,14 @@ def freigeben(
 
     # mit eingerichteten Benutzern: Rolle freigeber und Einmalcode (Baustein 10)
     benutzer = befehlsrecht_oder_ende(
-        db, config, Recht.STEUER_FREIGEBEN, von, vorab=probe
+        db, config, Recht.STEUER_FREIGEBEN, kandidat, vorab=probe
     )
+    try:
+        person = person_fuer_freigabe(
+            von, vier_augen=vier_augen, benutzer=benutzer.name if benutzer else None
+        )
+    except FreigabeError as fehler:
+        ende(fehler, 1)
     with (
         geprueft_als(benutzer.name if benutzer else None),
         sitzung(period, db, config) as (s, lauf),
@@ -284,20 +362,30 @@ def freigeben(
         zeige_kennziffern(v)
         zeige_befunde(v.befunde)
         try:
-            f = gib_frei(s, v, von)
+            # derselbe Schalter wie für die Person (oben gelesen) — schaltet ihn
+            # jemand dazwischen ein, zählt diese Freigabe ohne Vermerk nicht
+            f = gib_frei(s, v, person, vier_augen=vier_augen)
         except FreigabeError as fehler:
             ende(fehler, 1)
         s.commit()
-    console.print(
-        f"[green]Freigegeben von {escape(f.freigegeben_von)}[/green] am "
-        f"{f.zeitpunkt:%d.%m.%Y %H:%M} — Kz 83 {betrag_de(v.voranmeldung.kz83)} € "
+        stand = stand_der_freigaben(
+            s, Meldeart.USTVA, str(v.zeitraum), ustva_inhalt(v), vier_augen=vier_augen
+        )
+    zusatz = (
+        f" am {f.zeitpunkt:%d.%m.%Y %H:%M} — Kz 83 {betrag_de(v.voranmeldung.kz83)} € "
         f"[dim](Werte-Hash {f.inhalt_hash[:12]}…)[/dim]"
     )
+    if not zeige_freigabe(stand, f.freigegeben_von, zusatz):
+        console.print(
+            "Die zweite Person gibt frei mit: accounti ustva freigeben --period "
+            f"{v.zeitraum}"
+        )
+        return
     console.print(f"Abgeben: accounti ustva uebermitteln --period {v.zeitraum}")
 
 
 def zeige_uebermittlung(u: Uebermittlung, weg_grund: str) -> None:
-    from accounti.anzeige import betrag_de
+    from accounti.anzeige import betrag_de, maskiere
 
     farbe = "green" if u.erfolgreich else "red"
     console.print(f"[{farbe}]{escape(u.ergebnis)}[/{farbe}]")
@@ -311,8 +399,8 @@ def zeige_uebermittlung(u: Uebermittlung, weg_grund: str) -> None:
     ]
     if u.ticket:
         zeilen.append(f"Ticket {u.ticket}")
-    if u.freigegeben_von:
-        zeilen.append(f"freigegeben von {escape(u.freigegeben_von)}")
+    if u.freigegeben_von:  # Namen aus der Datenbank (mit Vier-Augen „A und B“)
+        zeilen.append(f"freigegeben von {escape(maskiere(u.freigegeben_von))}")
     zeilen.append(f"Protokoll Nr. {u.nr} · Datensatz {u.datensatz_hash[:12]}…")
     for zeile in zeilen:
         console.print(f"  {zeile}")
@@ -414,6 +502,7 @@ def uebermitteln(
         ende("--test und --testfall schließen sich aus")
     modus = Modus.PRUEFUNG if test else Modus.TESTFALL if testfall else Modus.ECHT
     with sitzung(period, db, config) as (s, lauf):
+        vier_augen = vier_augen_wirksam(lauf.einstellungen.vier_augen)
         try:
             kontext = kontext_aus(config, lauf.einstellungen)
         except KonfigurationError as fehler:
@@ -444,6 +533,7 @@ def uebermitteln(
                 kontext=kontext,
                 uebermittler=uebermittler,
                 archiv=BelegArchiv(archiv),
+                vier_augen=vier_augen,
             )
         except (uebermittlung.UebermittlungError, ZeitraumError) as fehler:
             ende(fehler, 1)
@@ -552,6 +642,7 @@ def dauerfrist(
     from accounti.elster.dauerfrist import (
         DauerfristError,
         berechne_svz,
+        dauerfrist_stand,
         gib_dauerfrist_frei,
         uebermittle_dauerfrist,
     )
@@ -566,20 +657,58 @@ def dauerfrist(
         ende("--test und --testfall schließen sich aus")
     from accounti.pruefung.person import geprueft_als
 
-    geprueft: str | None = None
-    if freigeben and von:
-        from accounti.auth.cli import befehlsrecht_oder_ende
-        from accounti.models.auth import Recht
-
-        benutzer = befehlsrecht_oder_ende(db, config, Recht.STEUER_FREIGEBEN, von)
-        geprueft = benutzer.name if benutzer is not None else None
     try:
         einstellungen = lade_elster(config)
         buchhaltung = lade_buchhaltung(config)
     except KonfigurationError as fehler:
         ende(fehler)
+    # nur fürs Freigeben und Abgeben (der Hinweis gehört nicht zur Berechnung)
+    vier_augen = (
+        vier_augen_wirksam(einstellungen.vier_augen)
+        if freigeben or uebermitteln
+        else einstellungen.vier_augen
+    )
     summe = _betrag(summe_vorjahr, "--summe-vorjahr")
     vorjahr = _betrag(svz_vorjahr, "--svz-vorjahr")
+    geprueft: str | None = None
+    person = von or ""
+    if freigeben and (von or vier_augen):
+        from accounti.auth.cli import befehlsrecht_oder_ende
+        from accounti.elster.freigabe import person_fuer_freigabe
+        from accounti.models.auth import Recht
+
+        kandidat = kandidat_fuer_freigabe(von, vier_augen)
+
+        def probe() -> None:
+            """Erst Berechnung und Fachlogik (mit Vier-Augen-Prinzip: dieselbe Person
+            schon), zur Probe und zurückgerollt — ein Fehler kostet den Einmalcode
+            nicht (wie ``ustva freigeben``; Prüfung P4c verhalten-5). Geprüft wird für
+            ``kandidat``."""
+            engine, make_session = session_factory(db)
+            init_db(engine)
+            try:
+                with make_session() as s:
+                    try:
+                        svz = berechne_svz(s, jahr, einstellungen, summe, vorjahr)
+                        gib_dauerfrist_frei(s, svz, kandidat, vier_augen=vier_augen)
+                    except DauerfristError as fehler:
+                        ende(fehler)
+                    except FreigabeError as fehler:
+                        ende(fehler, 1)
+                    finally:
+                        s.rollback()
+            finally:
+                engine.dispose()
+
+        # mit eingerichteten Benutzern: Rolle freigeber und Einmalcode (Baustein 10)
+        benutzer = befehlsrecht_oder_ende(
+            db, config, Recht.STEUER_FREIGEBEN, kandidat, vorab=probe
+        )
+        geprueft = benutzer.name if benutzer is not None else None
+        try:
+            person = person_fuer_freigabe(von, vier_augen=vier_augen, benutzer=geprueft)
+        except FreigabeError as fehler:
+            ende(fehler, 1)
     engine, make_session = session_factory(db)
     init_db(engine)
     try:
@@ -604,13 +733,12 @@ def dauerfrist(
                 )
             if freigeben:
                 try:
-                    f = gib_dauerfrist_frei(s, svz, von or "")
+                    f = gib_dauerfrist_frei(s, svz, person, vier_augen=vier_augen)
                 except FreigabeError as fehler:
                     ende(fehler, 1)
                 s.commit()
-                console.print(
-                    f"[green]Freigegeben von {escape(f.freigegeben_von)}[/green]"
-                )
+                stand = dauerfrist_stand(s, svz, vier_augen=vier_augen)
+                zeige_freigabe(stand, f.freigegeben_von)
             if not (uebermitteln or test or testfall):
                 return
             try:
@@ -630,6 +758,7 @@ def dauerfrist(
                     kontext=kontext,
                     uebermittler=uebermittler,
                     archiv=BelegArchiv(archiv),
+                    vier_augen=vier_augen,
                 )
             except uebermittlung.UebermittlungError as fehler:
                 ende(fehler, 1)

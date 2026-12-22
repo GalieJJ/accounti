@@ -178,6 +178,8 @@ KEIN_LADER = {
     "kontenrahmen nur unter mandant (N1)",
     "accounti.einstellungen.pruefung._befunde_fachlich": "Prüfung (P4b, Schritt 13): "
     "zwei Steuernummern (A122), Name der Registry (D21)",
+    "accounti.einstellungen.export.exportiere": "Export (P4c, Schritt 14): wirksame "
+    "Abschnitte als YAML, Geheimfelder nur als ${…}",
 }
 
 

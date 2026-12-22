@@ -104,6 +104,7 @@ def _dfv_lauf(s, svz, archiv, modus=Modus.ECHT, uebermittler=None):
         s, svz, modus=modus, kontext=KONTEXT,
         uebermittler=uebermittler or EricDoppel(), archiv=archiv,
         jetzt=datetime(2026, 2, 2, 9, 0),
+        vier_augen=False,
     )  # fmt: skip
     s.commit()
     return u
@@ -117,7 +118,7 @@ def test_freigeben_uebermitteln_und_posten(make_session, tmp_path):
         svz = berechne_svz(s, 2026, einst)
         with pytest.raises(UebermittlungError, match="nicht freigegeben"):
             _dfv_lauf(s, svz, archiv)
-        gib_dauerfrist_frei(s, svz, "Erika Muster")
+        gib_dauerfrist_frei(s, svz, "Erika Muster", vier_augen=False)
         s.commit()
         with pytest.raises(UebermittlungError, match="Attrappe"):
             _dfv_lauf(s, svz, archiv, uebermittler=AttrappenUebermittler())
@@ -138,15 +139,15 @@ def test_berichtigte_dauerfrist_braucht_eine_eigene_freigabe(make_session, tmp_p
     with make_session() as s:
         vorjahr(s, svz="5000.00")
         svz = berechne_svz(s, 2026, MONATLICH)
-        gib_dauerfrist_frei(s, svz, "Erika Muster")
-        gib_dauerfrist_frei(s, svz, "Erika Muster")
+        gib_dauerfrist_frei(s, svz, "Erika Muster", vier_augen=False)
+        gib_dauerfrist_frei(s, svz, "Erika Muster", vier_augen=False)
         s.commit()
         _dfv_lauf(s, svz, archiv, Modus.PRUEFUNG)
         erste = _dfv_lauf(s, svz, archiv)
         assert erste.erfolgreich and not erste.berichtigt
         with pytest.raises(UebermittlungError, match="freigeben"):
             _dfv_lauf(s, svz, archiv)
-        gib_dauerfrist_frei(s, svz, "Erika Muster")
+        gib_dauerfrist_frei(s, svz, "Erika Muster", vier_augen=False)
         s.commit()
         zweite = _dfv_lauf(s, svz, archiv)
     assert zweite.erfolgreich and zweite.berichtigt

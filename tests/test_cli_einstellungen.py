@@ -1001,6 +1001,9 @@ def test_antrag_bestaetigen_zweite_person(welt, monkeypatch):
     assert "zahlung.vier_augen: true → false" in vor_dem_code
     assert f"Hash: {antrag.inhalt_hash[:12]}" in vor_dem_code
     assert "Antrag 1 bestätigt" in text(r) and "zahlung: Version 1" in text(r)
+    # der bestätigte Antrag ist kein neuer (Probe P4c: „Antrag 1 angelegt — …“)
+    nach_dem_code = r.output.split("Einmalcode für bert")[1]
+    assert "angelegt" not in nach_dem_code and "bestätigen:" not in nach_dem_code
     (v,) = welt.versionen("zahlung")
     assert v.daten["vier_augen"] is False
     assert (v.person, v.quelle, v.antrag_id) == ("anna", "antrag", 1)
@@ -1304,6 +1307,33 @@ def test_antraege_ohne_steuerzeichen_grund_vor_der_aenderung(welt, monkeypatch):
     assert eintrag["antragsteller"] == "eve\x1b[2J"
 
 
+def test_antraege_schwaerzen_wie_verlauf(welt):
+    """Bau-Punkt P4c: Die Zeilen „abschnitt.feld: alt → neu“ eines Antrags
+    schwärzen wie ``verlauf`` (Passwort in der Adresse, geheim klingende Schlüssel)."""
+    connector = {
+        "name": "portal",
+        "typ": "json",
+        "basis_url": "https://jan:Url-Geheim@portal.example/api",
+        "kopfzeilen": {"X-Zugang": "Kopf-Geheim"},
+    }
+    welt.schreibe(MANDANT + ZAHLUNG)
+    _roher_antrag(
+        welt,
+        aenderungen=[
+            {
+                "abschnitt": "belegkanaele",
+                "basis": 0,
+                "daten": {"connectoren": [connector]},
+            }
+        ],
+    )
+    for json_ausgabe in ((), ("--json",)):
+        r = welt.run("einstellungen", "antraege", *json_ausgabe)
+        assert r.exit_code == 0, r.output
+        assert "Url-Geheim" not in r.output and "Kopf-Geheim" not in r.output
+        assert "https://jan:***@portal.example/api" in r.output
+
+
 def test_antrag_bestaetigen_zeigt_maskiert(welt, monkeypatch):
     """Vor der Code-Abfrage steht der Antrag maskiert; bestätigt wird er nicht (der
     Grund hat Steuerzeichen)."""
@@ -1344,6 +1374,76 @@ def test_entschiedener_antrag_ohne_steuerzeichen(welt):
     assert "⁦" not in r.output
     (eintrag,) = json.loads(r.output)
     assert eintrag["entscheidungsgrund"] == "nein\x1b[2J⁦"
+
+
+def test_verlauf_schwaerzt_wie_der_anhang(welt):
+    """Bau-Punkt P4c: ``verlauf`` zeigt alt → neu wie der Anhang der
+    Verfahrensdokumentation — Werte unter Schlüsseln, die nach Geheimnis klingen,
+    und Passwörter in Adressen als ``***`` (Text und ``--json``); ein Mahntext mit
+    Adresse und E-Mail bleibt; Steuer- und Bidi-Zeichen sichtbar maskiert."""
+    from accounti.db.repo_einstellungen import fuege_version_an
+
+    mahntext = "Fragen (siehe https://firma.example): buchhaltung@firma.example"
+    with welt.fabrik() as s:
+        fuege_version_an(
+            s,
+            "belegkanaele",
+            {
+                "connectoren": [
+                    {
+                        "name": "portal",
+                        "typ": "json",
+                        "basis_url": "https://jan:Url-Geheim@portal.example/api"
+                        "?token=Tok-Geheim&seite=1",
+                        "kopfzeilen": {
+                            "X-Zugang": "Kopf-Geheim",
+                            "Authorization": "Bearer Auth-Geheim",
+                        },
+                    }
+                ]
+            },
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        fuege_version_an(
+            s,
+            "versand",
+            {"smtp": {"host": "smtp.example", "zugang_token": "Pfad-Geheim"}},
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        fuege_version_an(
+            s,
+            "mahnwesen",
+            {"stufen": [{"name": "E‮X", "ab_tagen": 5, "text": mahntext}]},
+            person="jan",
+            grund="Probe",
+            quelle="cli",
+        )
+        s.commit()
+    geheim = ("Url-Geheim", "Tok-Geheim", "Kopf-Geheim", "Auth-Geheim", "Pfad-Geheim")
+    for abschnitt in ("belegkanaele", "versand", "mahnwesen"):
+        for json_ausgabe in ((), ("--json",)):
+            r = welt.run("einstellungen", "verlauf", abschnitt, *json_ausgabe, roh=True)
+            assert r.exit_code == 0, r.output
+            _ohne_steuerzeichen(r.output)
+            for wert in geheim:
+                assert wert not in r.output, (abschnitt, wert)
+    r = welt.run("einstellungen", "verlauf", "belegkanaele")
+    assert "https://jan:***@portal.example/api?token=***&seite=1" in r.output
+    assert '"X-Zugang": "***"' in r.output and '"Authorization": "***"' in r.output
+    r = welt.run("einstellungen", "verlauf", "versand", "--json")
+    (version,) = json.loads(r.output)
+    felder = {a["feld"]: a["neu"] for a in version["aenderungen"]}
+    assert felder == {"smtp.host": "smtp.example", "smtp.zugang_token": "***"}
+    r = welt.run("einstellungen", "verlauf", "mahnwesen")
+    assert mahntext in r.output and "E\\u202eX" in r.output
+    r = welt.run("einstellungen", "verlauf", "mahnwesen", "--json")
+    (version,) = json.loads(r.output)
+    (stufe,) = version["aenderungen"][0]["neu"]
+    assert stufe["text"] == mahntext and stufe["name"] == "E‮X"
 
 
 def test_verlauf_herkunft_und_geheimnisse_ohne_steuerzeichen(welt):
@@ -1739,6 +1839,103 @@ def test_pruefen_exit_code(welt):
     assert {"stufe": "fehler", "abschnitt": "mandant"}.items() <= befunde[0].items()
     for wert in ("DE89370400440532013000", "Erika", "Muster GmbH"):
         assert wert not in r.output
+
+
+def test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen(welt, monkeypatch):
+    """A125: Mit zwei aktiven Freigebern und ohne ``elster.vier_augen`` schlägt
+    ``pruefen`` den Schalter vor (Hinweis, Exit 0) — nicht mit nur einem."""
+    setze_schluessel(monkeypatch)
+    welt.person("anna", Rolle.FREIGEBER)
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Vier-Augen" not in r.output
+    welt.person("bert", Rolle.FREIGEBER)
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    assert "Hinweis elster: Vier-Augen für Steuermeldungen einschalten?" in text(r)
+    welt.schreibe(MANDANT + "elster:\n  vier_augen: true\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0 and "Vier-Augen" not in r.output
+    # Nachprüfung P4c, Einordnung b): nur aus der Datei — ein Hinweis, kein Fehler
+    assert (
+        "Hinweis elster: elster.vier_augen kommt nur aus der Konfiguration — ohne "
+        "Registry oder ohne eingerichtete Benutzer kann eine eigene --config ihn "
+        "übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen "
+        "true --grund …"
+    ) in " ".join(click.unstyle(r.output).split())
+
+
+def test_pruefen_nennt_bei_quelle_datei_den_passenden_weg(welt, monkeypatch):
+    """Nachprüfung der Nachbesserung (Runde 3), r3-n3: Legt ``einstellungen.quelle:
+    datei`` alles fest, gibt es keine Liste ``festgelegt`` — der Hinweis nennt
+    ``quelle`` als Weg, ``setzen`` scheitert vorher (Exit 1), danach nicht; mit der
+    Festlegung zurück ist der Hinweis weg."""
+    setze_schluessel(monkeypatch)
+    datei = MANDANT + "elster:\n  vier_augen: true\n"
+    welt.schreibe(datei + "einstellungen:\n  quelle: datei\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0, r.output
+    ausgabe = " ".join(click.unstyle(r.output).split())
+    assert (
+        "true --grund … (dafür einstellungen.quelle: datei vorübergehend aus der "
+        "Datei nehmen — das gibt alle Abschnitte frei)"
+    ) in ausgabe
+    assert "einstellungen.festgelegt" not in ausgabe
+    r = welt.run(
+        "einstellungen", "setzen", "elster.vier_augen", "true", "--grund", "Probe"
+    )
+    assert r.exit_code == 1
+    assert "in der Datei festgelegt" in " ".join(click.unstyle(r.output).split())
+    welt.schreibe(datei)
+    r = welt.run(
+        "einstellungen", "setzen", "elster.vier_augen", "true", "--grund", "Probe"
+    )
+    assert r.exit_code == 0, r.output
+    welt.schreibe(datei + "einstellungen:\n  quelle: datei\n")
+    r = welt.run("einstellungen", "pruefen")
+    assert r.exit_code == 0 and "kommt nur aus der Konfiguration" not in r.output
+
+
+SYSTEM_NICHT_LESBAR = (
+    "Hinweis elster: Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft"
+)
+
+
+@pytest.mark.parametrize(
+    "system",
+    [
+        "kaputt",
+        "postgresql://h:keinport/db",
+        "postgresql+psycopg://u:Sys-Geheim-4711@127.0.0.1:1/system",
+        "sqlite:///{ordner}/fehlt/sys.db",
+        "sqlite:///{ordner}/neu-sys.db",
+    ],
+    ids=["ungueltig", "port", "unerreichbar", "ohne_verzeichnis", "nicht_vorhanden"],
+)
+def test_pruefen_ohne_lesbare_systemdatenbank(welt, monkeypatch, system):
+    """Prüfung P4c verhalten-3: Ist die Systemdatenbank ungültig, unerreichbar oder
+    nicht vorhanden, endet ``pruefen`` nicht mit Traceback (wie vor P4c: Exit 0 mit
+    Befunden) — ein Hinweis ohne Adresse und Passwort sagt, dass die
+    Vier-Augen-Empfehlung nicht geprüft ist. Eine fehlende SQLite-Datei legt
+    ``pruefen`` nicht an."""
+    system = system.format(ordner=welt.ordner)
+    monkeypatch.setenv("ACCOUNTI_SYSTEM_DB", system)
+    for umgebung in ({}, {"GITHUB_ACTIONS": "true"}):
+        r = welt.run("einstellungen", "pruefen", env=umgebung)
+        assert r.exit_code == 0, r.output
+        ausgabe = click.unstyle(r.output)
+        assert SYSTEM_NICHT_LESBAR in " ".join(ausgabe.split())
+        assert "Traceback" not in ausgabe and "Sys-Geheim" not in ausgabe
+        assert system not in ausgabe and "127.0.0.1" not in ausgabe
+    r = welt.run("einstellungen", "pruefen", "--json")
+    assert r.exit_code == 0, r.output
+    assert {
+        "stufe": "hinweis",
+        "abschnitt": "elster",
+        "text": SYSTEM_NICHT_LESBAR.removeprefix("Hinweis elster: "),
+    } in json.loads(r.output)
+    assert not (welt.ordner / "neu-sys.db").exists()
+    assert not (welt.ordner / "fehlt").exists()
 
 
 def test_pruefen_geheimnis_nicht_entschluesselbar(welt, monkeypatch):

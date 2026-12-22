@@ -354,17 +354,69 @@ Abschnitte ohne Angabe (z.B. Datensicherung) ergänzt der Betrieb.
 
 Gliederung: 1 Allgemeine Beschreibung, 2 Anwenderdokumentation (Belegeingang, Bankumsätze,
 Kontierung, Freigabe/Korrektur/Storno, Prüfregeln, Festschreibung und Abschluss, Steuer
-und Export), 3 Technische Systemdokumentation, 4 Betriebsdokumentation, Änderungshistorie.
-Jede erzeugte Fassung steht mit ihrem Prüfwert im Journal.
+und Export), 3 Technische Systemdokumentation, 4 Betriebsdokumentation, Änderungshistorie,
+Anhang „Änderungen der Einstellungen“. Jede erzeugte Fassung steht mit ihrem Prüfwert und
+ihrem Stichtag im Journal; die Änderungshistorie nennt beides. Unter der Software nennt das
+Dokument je Abschnitt der Einstellungen die Quelle („mandant: Datenbank v2 vom 21.12.2026
+(erika) · buchhaltung: Standard · …“), bei der Freigabe stehen das Vier-Augen-Prinzip für
+Zahlungsläufe und für Steuermeldungen (`elster.vier_augen`, ja/nein). Jeder Freitext aus
+Konfiguration, Datenbank und Aufruf — Namen und Gründe, Postfach, Webhook und Connector,
+Bankkonten, Regeln, KI-Modell, Eskalation, Pfade, Fehlertexte — steht maskiert:
+Zeilenumbruch, Steuer- und Bidi-Zeichen als Escape (`\n`, `\x1b`, `\u202e`), sodass kein Wert
+eine eigene Zeile oder im PDF eine Überschrift beginnt.
 
 1. Nach jeder Änderung der Einrichtung neu erzeugen.
 2. Die Abschnitte ergänzen, die nur der Betrieb kennt (Datensicherung, Zuständigkeiten,
    internes Kontrollsystem, Belegablage auf Papier).
 3. Fassungen aufbewahren (10 Jahre, § 147 AO).
 
-Eine Verfahrensdokumentation **zum Stichtag** (Stand der Einstellungen an einem früheren
-Tag) ist mit Baustein 10c Paket P4c **geplant**; den Verlauf der Einstellungen zeigt bis dahin
-`accounti einstellungen verlauf ABSCHNITT`
+### Zum Stichtag
+
+Für eine Außenprüfung zählt, wie das Verfahren **damals** eingerichtet war (GoBD Rz. 151 ff.,
+Rz. 154: Änderungen nachvollziehbar). `--stichtag` beschreibt die Einstellungen, wie sie am Ende
+dieses Tages galten (Standard: heute):
+
+```bash
+accounti verfahrensdoku --stichtag 2026-06-30 --ausgabe vd-2026-06-30.md
+```
+
+- Die Einstellungen kommen aus den Versionen der Datenbank bis zum Stichtag; ein Abschnitt
+  ohne Version bis dahin steht so, wie ihn die Datei heute hat. Ebenso ein Abschnitt, den die
+  Datei heute festlegt (`einstellungen.quelle: datei` bzw. `festgelegt`) — seit wann, hält
+  accounti nicht fest. Lag für ihn zum Stichtag eine Version vor, sagt das die Quelle je
+  Abschnitt („mandant: heute in der Datei festgelegt — zum Stichtag lag Datenbank-Version 1
+  vor (siehe Anhang)“), und der Kopf nennt ihn.
+- Der **Anhang „Änderungen der Einstellungen“** listet jede Änderung bis zum Stichtag: Datum,
+  Abschnitt mit Version, Feld, alt → neu, Person, Grund, Quelle (`cli`, `antrag`, …) und
+  Antrag. Geänderte Standards des Programms (nach einem Update) stehen als „Standard
+  (Programmstand)“, der erste festgehaltene Stand der Standards als eine Zeile darunter.
+  Geheimnisse stehen nie darin, Zugangsdaten in Adressen und Werte unter Schlüsseln, die nach
+  Geheimnis klingen, als `***`; Namen und Gründe mit Steuerzeichen erscheinen maskiert.
+- Liegt der Stichtag vor heute, sagt der Kopf des Dokuments, was nach **heutigem** Stand
+  beschrieben ist: Benutzer, Rollen, Mengen, Bankkonten, gelernte Regeln, Festschreibungen
+  und Journal sowie Abschnitte aus der Datei und die Regeldatei (sie haben keinen eigenen
+  Verlauf).
+- Einen nachvollziehbaren Ausgangsstand hält `accounti einstellungen uebernehmen --aus-datei
+  --grund "Ausgangsstand"` fest — ab dann kennt der Verlauf jeden Wert.
+
+Ausschnitt aus dem Probelauf (Stichtag gestern, die Umfirmierung erst heute):
+
+```text
+# Verfahrensdokumentation — Galerie Probe GmbH
+> **Stichtag 20.12.2026, erzeugt am 21.12.2026:** Einstellungen zum Stichtag; Benutzer, Rollen und Mengenangaben nach heutigem Stand der Datenbank — …
+- **Einstellungen (Quelle je Abschnitt):** mandant: Datei · buchhaltung: Standard · …
+```
+
+und zum heutigen Tag im Anhang:
+
+```text
+| 21.12.2026 12:34 | mandant v2 | name | "Galerie Probe GmbH" → "Galerie Probe Neu GmbH" | erika | Umfirmierung | cli | — |
+| 21.12.2026 12:35 | elster v3 | vier_augen | true → false | anna | Urlaub | antrag | Antrag 1 |
+```
+
+Ein Stichtag in der Zukunft endet mit Exit 1 („Stichtag … liegt in der Zukunft — die
+Verfahrensdokumentation beschreibt einen Stand, der schon gilt …“), ohne Datei. Den Verlauf
+eines Abschnitts zeigt auch `accounti einstellungen verlauf ABSCHNITT`
 ([Kapitel 2](02-einrichtung.md#verlauf-und-sperren)).
 
 ## Jahresabschluss
@@ -633,7 +685,13 @@ Nur lesen bzw. nicht an eine Rolle gebunden: `anlagen tabelle|liste|plan|spiegel
 - Das Kassenbuch ist kein Kassensystem mit TSE.
 - Anlagen, Periodenabschluss, SuSa, Kontenblätter und EÜR im Browser sind geplant, auf
   `main` nur in der CLI.
-- Verfahrensdokumentation zum Stichtag: geplant (P4c).
+- Die Verfahrensdokumentation zum Stichtag kennt den früheren Stand nur für Einstellungen in
+  der Datenbank; Benutzer, Rollen, die Datei und die Regeldatei beschreibt sie nach heutigem
+  Stand (der Kopf des Dokuments sagt es) — auch einen Abschnitt, den die Datei heute
+  festlegt, wenn zum Stichtag eine Version vorlag (gekennzeichnet).
+- In der Markdown-Fassung der Verfahrensdokumentation bleiben Markdown- und HTML-Zeichen aus
+  Freitexten stehen (nur Zeilenumbruch, Steuer- und Bidi-Zeichen werden maskiert); ob ein
+  Betrachter daraus Links oder HTML macht, hängt vom Werkzeug ab. Das PDF setzt sie als Text.
 
 ## Häufige Fehler
 
@@ -648,5 +706,7 @@ Nur lesen bzw. nicht an eine Rolle gebunden: `anlagen tabelle|liste|plan|spiegel
 | `periode schliessen` lehnt wegen ungebuchter Umsätze ab | Umsätze erst kontieren und freigeben; nur bewusst mit `--trotzdem`. |
 | `periode schliessen` endet mit Exit 1, ein Lauf läuft | Laufsperre: Ein `bank lauf` oder `classify` bucht gerade in derselben Datenbank — warten und wiederholen. |
 | `journal pruefen` meldet „ohne Eintrag“ nach einem Update | `journal uebernehmen` fehlt ([Betrieb › Upgrades](../betrieb.md#upgrades)). |
+| `Stichtag … liegt in der Zukunft — …` | `verfahrensdoku --stichtag` höchstens heute. |
+| `--stichtag: '…' ist kein Datum (JJJJ-MM-TT oder TT.MM.JJJJ)` | Datum als `2026-06-30` oder `30.06.2026`. |
 | `kasse buchen` abgelehnt | Der Bestand würde negativ: fehlende Einnahme oder Einlage zuerst erfassen. |
 | `abschluss pruefen` meldet Bank, Kasse und Anlagen beim abweichenden Wirtschaftsjahr | Eröffnungssalden des Jahres fehlen: `abschluss eroeffnung --jahr <Jahr>` je Bestandskonto. |

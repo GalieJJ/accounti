@@ -116,6 +116,16 @@ class ElsterEinstellungen(Periodenmodell):
     finanzamt: Finanzamt = Field(default_factory=Finanzamt)
     hersteller_id: str | None = Field(default=None, description="eigene, für Kz09")
     produkt_name: str = "accounti"
+    # Vier-Augen-Prinzip für Steuermeldungen (Baustein 10c P4c, A125): USt-VA und
+    # Dauerfristantrag brauchen zwei Freigaben derselben Werte von zwei Personen;
+    # einschalten K2 (nur mit zwei Berechtigten), ausschalten bei „an“ K3
+    vier_augen: bool = Field(
+        default=False,
+        description=(
+            "zwei verschiedene Personen (angemeldet bzw. per Einmalcode bestätigt) "
+            "geben USt-VA und Dauerfristantrag frei"
+        ),
+    )
     uebermittler: Literal["eric", "attrappe"] = "eric"
     eric: Betriebsfeld[EricEinstellungen] = Field(default_factory=EricEinstellungen)
     abweichung_prozent: Decimal = Decimal("50")

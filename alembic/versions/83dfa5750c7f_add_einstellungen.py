@@ -126,8 +126,9 @@ def downgrade() -> None:
             'Downgrade abgebrochen: Einstellungen in der Datenbank '
             f'({", ".join(mit_zeilen)}) — Versionen, Anträge und Geheimnisse sind '
             'Organisationsunterlagen (§ 147 AO) und gingen verloren; vorher '
-            'accounti sicherung erstellen, danach nur in einer leeren Datenbank '
-            'zurückgehen; nichts geändert'
+            'accounti sicherung erstellen (die wirksamen Werte als Datei: accounti '
+            'einstellungen export --ziel DATEI), danach nur in einer leeren '
+            'Datenbank zurückgehen; nichts geändert'
         )
     for sql in entferne_sql('einstellungen', bind.dialect.name):
         op.execute(sql)

@@ -735,6 +735,32 @@ def mit_quelle(
 
 
 @contextmanager
+def zum_stichtag(quelle: Quelle, stichtag: datetime) -> Iterator[Stand]:
+    """Ein eigener Stand für den Block: ``quelle`` mit den Versionen bis ``stichtag``
+    (Verfahrensdokumentation, A51, N2) — mit den Grenzen des umgebenden Stands
+    (Konfiguration der gebundenen Gesellschaft, fremde Konfigurationen, Kürzel, schon
+    angeheftete Dateien), damit der Stichtag keinen Schutz des Befehls aufhebt (D5)."""
+    basis = _STAND.get()
+    wurzel = basis._wurzel() if basis is not None else None
+    stand = Stand(stichtag=stichtag)
+    if wurzel is not None:
+        stand.web = wurzel.web
+        stand.fremde_pfade = wurzel.fremde_pfade
+        stand.dateien = wurzel.dateien
+    stand.binde(
+        quelle,
+        wurzel.konfiguration if wurzel is not None else None,
+        streng=wurzel.streng if wurzel is not None else False,
+        kuerzel=wurzel.kuerzel if wurzel is not None else None,
+    )
+    token = _STAND.set(stand)
+    try:
+        yield stand
+    finally:
+        _STAND.reset(token)
+
+
+@contextmanager
 def ueberlagert(abschnitte: Mapping[str, Mapping[str, Any]]) -> Iterator[None]:
     """Im Block wirken ``abschnitte`` wie Versionen (mit Betriebs- und
     Platzhalterfeldern der Datei darüber) — für die Validierung über die Lader."""
@@ -1056,6 +1082,19 @@ def lies_abschnitt(pfad: str | Path, name: str) -> dict[str, Any]:
     return copy.deepcopy(_wirksam(pfad, name)[0])
 
 
+def datenbank_version(name: str) -> dict[str, Any] | None:
+    """Daten der jüngsten Version von ``name`` im Schnappschuss des Stands (eine
+    Kopie) — auch wenn eine Datei den Abschnitt festlegt (``einstellungen.quelle:
+    datei``, ``festgelegt``); ``None`` ohne Stand bzw. ohne Version. Für Kontrollen, die
+    eine Konfiguration nur verschärfen darf (``elster.vier_augen``, Prüfung P4c
+    sicher-1). Ist die Datenbank nicht lesbar: ``EinstellungenNichtLesbar``."""
+    stand = _STAND.get()
+    if stand is None:
+        return None
+    zeile = stand.schnappschuss().versionen.get(name)
+    return copy.deepcopy(zeile.daten) if zeile is not None else None
+
+
 def quelle_vorhanden(pfad: str | Path, name: str) -> bool:
     """Gibt es den Abschnitt in der Datei oder als Version bzw. Überlagerung? Sonst
     melden Lader wie bisher „Vorlage kopieren“ (D25)."""
@@ -1093,11 +1132,17 @@ def datei_abschnitt(pfad: str | Path, name: str) -> dict[str, Any] | None:
     return copy.deepcopy(eigen)
 
 
+def festlegung(pfad: str | Path) -> tuple[bool, frozenset[str]]:
+    """(``einstellungen.quelle: datei``?, ``einstellungen.festgelegt``) der Datei, wie
+    der Stand sie sieht — ``KonfigurationError``, wenn der Abschnitt ungültig ist."""
+    pfad = Path(pfad)
+    return _festlegung(_datei(_STAND.get(), pfad), pfad)
+
+
 def festgelegt(pfad: str | Path, name: str) -> bool:
     """Ist der Abschnitt in der Datei festgelegt (``quelle: datei`` bzw.
     ``festgelegt``)?"""
-    pfad = Path(pfad)
-    nur_datei, liste = _festlegung(_datei(_STAND.get(), pfad), pfad)
+    nur_datei, liste = festlegung(pfad)
     return nur_datei or name in liste
 
 

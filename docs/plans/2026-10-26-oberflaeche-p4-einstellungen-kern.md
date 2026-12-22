@@ -289,6 +289,195 @@ stehen hier und an den Schritten. Die Arbeit läuft in drei Abschnitten nacheina
     gefunden und behoben (acf76d7): Die Antragszeile lautete seit 2e609a0 „bestätigt von eine
     zweite Person …“, jetzt „bestätigt durch eine zweite Person mit Recht …“ (Test zuerst rot).
 
+## Umsetzung P4c — Stand und Abweichungen von `main`
+
+Abgezweigt als `feat/oberflaeche-p4c-vier-augen-export-stichtag` von `main` c5280d1 (P4b =
+#44). Wo `main` vom Plan abweicht, gilt `main`; die Stellen stehen hier und an den Schritten.
+
+- **Schritt 11 — Vier-Augen für Steuermeldungen** (132bf52, b73e58d, 3f4282d; Einzelheiten
+  unter Schritt 11 „Umgesetzt (P4c)“):
+  - `main` hatte die Regeln aus Schritt 9 schon (K2/K3, Lockerungen, „Kein Aussperren“ mit dem
+    Text aus A125 in `dienst._pruefe_aussperren`); es fehlte nur das Feld. Mit ihm ist
+    `stufen.NOCH_OHNE_FELD` leer, der Schalter meldepflichtig (A60) und im Golden-Test ein
+    neues Feld mit Standard.
+  - **Abweichungen von der Schnittstelle:** `vier_augen` ohne Standard (Pflicht-Schlüsselwort)
+    in allen Freigabe- und Abgabefunktionen; `stand_der_freigaben(…, *, vier_augen)`;
+    zusätzlich `unverbrauchte`, `person_fuer_freigabe` (in `elster.freigabe`) und
+    `dauerfrist_stand`.
+  - **Ergänzung:** Mit Schalter zählen nur Freigaben mit Vermerk in `hinweise` (keine
+    Migration) — eine ältere Freigabe mit frei gewähltem `--von` ist keine Person.
+  - **Auslegung D13/A125:** Mit Benutzern zählt der per Einmalcode bestätigte Benutzer, nicht
+    der Anmeldename des Rechners (anders als `zahlung.vier_augen`); ein abweichendes `--von`
+    ist nur ohne Benutzer ein Fehler.
+  - **Verbrauch (D19, N15)** gilt mit und ohne Schalter; CHANGELOG „Geändert“ kommt mit den
+    Doku-Bausteinen von P4c.
+  - **Erledigt mit Schritt 15 bzw. 17:** die Zeile „Steuermeldungen: Vier-Augen-Prinzip
+    ja/nein“ in der Verfahrensdokumentation mit `::test_verfahrensdoku_nennt_den_schalter`
+    (a2139d6); die Doku-Bausteine (3e93fff, Handbuch 958dbca).
+  - **Offen:** der Hinweis „schon freigegeben (von X), noch nicht abgegeben“ in
+    `pruefung/perioden.py` und die Anzeige „1 von 2 Freigaben“ (A13, A120, A126) zeigen die
+    zweite Person noch nicht (P2/P5, Daten über `stand_der_freigaben`). **Erledigt nach der
+    gegnerischen Prüfung P4c:** `ustva dauerfrist --freigeben` hat eine Fachprobe vor dem
+    Einmalcode (verhalten-5, 7e7bc60); `elster protokoll` zeigt „frei: …“ maskiert (Bau-Punkt,
+    28e3724).
+- **Schritt 13 — Vier-Augen-Empfehlung** in `einstellungen pruefen` (a54776e): wie geplant,
+  `pruefe_alles` bekommt die Zählung der Berechtigten. Seit der Nachprüfung der Nachbesserung
+  liest sie den wirksamen Schalter (c59931a), und ein Hinweis meldet `elster.vier_augen` nur
+  aus der Konfiguration (b2c1ba3).
+- **Schritt 14 — Export und Rundlauf** (abe84aa, 6b1fbf1, f3a52c5, bcf83ee, a91a61e;
+  Einzelheiten unter Schritt 14 „Umgesetzt (P4c)“):
+  - `gesellschaften` ist auf `main` `systemdatenbank` + `eintraege` (Zuordnung), keine Liste;
+    beide Adressen gehen durch `ohne_passwort`.
+  - **Ergänzungen (fail-closed):** ~~`ohne_passwort` schwärzt bis zum letzten „@“ und
+    `password=` der Abfrage~~ **berichtigt nach der gegnerischen Prüfung P4c** (verhalten-2,
+    sicher-3, 5c1bf42): `ohne_passwort` schwärzt nur das Passwort der Zugangsdaten und
+    Passwort-Parameter der Abfrage einer Adresse, in Freitext nur `schema://benutzer:passwort@`
+    (gilt überall, wo es angezeigt wird); der Export macht auch Werte unter Schlüsseln, die
+    nach Geheimnis klingen, und Token-Parameter jeder Adresse zu Platzhaltern bzw. `***`;
+    Klartext in einem Geheimfeld der Datei wird Platzhalter (seit sicher-2, 4a21ac6, auch
+    Klartext neben einem `${VAR}`); `elster.pin` und `einrichtung` stehen nur als Kommentar da.
+  - `--ziel` schreibt `0600` (neu mit `O_EXCL`, ersetzt atomar); Meldungen auf stderr.
+  - G-N5: Downgrade-Meldung nennt `accounti einstellungen export --ziel DATEI`.
+  - Doku-Bausteine zu `export` mit Schritt 17 (3e93fff, 958dbca).
+- **Schritt 15 — Verfahrensdokumentation zum Stichtag** (a2139d6; Einzelheiten unter Schritt
+  15 „Umgesetzt (P4c)“):
+  - Die Quelle ist immer die Bindung der Sitzung (nicht „`db_url` oder Bindung“; seit der
+    gegnerischen Prüfung P4c, 6e94ecd, auch das Datenbanksystem); der Stichtag gilt über
+    `leser.zum_stichtag` mit den Grenzen des umgebenden Stands (D5).
+  - Ein Stichtag in der Zukunft wird abgewiesen (CLI Exit 1); vor jeder Buchung ist er erlaubt.
+  - Der Ausgangsstand der Standards steht als eine Zeile, spätere Standardänderungen als
+    Tabellenzeilen „Standard (Programmstand)“; Werte im Anhang geschwärzt
+    (`export.geschwaerzt`, `klingt_geheim`, `ohne_zugang` — neu und öffentlich in `export.py`).
+  - Fassung mit Stichtag im Journal, Spalte „Stichtag“ in der Änderungshistorie; Namen in
+    Rollen-, Freigeber-, Perioden- und Regeltabellen maskiert (Ergänzung; nach der
+    gegnerischen Prüfung P4c auch Feldnamen im Anhang und die Kopfdaten in Abschnitt 1).
+- **Schritt 17 — Doku und Probe** (3e93fff, 958dbca, 58fc0c5): Doku-Bausteine P4c und
+  Benutzerhandbuch; Probe ohne Docker auf einer Scratch-Datenbank; dabei `antraege
+  bestaetigen` berichtigt (meldete den bestätigten Antrag als „angelegt“). Einzelheiten unter
+  Schritt 17 „Stand P4c“.
+- **Schritt 17 — Protokoll** (2bf0fee): `test_vier_augen_steuer_ohne_werte_im_protokoll`;
+  `export` (6b1fbf1) im `test_einstellungen_ohne_werte_im_protokoll` (stdout, `--ziel`,
+  abgewiesenes Ziel).
+- **Nachbau nach der Vollständigkeitsprüfung** (Branch gegen diesen Plan, eine Lücke):
+  - (1) **Meldepflichtig in der Doku** (Schritt 11/17) — `docs/betrieb.md`, Glossar und die
+    Grenzen in Kapitel 2 zählten die meldepflichtigen Felder ohne `elster.vier_augen` auf.
+    Behoben mit Test (701ee62):
+    `test_einstellungen_inventar.py::test_doku_nennt_jedes_meldepflichtige_feld` war gegen
+    den Stand adf0ff4 an genau diesen drei Stellen rot (die Grenzen auch ohne IBAN des
+    Finanzamts und Auftraggeber); Mutationsprobe 5 von 5 rot. Zusätzlich (18808a4) Kapitel 8
+    im Abschnitt `elster` und der CHANGELOG-Eintrag zum Vier-Augen-Prinzip.
+- **Behebungen nach der gegnerischen Prüfung P4c** (21.12.2026, Befunde im Abschnitt
+  „Gegnerische Prüfung P4c“; Basis ab15fff, vier Gruppen: Vier-Augen, Schwärzung/Export/
+  `pruefen`, Verfahrensdokumentation, Doku; jede Behebung testgetrieben, reine Testlücken mit
+  Mutationsnachweis). Abweichungen und Ergänzungen gegenüber den Schritten:
+  - **`elster.vier_augen` nur verschärfbar** (sicher-1 = verhalten-1 = fach-1, erste Linie
+    4f94fb6, Folge cfc6110): neu `leser.datenbank_version(name)` (Daten der jüngsten Version
+    im Schnappschuss, auch wenn die Datei den Abschnitt festlegt; `None` ohne Stand bzw.
+    Version) und in `elster/freigabe.py` `Schalter(an, hinweis)` mit
+    `wirksamer_schalter(geladen)`: an, wenn der geladene Stand ODER die Datenbank-Version ihn
+    einschaltet (was in der Version kein klares Aus ist, gilt als an; ist sie nicht lesbar,
+    an mit `SCHALTER_NICHT_LESBAR`, ohne Fehlertext). Genutzt in `ustva freigeben`
+    (`lies_vier_augen`), `uebermitteln`, `dauerfrist` (nur mit `--freigeben` bzw.
+    `--uebermitteln`; `befehle/ustva.vier_augen_wirksam` druckt den Hinweis
+    `SCHALTER_AUS_DATENBANK` bzw. `SCHALTER_NICHT_LESBAR` gelb), in der Browser-Freigabe
+    (kommt er nur aus der Datenbank-Version, eigener Text „… das Vier-Augen-Prinzip
+    (Datenbank-Version, die Konfiguration kann es nur einschalten) verlangt eine zweite
+    Person.“, mit `i18n/en.yaml`) und in der Zeile der Verfahrensdokumentation.
+    **Abweichung vom Vorschlag „`_pruefe_registry` in der Abgabe“:** Die Gegenprüfung zeigte
+    die Umgehung auch ohne Registry, nur mit `--db` und eigener `--config`; geschützt ist der
+    Schalter deshalb durch Datenbank-ODER-Datei (wie `auth.cli.streng`), nicht durch die
+    Registry. Im Commit 4f94fb6 fehlt die Leerzeile nach dem Betreff (ohne Folgen beim
+    Squash-Merge).
+  - **Erste Freigabe unter dem Schalter trägt nie allein** (zweite Linie, ae9b88b):
+    `offene_freigabe` prüft auch ohne Schalter — hat die jüngste unverbrauchte Freigabe
+    derselben Werte den Vermerk `vier_augen:`, zählt sie wie mit Schalter, sonst
+    `FreigabeError` „… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person
+    muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben“ (`NUR_ERSTE`,
+    ohne Namen). Zwei Personen unter dem Schalter tragen auch ausgeschaltet („A und B“); eine
+    neue Freigabe nach dem Abschalten (ohne Vermerk, dann die jüngste) trägt. D19 unverändert.
+  - **Tests:** neu `tests/test_elster_vier_augen_schalter.py` (Registry mit chef und vize,
+    Datenbank-Version per `einstellungen setzen`, eigene `--config` mit `quelle: datei` bzw.
+    `festgelegt: [elster]` und `vier_augen: false` → Abgabe und Dauerfristantrag verweigert,
+    nichts gesendet, keine Zahllast; ohne Registry, mit und ohne Benutzer; Gegenprobe: die
+    Datei schaltet ein, auch wenn die Version aus sagt; Browser; Verfahrensdokumentation;
+    Einheitstests des Schalters), in `test_elster_vier_augen.py`
+    `::test_erste_freigabe_unter_dem_schalter_traegt_nie_allein`,
+    `::test_zwei_personen_unter_dem_schalter_tragen_auch_ausgeschaltet`,
+    `::test_dauerfrist_erste_freigabe_traegt_nie_allein`. Mutation je Linie rot
+    (`wirksamer_schalter` gibt nur den geladenen Wert: 12 Tests; `uebermitteln` bzw.
+    `dauerfrist` ohne den Schalter: 4 bzw. 2; zweite Linie entfernt: 3) — die zweite Linie
+    verdeckt die erste nicht.
+  - **`dauerfrist --freigeben` mit Fachprobe vor dem Code** (verhalten-5, 7e7bc60):
+    `befehlsrecht_oder_ende(…, vorab=probe)` rechnet `berechne_svz` und
+    `gib_dauerfrist_frei` für den Kandidaten in einer eigenen, zurückgerollten Sitzung;
+    `--summe-vorjahr`/`--svz-vorjahr` werden dafür vor der Rechteprüfung gelesen
+    (`::test_dauerfrist_zweite_freigabe_kostet_den_code_nicht`).
+  - **`elster protokoll`** (Bau-Punkt, 28e3724): „frei: …“ über `maskiere`
+    (`::test_protokoll_namen_maskiert`).
+  - **Schwärzung nur des Passworts** (verhalten-2, sicher-3, 5c1bf42):
+    `kontext.ohne_passwort(adresse, *, platzhalter, abfrage)` — ist der ganze Wert eine
+    Adresse (Schema am Anfang, ~~kein Leerraum~~ seit der Gegenprüfung der Behebung, code-n1:
+    Leerraum höchstens an den Enden oder in Benutzer und Passwort, außer der Wert liest sich
+    wie ein Satz — `kontext._ganze_adresse`), nur das Passwort der Zugangsdaten und
+    Abfrageparameter, deren Schlüssel %-dekodiert und ohne Groß-/Kleinschreibung in
+    `PASSWORT_ABFRAGE` (`password`, `passwort`, `passwd`, `pwd`, `sslpassword`) bzw.
+    `abfrage` steht; in Freitext nur `schema://benutzer:passwort@`. Die Zugangsdaten enden in
+    derselben Lesart wie `rechner_der_adresse` (neu `protokoll.ende_der_zugangsdaten`).
+    **Abweichung vom Vorschlag `netloc.rpartition('@')`** (fail-closed): Ein Passwort mit
+    unkodiertem `#`, `?` oder `/` bliebe mit `urlsplit` ganz stehen; bei zwei Lesarten gilt
+    die längere. `export._GEHEIME_ABFRAGE` ist eine Menge von Schlüsseln; der Hinweis
+    „Passwort als *** geschwärzt“ kommt nur, wenn sich der Wert ändert.
+  - **Export: nur reine Platzhalter, mehr Geheimnamen** (sicher-2, 4a21ac6): siehe Schritt 14.
+  - **Grenzen der Datei im Export-Kopf** (fach-2, 7468937): siehe Schritt 14.
+  - **`pruefen` ohne lesbare Systemdatenbank** (verhalten-3, 628a194): siehe Schritt 13.
+  - **`verlauf` und `antraege` geschwärzt** (Bau-Punkt, b547bb4): neu
+    `export.geschwaerzt_im_feld(feld, wert)` (eine Heuristik für Anhang und CLI); `verlauf`
+    (Text und `--json`) und die Zeilen „abschnitt.feld: alt → neu“ von `antraege` schwärzen
+    damit. **Dabei gefunden:** `antraege --json` gab die rohen Daten der Änderungen aus —
+    ebenso behoben (`_antrag_geschwaerzt`).
+  - **U+2028/U+2029 sind Steuerzeichen** (sicher-4, 0b91ebc): in `anzeige._STEUERND`; damit
+    weist der Dienst sie im Grund ab, und `maskiere`, `json_ohne_steuerzeichen` und
+    `steuerzeichen()` machen sie sichtbar. **PDF** (074e5f2): siehe Schritt 15.
+  - **Verfahrensdokumentation** (verhalten-4 49d4be5, tests-3 dfac97b, fach-3 f191527,
+    Bau-Punkt 6e94ecd): siehe Schritt 15.
+  - **Nur Tests:** tests-1 (fe54e8b, `::test_gleichzeitige_freigaben_werden_beide_verbraucht`,
+    mit und ohne Schalter; Mutation `<=` → `<` rot), tests-2 (da66b84,
+    `test_pruefung_verfahrensdoku.py::test_maskiert_freitext_an_allen_stellen`; 11 von 11
+    Mutanten je Stelle rot).
+  - **Nach der Gegenprüfung der Behebung** (e7597cb, f5562fa, 4dfecb4, 4956e75, c35ebd4,
+    fa09e75, 78638fa; Plan 53881ed): Die Stufen der Lockerungen unter `elster.vier_augen` nehmen den Schalter wie
+    Freigabe und Abgabe (`stufen.NUR_EINSCHALTBAR`, `dienst._in_der_version_an`; code-n2);
+    `ohne_passwort` schwärzt wieder Adressen mit Leerraum in Benutzer oder Passwort
+    (`kontext._ganze_adresse`; code-n1), Texte, die mit einer Adresse beginnen, bleiben
+    (code-n3); Doku zu Schalter nur in der Datei, Port vor „@“ ohne Pfad und `uebernehmen` bei
+    festgelegtem Abschnitt eingeschränkt (tests-doku-n1/n2/n3). Einzelheiten unter
+    „Gegnerische Prüfung P4c“, „Gegenprüfung der Behebung“.
+  - **Nach der Nachprüfung der Nachbesserung (Runde 3)** — Code (af0e6c4, c0d00f7, e3ba779,
+    c59931a, b2c1ba3, 9df3412) und Doku (f8a640a, 759bba7, 2d480ee, c7c7b2f, 97fb287,
+    078fc87, dazu dieser Plan): Lockerungen unter `elster.vier_augen` auch gegen die
+    Datenbank-Version bzw. den Standard (`stufen.gegen_basis`, `dienst._basis`; code-m1);
+    `ohne_passwort` schwärzt wieder, was `main` schwärzte, bis auf benannte Grenzen
+    (code-m2); die Verfahrensdokumentation maskiert jeden Freitext (code-m3, Einordnung d);
+    die Empfehlung in `pruefen` liest den wirksamen Schalter, ein Hinweis meldet den Schalter
+    nur aus der Konfiguration (Einordnung a, b); ein Test der Verfahrensdokumentation unter
+    PostgreSQL; Doku zu Export-Kopf, Port vor „@“ im ersten Pfadabschnitt, „ohne Registry oder
+    ohne eingerichtete Benutzer“, `--grund` in Vorlage und CHANGELOG (tests-doku-m1 bis -m4)
+    und ein Nachtrag zu Spec R11/R13. Einzelheiten unter „Nachprüfung der Nachbesserung
+    (Runde 3)“.
+  - **Nach der Gegenprüfung der Nachbesserung (Runde 3)** — Code (585e82f, fe4190d, 02c29bd,
+    47f4b76), Tests (979e0d5, 5d8bf8f) und Doku (da6c22d, dazu dieser Plan und
+    `docs/architektur.md`): `_ganze_adresse` liest einen Text mit Uhrzeit oder Nummer vor dem
+    ersten Doppelpunkt und „Wort: “ danach wieder als Satz (r3-n1), die Regel „weitere
+    Adresse“ nur noch, wenn deren Schema am Trenner endet (r3-n2), Leerraum nur am Ende des
+    Benutzers zählt nicht als Leerraum im Benutzer (code-m2, Rest); der Hinweis in `pruefen`
+    nennt den Weg je Art der Festlegung (r3-n3); Tests für den Basis-Vergleich mit dem neuen
+    Stand (r3-n4) und für den Zweig „SQLite-Trigger“ ohne PostgreSQL (pg-test). Einzelheiten
+    unter „Nachprüfung der Nachbesserung (Runde 3)“, Absatz „Gegenprüfung der Nachbesserung“.
+  - **Doku** (mit den Behebungen 58546d8, 7468937, 628a194, b547bb4, f191527; dazu die
+    Doku-Gruppe): `docs/betrieb.md`, Handbuch Kapitel 2, 8, 9, 11, 12 und Glossar, README,
+    CHANGELOG, `docs/architektur.md`, dieser Plan (Sicherheit, Grenzen, Schritte 11, 13–15, 17,
+    „Gegnerische Prüfung P4c“); nach der Runde 3 auch die Vorlage und Spec R11/R13.
+
 ---
 
 ## Kontext und Abgrenzung
@@ -1606,8 +1795,9 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   Fehler mit Pfad.
 - [x] **Datenbank-Abschnitt `einrichtung`**: `EinrichtungEinstellungen(ausgeblendet: list[str] =
   [])`, nur Datenbank (für P7).
-- [ ] **`elster.vier_augen: bool = False`** kommt erst mit P4c in Schritt 11 (Feld, Stufen,
-  Wirkung zusammen; D28).
+- [x] **`elster.vier_augen: bool = False`** kommt erst mit P4c in Schritt 11 (Feld, Stufen,
+  Wirkung zusammen; D28). *Umgesetzt (P4c, 132bf52):* Feld in `ElsterEinstellungen`;
+  `tests/test_lader_golden.py` führt es in `NEUE_FELDER` (`lade_elster`, `lade_elster_konten`).
 
   *Tests* `tests/test_einstellungen_inventar.py::test_neue_felder_abwaertskompatibel` (jede
   Golden-Konfiguration ergibt dieselben Werte, die neuen Felder ihren Standard; AK80).
@@ -2266,10 +2456,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 > **PR P4c: Schritte 11, 14, 15** (D28), abzweigen nach dem Merge von P4b.
 
-- [ ] **Feld und Einschalten:** `elster.vier_augen: bool = False` (A125), K2 beim Einschalten,
+- [x] **Feld und Einschalten:** `elster.vier_augen: bool = False` (A125), K2 beim Einschalten,
   K3 beim Ausschalten (Daten aus Schritt 9). Dazu „Kein Aussperren“ aus Schritt 9:
   `berechtigte(Recht.STEUER_FREIGEBEN) ≥ 2`, sonst Feldfehler mit dem Text aus A125.
-- [ ] **`elster/freigabe.py`**:
+- [x] **`elster/freigabe.py`**:
   - `gib_frei(…, vier_augen)` und `speichere(…, vier_augen)` weisen eine zweite Freigabe
     derselben Person für denselben Hash ab („hat bereits freigegeben — eine zweite Person muss
     freigeben“).
@@ -2279,7 +2469,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     Schalter** (N15).
   - `stand_der_freigaben(...)` liefert die Daten für P2.
   - `freigegeben_von` der Übermittlung: „A und B“ (≤ 100 Zeichen).
-- [ ] **Aufrufer**:
+- [x] **Aufrufer** (ohne die Zeile in `verfahrensdoku.py`, siehe unten):
   - `elster/ustva.uebermittle(…, vier_augen=…)` und `elster/dauerfrist.gib_dauerfrist_frei`,
     `uebermittle_dauerfrist` (ebenso).
   - `befehle/ustva.py` (`freigeben`, `uebermitteln`, `dauerfrist --freigeben|--uebermitteln`):
@@ -2290,8 +2480,17 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     verlangt eine zweite Person“.
   - `api/seiten/freigaben._ustva_freigeben` übergibt `vier_augen` und zeigt die Meldung (Text in
     `i18n/en.yaml`).
-  - `pruefung/verfahrensdoku.py` ergänzt die Zeile „Steuermeldungen: Vier-Augen-Prinzip ja/nein“
-    neben der Zeile für Zahlungsläufe.
+- [x] **Verfahrensdokumentation:** `pruefung/verfahrensdoku.py` ergänzt die Zeile
+  „Steuermeldungen: Vier-Augen-Prinzip ja/nein“ neben der Zeile für Zahlungsläufe. *P4c:* kommt
+  mit Schritt 15 (Verfahrensdokumentation zum Stichtag), ebenso
+  `::test_verfahrensdoku_nennt_den_schalter`. **Umgesetzt (P4c, a2139d6):** eigener Absatz
+  unter der Zeile „Zahlungsläufe: …“ — „Steuermeldungen (Umsatzsteuer-Voranmeldung,
+  Dauerfristantrag): Vier-Augen-Prinzip ja — eine Abgabe braucht zwei Freigaben derselben
+  Werte von zwei Personen (…; --von zählt nicht als Person)“ bzw. „nein — eine Freigabe durch
+  einen Menschen genügt“, beide mit der Verbrauchsregel (D19) und `(elster.vier_augen)`.
+  `::test_verfahrensdoku_nennt_den_schalter` (CLI, Datei ohne und mit Schalter) und
+  `test_pruefung_verfahrensdoku.py::test_vier_augen_zeilen` (Version der Datenbank, auch zum
+  Stichtag) waren rot am Verhalten.
 
   *Tests zuerst* in `tests/test_elster_vier_augen.py` (AK100):
   - `::test_ohne_schalter_eine_freigabe_wie_bisher` (Golden)
@@ -2319,6 +2518,115 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_einschalten_ohne_benutzer_erlaubt`
 
   `tests/test_i18n_katalog.py` bleibt grün.
+
+  **Umgesetzt (P4c, 132bf52 · b73e58d · 3f4282d)** — Abweichungen und Ergänzungen:
+  - **`vier_augen` ist Pflicht-Schlüsselwort** (ohne `= False` wie in der Schnittstelle) in
+    `gib_frei`, `speichere`, `offene_freigabe`, `stand_der_freigaben`, `gib_dauerfrist_frei`,
+    `uebermittle` und `uebermittle_dauerfrist`: mypy findet jeden Aufrufer, der den Schalter
+    vergisst (fail-closed). `stand_der_freigaben` braucht ihn ebenfalls (`fehlt_zweite`).
+  - **Vermerk statt Migration** (A125 „keine Migration“): Eine Freigabe mit Schalter trägt in
+    `hinweise` den Eintrag „vier_augen: erste Freigabe – eine zweite Person muss freigeben“
+    bzw. „vier_augen: zweite Person – Vier-Augen-Prinzip erfüllt“ (gesehene Befunde stehen
+    dort als „<schweregrad>: …“, keiner beginnt so). **Ergänzung:** Mit Schalter zählen nur
+    Freigaben mit Vermerk — eine vor dem Einschalten mit frei gewähltem `--von` erteilte
+    Freigabe ist keine bestätigte Person (A125 „nie `--von`“;
+    `::test_freigabe_ohne_schalter_zaehlt_nicht_als_person`).
+  - **`FreigabeStand(vier_augen, freigaben, andere_offen)`** mit `personen`, `freigegeben`,
+    `fehlt_zweite` und `von` („A und B“; je Name höchstens 47 Zeichen mit „…“, bei mehr als
+    zwei „A, B und C“ — immer ≤ 100). Dazu `unverbrauchte(session, art, zeitraum)` (D19, N15:
+    eine erfolgreiche Echt-Abgabe verbraucht die genutzte Freigabe und jede derselben Werte mit
+    Zeitpunkt ≤ ihrem) und `dauerfrist.dauerfrist_stand(session, svz, *, vier_augen)`.
+  - **`offene_freigabe` mit Schalter** gibt die letzte Freigabe mit `freigegeben_von` „A und
+    B“ zurück (`model_copy`); die Übermittlung trägt deren `freigabe_id`. Die Meldung mit nur
+    einer Person nennt keinen Namen (sie kann im Protokoll landen): „USt-VA 2026-08: erst eine
+    Freigabe — eine zweite Person muss freigeben (Vier-Augen-Prinzip, elster.vier_augen)“.
+  - **Person** (`elster.freigabe.person_fuer_freigabe(von, *, vier_augen, benutzer)`): mit
+    Benutzern der per Einmalcode bestätigte Benutzer; `--von` wählt nur, wessen Code gefragt
+    wird (ohne `--von` mit Schalter `aktueller_benutzername()`). Ohne Benutzer mit Schalter der
+    Anmeldename (`betriebssystem_benutzer()`); ein anderes `--von` ist der Fehler wie bei
+    `zahlung` (D13). **Auslegung:** Anders als `zahlung.vier_augen` bindet die Steuerfreigabe
+    mit Benutzern nicht an den Anmeldenamen des Rechners — die Identität kommt aus dem Code
+    (A125 „per Einmalcode bestätigt“), sonst ginge Vier-Augen nicht, wenn alle unter demselben
+    Konto arbeiten (Docker).
+  - **`ustva freigeben --von`** ist nicht mehr Typer-Pflicht; ohne Schalter meldet der Befehl
+    selbst „Wer gibt frei? Name angeben (--von)“ (Exit 2 wie bisher). Der Befehl liest den
+    Schalter einmal und nutzt ihn für Person und Freigabe (schaltet jemand dazwischen ein,
+    zählt die Freigabe ohne Vermerk nicht). Die Probe vor dem Code prüft auch „hat bereits
+    freigegeben“ — ein zweiter Versuch derselben Person kostet den Code nicht.
+  - **`dauerfrist --freigeben`** prüft das Recht jetzt nach dem Laden der Einstellungen, mit
+    Schalter immer (auch ohne `--von`). ~~**Offen:** Wie bisher keine Fachprobe vor dem Code —
+    ein zweiter Versuch derselben Person kostet dort den Code.~~ **Erledigt nach der
+    gegnerischen Prüfung P4c** (verhalten-5, 7e7bc60): Fachprobe vor dem Code
+    (`vorab=probe`: `berechne_svz` und `gib_dauerfrist_frei` in einer zurückgerollten
+    Sitzung).
+  - **Browser:** neuer Text „Umsatzsteuer-Voranmeldung %(zeitraum)s: Erste Freigabe von
+    %(person)s — das Vier-Augen-Prinzip verlangt eine zweite Person.“ (mit `en.yaml`); nach der
+    zweiten Freigabe „freigegeben von A und B“, der zweite Klick derselben Person ist 409.
+  - **Meldepflichtig:** `elster.vier_augen` steht in `inventar.MELDEPFLICHTIG` (A60, „Ändern des
+    Schalters löst eine Benachrichtigung aus“). `stufen.NOCH_OHNE_FELD` ist leer. **Nachgeholt
+    nach der Vollständigkeitsprüfung (701ee62, 18808a4):** Betriebsdoku, Glossar und die
+    Grenzen in Kapitel 2 zählten die meldepflichtigen Felder ohne den Schalter auf (die
+    Grenzen auch ohne IBAN des Finanzamts und Auftraggeber); jetzt nennen alle vier
+    Aufzählungen (mit der Hinweistabelle in Kapitel 2) jedes Feld, dazu Kapitel 8 und der
+    CHANGELOG. `test_einstellungen_inventar.py::test_doku_nennt_jedes_meldepflichtige_feld`
+    hält die Aufzählungen mit `MELDEPFLICHTIG` stimmig (Feldname oder Begriff je Feld; ein
+    neues Feld ohne Begriff ist rot).
+  - **Namen maskiert** (7306425): „Erste Freigabe von …“, „Freigegeben von …“ und „freigegeben
+    von …“ nach der Abgabe gehen durch `anzeige.maskiere` (`::test_cli_namen_maskiert`).
+    ~~**Offen (vor P4c):** `accounti elster protokoll` (`befehle/elster.py`) setzt „frei: …“ ohne
+    `escape` und `maskiere` in die Tabelle.~~ **Erledigt nach der gegnerischen Prüfung P4c**
+    (28e3724, `::test_protokoll_namen_maskiert`).
+  - **Tests:** die Liste außer `::test_verfahrensdoku_nennt_den_schalter` (Schritt 15).
+    `::test_von_zaehlt_nicht_als_person` prüft den Weg ohne Benutzer per CLI, mit Benutzern
+    `::test_mit_benutzern_zaehlt_die_bestaetigte_person`;
+    `::test_ausschalten_belebt_keine_alte_freigabe` schaltet über den Parameter aus (den Antrag prüft
+    `test_einstellungen_antraege.py::test_elster_vier_augen_aus_braucht_steuer_freigeben`).
+    Dazu `::test_freigabe_ohne_schalter_zaehlt_nicht_als_person`,
+    `::test_freigegeben_von_passt_in_die_spalte`,
+    `::test_spaetere_freigabe_derselben_werte_bleibt_offen`, `::test_cli_zweite_person_dann_abgabe`,
+    `::test_cli_ohne_schalter_braucht_von`, `::test_cli_dauerfrist_vier_augen`;
+    `test_einstellungen_antraege.py::test_ohne_elster_vier_augen_keine_antraege`;
+    `test_einstellungen_stufen.py::test_elster_vier_augen_ist_eine_kontrolle`
+    (`::test_kontrolle_ohne_feld_im_modell_ist_aus` prüft seither ein erfundenes Feld). TDD:
+    16 von 18 rot am Verhalten gegen die Vorarbeit b73e58d (Parameter durchgereicht, ohne
+    Wirkung; grün blieben die beiden Wächter für den Ablauf ohne Schalter und die spätere
+    Freigabe); die fünf Antrags-Tests rot am fehlenden Feld. Mutationsproben: Verbrauch ohne
+    Zeitgrenze, ohne Vermerk-Filter → je ein Test rot.
+  - **Nach der gegnerischen Prüfung P4c** (sicher-1 = verhalten-1 = fach-1, 4f94fb6,
+    ae9b88b, cfc6110): Der Schalter ist nur verschärfbar — `wirksamer_schalter(geladen)`
+    nimmt den geladenen Stand ODER die jüngste Datenbank-Version von `elster` (auch bei
+    `einstellungen.quelle: datei`, `festgelegt` oder eigener `--config`; nicht lesbar = an).
+    Ohne Schalter trägt eine erste Freigabe mit Vermerk nie allein (`offene_freigabe`,
+    `FreigabeError` „… erst eine Freigabe unter dem Vier-Augen-Prinzip — eine zweite Person
+    muss freigeben, oder nach dem Abschalten von elster.vier_augen neu freigeben“). Kommt
+    der Schalter nur aus der Datenbank-Version, lautet der Browser-Text „… das
+    Vier-Augen-Prinzip (Datenbank-Version, die Konfiguration kann es nur einschalten)
+    verlangt eine zweite Person.“ (mit `en.yaml`). Tests in
+    `tests/test_elster_vier_augen_schalter.py` und drei in `test_elster_vier_augen.py`;
+    Einzelheiten unter „Umsetzung P4c — Stand und Abweichungen“. **Nach der Gegenprüfung der
+    Behebung** (code-n2, e7597cb): Auch die Stufen nehmen den Schalter so — Schwelle senken
+    und Prüfregeln abschalten bleiben Anträge, wenn nur die Datenbank-Version ihn einschaltet
+    (`stufen.NUR_EINSCHALTBAR`). Steht er nur in der Datei (keine Version), gilt die Datei;
+    ohne Registry oder ohne eingerichtete Benutzer übergeht ihn eine eigene `--config`
+    (Grenze, tests-doku-n2; „oder ohne eingerichtete Benutzer“ seit der Nachprüfung der
+    Nachbesserung, tests-doku-m3: `pruefe_befehlsrecht` kehrt ohne Benutzer vor
+    `_pruefe_registry` zurück). **Nach der Nachprüfung der Nachbesserung** (code-m1,
+    af0e6c4): Die Stufe vergleicht unter einem eingeschalteten Schalter aus
+    `NUR_EINSCHALTBAR` zusätzlich gegen die Basis — `dienst._basis(abschnitt)` =
+    `datenbank_version(abschnitt) or {}` (ohne Version der Modell-Standard; nicht lesbar →
+    `EinstellungenNichtLesbar`, fail-closed) über `stufen.gegen_basis(abschnitt, basis, neu,
+    kontrollen, *, typisiert)`; K3, wenn der geladene Stand ODER die Basis lockert. Eine eigene
+    `--config` ohne Festlegung, die die gesenkte Schwelle bzw. abgeschaltete Prüfregel schon
+    enthält, speichert so nichts mehr ohne Antrag (`setzen`, Web, `uebernehmen --aus-datei`).
+    Tests in `test_einstellungen_antraege.py` (`::test_eigene_datei_ohne_version_lockert_nur_mit_antrag`,
+    `::test_eigene_datei_uebernehmen_lockert_nur_mit_antrag`,
+    `::test_eigene_datei_ohne_schalter_wie_bisher`,
+    `::test_ohne_lockerung_gegen_beide_basen_kein_antrag`, `::test_basis_nicht_lesbar_scheitert`)
+    und `test_elster_vier_augen_schalter.py::test_eigene_config_ohne_festlegung_lockert_nur_per_antrag`.
+    Gegen die Basis zählt der **neue** Stand: `::test_reparatur_der_eigenen_datei_ohne_antrag`
+    (Gegenprüfung der Nachbesserung, r3-n4, 979e0d5) — eine eigene Datei mit gelockertem Wert
+    ohne Version des Abschnitts verschärft über die Basis (`llm` 0,97, `pruefung` leer) ohne
+    Antrag; die Mutante `vergleich.vorher` statt `vergleich.nachher` ist damit rot.
 
 ### Schritt 12 — CLI `accounti einstellungen` (A49) · P4b
 
@@ -2360,7 +2668,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - **`pruefen`:** kommt mit Schritt 13 (braucht `pruefe_alles`, Prüfbefund M9). Befunde nach
     Stufe. Exit 1 bei mindestens einem Fehler (Validierung, gebrochene Hash-Kette, Version ohne
     Journaleintrag, Platzhalter in der Datenbank), Exit 0 bei Warnungen und Hinweisen.
-  - **`export`:** kommt mit Schritt 14 (P4c).
+  - **`export`:** kommt mit Schritt 14 (P4c; umgesetzt, siehe dort).
   - **`antraege`:** zeigt je Antrag die Änderung (Feld alt → neu) und den Anfang von
     `inhalt_hash`. `bestaetigen` zeigt beides vor der Code-Abfrage (N14). `ablehnen` bestimmt das
     Recht aus Antrag und Person (D12, N7).
@@ -2529,7 +2837,52 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - **Geheimnisse** entschlüsselt `pruefe_alles` direkt mit `bank.tresor.entschluessele`
     (`leser.geheimnis` darf nur an den vier Verbrauchsstellen stehen, Strukturtest); ohne
     `ACCOUNTI_SCHLUESSEL` eine eigene Warnung.
-  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant).
+  - **Vier-Augen-Empfehlung** kommt mit dem Feld in P4c (wie geplant). *Umgesetzt (P4c,
+    a54776e):* `pruefe_alles(…, berechtigte=None)`; Hinweis unter `elster` „Vier-Augen für
+    Steuermeldungen einschalten? …“, wenn `berechtigte(STEUER_FREIGEBEN) ≥ 2` und der Schalter
+    aus ist. Die CLI zählt vorab (`befehle/einstellungen._zaehle_berechtigte`); ist die
+    Benutzerverwaltung nicht lesbar, entfällt nur die Empfehlung. Tests
+    `::test_empfehlung_vier_augen` (sechs Fälle, rot am Verhalten nach dem Parameter) und
+    `test_cli_einstellungen.py::test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen`.
+    **Berichtigt (gegnerische Prüfung P4c, verhalten-3, 628a194):** Die Zählung fing nur
+    `AuthError` und `KonfigurationError`; eine ungültige, unerreichbare oder in einem
+    fehlenden Verzeichnis liegende Systemdatenbank beendete `pruefen` mit Traceback (auf
+    `main` Exit 0), eine fehlende SQLite-Datei legte sie an. Jetzt
+    `_berechtigte_zur_pruefung`: auch `SQLAlchemyError`, `OSError`, `ValueError` und
+    `ImportError` → keine Empfehlung, Hinweis „Systemdatenbank nicht lesbar —
+    Vier-Augen-Empfehlung nicht geprüft“ (ohne Adresse), Exit 0; eine eigene
+    Systemdatenbank, deren SQLite-Datei fehlt, wird nicht angelegt
+    (`test_cli_einstellungen.py::test_pruefen_ohne_lesbare_systemdatenbank`). ~~**Offen
+    (bewusst):** Die Empfehlung liest den geladenen Schalter, nicht `wirksamer_schalter` —
+    legt eine Datei `elster` mit `vier_augen: false` fest, empfiehlt sie das Einschalten,
+    obwohl die Datenbank-Version es schon tut (nur eine Empfehlung, kein Schutz).~~
+    **Behoben nach der Nachprüfung der Nachbesserung** (Einordnung a, c59931a):
+    `_befunde_empfehlung` fragt `elster.freigabe.wirksamer_schalter(geladen).an`
+    (`test_einstellungen_pruefung.py::test_keine_empfehlung_wenn_die_version_einschaltet`).
+    **Neu dabei** (Einordnung b, b2c1ba3; tests-doku-n2 „Folgepunkt“): Hinweis unter `elster`,
+    wenn der geladene Stand den Schalter einschaltet, aber keine Datenbank-Version
+    (`wirksamer_schalter(False).an` falsch, Datenbank lesbar) — `_geladener_schalter`,
+    `_befunde_schalter`, Texte `NUR_AUS_DER_KONFIGURATION` („elster.vier_augen kommt nur aus
+    der Konfiguration — ohne Registry oder ohne eingerichtete Benutzer kann eine eigene
+    --config ihn übergehen; festhalten mit accounti einstellungen setzen elster.vier_augen
+    true --grund …“) und `NUR_AUS_DER_KONFIGURATION_FESTGELEGT` (Zusatz „ (dafür elster
+    vorübergehend aus einstellungen.festgelegt nehmen)“, weil `setzen` einen festgelegten
+    Abschnitt abweist); ohne Werte, Exit 0; unlesbare Datenbank: kein Hinweis (der Schalter
+    gilt dann ohnehin als an). Tests
+    `test_einstellungen_pruefung.py::test_hinweis_wenn_vier_augen_nur_aus_der_konfiguration`,
+    `::test_kein_hinweis_wenn_die_version_den_schalter_einschaltet` und der CLI-Teil in
+    `test_cli_einstellungen.py::test_pruefen_empfiehlt_vier_augen_fuer_steuermeldungen`.
+    **Nach der Gegenprüfung der Nachbesserung** (r3-n3, 47f4b76): Der Zusatz passt zur Art der
+    Festlegung (`leser.festlegung(pfad)` → `(quelle: datei?, festgelegt)`):
+    `NUR_AUS_DER_KONFIGURATION_FESTGELEGT` nur bei `festgelegt: [elster]`,
+    `NUR_AUS_DER_KONFIGURATION_QUELLE` bei `einstellungen.quelle: datei` („ (dafür
+    einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das gibt alle Abschnitte
+    frei)“; vorher stand dort der Weg über die Liste, die es dann nicht gibt),
+    `NUR_AUS_DER_KONFIGURATION_QUELLE_UND_FESTGELEGT` bei beidem. Tests
+    `::test_hinweis_wenn_vier_augen_nur_aus_der_konfiguration[ohne|festgelegt|quelle_datei|beides]`,
+    `::test_der_weg_aus_dem_hinweis_traegt` (ohne die genannte Festlegung nimmt `setzen` den
+    Schalter an, danach kein Hinweis; bei beidem reicht `quelle` allein nicht) und
+    `test_cli_einstellungen.py::test_pruefen_nennt_bei_quelle_datei_den_passenden_weg`.
   - **`serve`:** `api/server.einstellungsstand(dienste) -> list[str]`, gelb auf stderr nach
     der Prüfung der Benutzer: je Gesellschaft „Einstellungen <kürzel>: n Abschnitt(e) weichen
     von der Datei ab (…) — es gilt die Datenbank; Einzelheiten: accounti einstellungen
@@ -2561,7 +2914,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 ### Schritt 14 — Export und Rundlauf (A50) · P4c
 
-- [ ] **`einstellungen/export.py`**: vollständige YAML aller wirksamen Abschnitte in der
+- [x] **`einstellungen/export.py`**: vollständige YAML aller wirksamen Abschnitte in der
   Reihenfolge der Beispielkonfiguration. Unbekannte Datei-Abschnitte werden übernommen, die
   Betriebsabschnitte aus der Datei ebenfalls, damit die Ausgabe eine vollständige Datei ist.
   - Je Abschnitt steht ein Kommentar mit der Herkunft („# elster: Datenbank, Version 4 vom
@@ -2587,9 +2940,151 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_herkunft_als_kommentar`
   - `::test_ziel_wird_nicht_ueberschrieben`
 
+  **Umgesetzt (P4c, abe84aa · 6b1fbf1 · f3a52c5 · bcf83ee · a91a61e)** — Abweichungen und
+  Ergänzungen (der Code gilt):
+  - **Schnittstelle** wie geplant: `exportiere(s, pfad) -> str`, dazu `REIHENFOLGE` (die
+    Abschnitte der Beispielkonfiguration samt der dort auskommentierten `einstellungen` und
+    `gesellschaften`; Strukturtest gegen `config/accounti.example.yaml`). Danach weitere
+    Abschnitte des Inventars (`bwa`), dann unbekannte der Datei in ihrer Reihenfolge.
+    `exportiere` steht in `test_lader_umbau.KEIN_LADER` (liest `lies_abschnitt`, ist kein
+    Lader).
+  - **Welche Abschnitte:** Version der Datenbank immer; Datei, festgelegt und Betrieb nur, wenn
+    die Datei den Abschnitt hat (ein leerer wäre für die Lader ein anderer als ein fehlender);
+    `einrichtung` (nur Datenbank) bleibt dort, nur eine Kommentarzeile „… nur in der Datenbank
+    (Einrichtung der Oberfläche), nicht exportiert“.
+  - **Herkunft** als Text von `pruefung.Herkunft` (Skizze 7) ohne `abweichend` (das lädt die
+    Modelle; der Export zeigt ohnehin den wirksamen Stand). Unbekannte: „… Datei P
+    (unbekannter Abschnitt, übernommen)“. Hinweise (je Feld eine Zeile „# pfad: …“) stehen
+    unter der Herkunftszeile, über dem Abschnitt. Jede Kommentarzeile ist maskiert
+    (`anzeige.maskiere`, dazu U+2028/U+2029, Surrogate, U+FFFE/FFFF).
+  - **Geheimfelder** (`inventar.GEHEIMFELDER`): ein Wert mit `${VAR}` der Datei bleibt (er geht
+    dem Geheimnis vor). Sonst — Geheimnis der Datenbank gesetzt oder Klartext in der Datei —
+    `${ACCOUNTI_GEHEIMNIS_<PFAD>}` mit „Wert als Umgebungsvariable … bereitstellen“ (bei einem
+    Geheimnis der Datenbank: „oder die Zeile löschen: dann gilt das Geheimnis der Datenbank“);
+    fehlende Ebenen werden angelegt, eine andere Ebene bleibt unberührt (dann nur der Hinweis).
+    Ohne gesetztes Geheimnis kein Platzhalter (der Lader nähme eine fehlende Variable sonst
+    als Fehler). `elster.pin` steht nie da (ein Schlüssel `pin` fällt weg), nur der Hinweis auf
+    `elster.eric.pin_datei` + `accounti elster pin` bzw. `einstellungen geheimnis setzen`.
+  - **Ergänzung (fail-closed):** Auch unter Schlüsseln, die nach Geheimnis klingen (Muster wie
+    `json_http._GEHEIM`, dazu „kennwort“, „geheim“; außer `passwort_mindestlaenge`,
+    `cookie_sicher`) und in allem darunter wird ein Wert zum Platzhalter — auch in unbekannten
+    Abschnitten; Platzhalter (`${VAR}`, `{zugang}`, mit festem Präfix wie „Bearer “) und
+    Wahrheitswerte bleiben. Jede Adresse mit `://` (nicht nur `database` und Registry) geht
+    durch `ohne_passwort(…, platzhalter=True)`, dazu `***` für Token-Parameter der Abfrage
+    (`token`, `api_key`, `secret`, `sig`, …), Hinweis „Passwort ergänzen oder ${VAR}“.
+  - **Registry:** `gesellschaften` hat auf `main` `systemdatenbank` und `eintraege: {kürzel:
+    {datenbank, …}}` (keine Liste wie im Plan, „`gesellschaften[].datenbank`“); beide gehen
+    durch `ohne_passwort`.
+  - ~~**`ohne_passwort` gehärtet** (`betrieb/kontext.py`): schwärzt bis zum letzten „@“ (ein
+    unkodiertes @, ?, # oder / im Passwort ließ mit `[^@]*` dessen Rest stehen) und
+    `password=` der Abfrage~~ (überholt, siehe unten); `platzhalter=True` lässt ein Passwort
+    stehen, das nur `${VAR}` ist. Wirkt auch in `gesellschaft zeigen`, `sicherung` und
+    `db upgrade`.
+  - **YAML:** `SafeDumper` ohne Aliase (geteilte Objekte der Datei ausgeschrieben); Texte mit
+    Steuer-, Bidi- oder Umbruchzeichen in doppelten Anführungszeichen, Bidi als `\uXXXX`
+    (PyYAML schreibt sie mit `allow_unicode` sonst roh, U+2028 sogar in einfachen
+    Anführungszeichen); bleibt doch eins stehen, bricht der Export ab. Ein Anker der Datei,
+    der auf sich selbst verweist, ist eine Meldung ohne Werte, ebenso zu tiefe Verschachtelung.
+  - **CLI:** ohne Rechteprüfung wie `zeigen` (D12). `--ziel` legt die Datei mit `O_EXCL` und
+    `0600` an (folgt keinem Link); `--ueberschreiben` schreibt über `tempfile.mkstemp`
+    daneben und `os.replace`; `--ueberschreiben` ohne `--ziel` ist ein Fehler. Meldungen gehen
+    nach stderr (`_fehler(…, err=True)`, `_sitzung(…, err=True)`), stdout trägt nur das YAML;
+    jeder Fehler Exit 1 ohne Traceback.
+  - **G-N5:** Die Downgrade-Meldung der Migration nennt jetzt auch „accounti einstellungen
+    export --ziel DATEI“ (`test_migration_einstellungen.py`, beide Downgrade-Tests).
+  - **Tests** (`tests/test_einstellungen_export.py`, 25): die sechs des Plans; der Rundlauf
+    setzt Versionen in `mandant`, `elster` (Periodenwert und `vier_augen` aus Schritt 11) und
+    `zahlung` sowie Geheimnisse (SMTP, LLM, PIN), lädt alle `inventar.LADER` vor und nach dem
+    Export (gegen dieselbe und eine leere Datenbank) und vergleicht die Modelle ohne
+    Geheimfelder, die wirksamen Geheimnisse (`Modell or geheimnis()`) mit gesetzter
+    Umgebungsvariable. Dazu Klartext, Steuerzeichen, Reihenfolge, Festlegung, Anker auf sich
+    selbst, Zwischendatei, CLI (stdout, `--ziel`, Fehlerwege, Hilfe, Registry mit `-g`),
+    `ohne_passwort` (7 Fälle) und ein Strukturtest: Jedes Modellfeld, dessen Name nach
+    Geheimnis klingt, ist eines oder steht in `_KEIN_GEHEIMNIS`. TDD: rot gegen einen Stummel
+    (`exportiere` → `""`, CLI „No such command“), die nach dem Code ergänzten Fälle mit
+    Mutationsprobe (27 Mutanten, alle rot; zwei überlebten zuerst und führten zu schärferen
+    Tests: Bidi ohne weiteres Steuerzeichen, Klartext in `webhook.url`).
+  - **Offen (Schritt 17):** die Doku-Bausteine zu `export` (README, CHANGELOG,
+    `docs/betrieb.md`).
+  - **Nach der gegnerischen Prüfung P4c:**
+    - **Schwärzung nur des Passworts** (verhalten-2, sicher-3, 5c1bf42): Die Regel „bis zum
+      letzten „@““ schwärzte Freitext mit Adresse und E-Mail („(siehe https://firma.example):
+      buchhaltung@firma.example“) bis zur E-Mail, und Text mit Port vor einem „@“ in Pfad
+      oder Abfrage — der Export änderte so Mahntexte und Adressen still, der Rundlauf ergab
+      andere Werte. Jetzt nur das Passwort der Zugangsdaten (Lesart von
+      `rechner_der_adresse`, `protokoll.ende_der_zugangsdaten`) und Abfrageparameter mit
+      Passwort-Bedeutung (`kontext.PASSWORT_ABFRAGE`: `password`, `passwort`, `passwd`,
+      `pwd`, `sslpassword`; Schlüssel %-dekodiert, ohne Groß-/Kleinschreibung); in Freitext
+      nur `schema://benutzer:passwort@`. Der Export nimmt dazu `_GEHEIME_ABFRAGE` (`token`,
+      `access_token`, `api_key`, `apikey`, `key`, `secret`, `client_secret`, `sig`,
+      `signature`, `auth`, `code`); der Hinweis „Passwort als *** geschwärzt“ steht nur an
+      Feldern, deren Wert sich ändert. Preis (fail-closed): Hat eine Adresse ein Passwort
+      und ein „@“ im ersten Pfadabschnitt, wird bis zu diesem „@“ geschwärzt; ohne Pfad ist
+      „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ (Lesart von
+      `rechner_der_adresse`; Gegenprüfung der Behebung, tests-doku-n1, fa09e75), und ein
+      „@“ mit Text davor im ersten Pfadabschnitt beendet auch ohne Passwort Zugangsdaten
+      („https://dav.example:8443/user@example.com/cal“ →
+      „https://dav.example:***@example.com/cal“; Nachprüfung der Nachbesserung,
+      tests-doku-m2: Docstrings, CHANGELOG und Testkommentar sagten vorher „hinter einem
+      Pfad“ ohne diese Einschränkung; der Fall steht jetzt in `GESCHWAERZT`, die Adresse
+      mit dem „@“ im zweiten Pfadabschnitt in `UNVERAENDERT`). Tests
+      `::test_ohne_passwort_laesst_texte_ohne_passwort`,
+      `::test_rundlauf_texte_und_adressen_ohne_passwort`, `::test_ohne_passwort_platzhalter`
+      und die Tabellen `UNVERAENDERT`/`GESCHWAERZT`.
+    - **Wieder geschwärzt, was `main` schwärzte** (Nachprüfung der Nachbesserung, code-m2,
+      c0d00f7): `kontext._ZUGANG_IM_TEXT` lässt im Passwort einer Adresse im Text „#“ und
+      „?“ zu (Klasse `[^\s/@]+`); `_ganze_adresse` liest einen Wert nur noch als Satz, wenn
+      hinter vollständigen Zugangsdaten ein Satz folgt, wenn Leerraum am Trenner UND im
+      Benutzer steht oder wenn eine weitere Adresse folgt (`_WEITERE_ADRESSE`);
+      `ohne_passwort` schickt auch den Rest hinter der ersten Adresse durch das Textmuster
+      (zwei Adressen in einem Wert). Fünf neue Fälle in `GESCHWAERZT`, einer in
+      `UNVERAENDERT` (Wächter für die Regel „weitere Adresse“); je Familie und Regel eine
+      Mutation, alle rot. Korpus mit SQLAlchemy `make_url` als Orakel (1734 bzw. 1752
+      Fälle): Rückfälle gegenüber `main` 191 → 78, kein Text ohne Passwort verändert (nur in
+      diesem Korpus — der größere der Gegenprüfung fand sieben Texte ohne Passwort, die
+      53881ed ließ, nächster Punkt). Die 78 und die Kehrseite stehen unter Grenzen
+      („Schwärzen ist eine Heuristik“).
+    - **Satz hinter einer Zahl, weitere Adresse am Trenner** (Gegenprüfung der Nachbesserung,
+      r3-n1, r3-n2, code-m2; 585e82f, fe4190d, 02c29bd): `_ganze_adresse` liest einen Wert
+      zusätzlich als Satz, wenn der Benutzer Leerraum enthält, eine Ziffer direkt hinter dem
+      Doppelpunkt steht (Uhrzeit „08:00“, Telefon „089:1234“, „Ref:4711“) und im Passwort ohne
+      „@“ nach einem weiteren Wort ein Satz-Doppelpunkt folgt (`_SATZ_NACH_EINEM_WORT`;
+      „https://pay.firma.example — Hotline 08:00–18:00, Fragen: a@firma.example“ bleibt).
+      Die Regel „weitere Adresse“ gilt nur noch, wenn der Benutzer Leerraum enthält und mit
+      dem Schema einer weiteren Adresse endet, das Passwort also mit „//“ beginnt
+      (`_SCHEMA_AM_ENDE`, auch „—https://“); „ schema://“ im Passwort macht keinen Satz
+      mehr. Leerraum nur am Ende des Benutzers („u :pw“) zählt nicht als Leerraum im
+      Benutzer. Vier Texte und „—https://“ in `UNVERAENDERT`, zehn Fälle in `GESCHWAERZT`
+      (Wächter je Bedingung); jede Bedingung per Mutation rot. Korpus der Gegenprüfung (1851
+      Fälle): Rückfälle gegenüber `main` 91 → 81, keiner gegenüber 53881ed; Texte ohne
+      Passwort, die 53881ed ließ, ändert nur noch die benannte Kehrseite (fünf). Grenzen
+      unter „Schwärzen ist eine Heuristik“.
+    - **Nur reine Platzhalter** (sicher-2a, 4a21ac6): `_platzhalter` nimmt nur einen ganzen
+      Platzhalter (`${VAR}` oder `{zugang}`, höchstens mit festem Präfix wie „Bearer “;
+      `fullmatch`); in Geheimfeldern nur `${VAR}` als ganzer Wert (`_nur_variable`).
+      `hunter2-${X}` oder `sk-live-1234${X}` gingen vorher im Klartext in den Export.
+    - **Mehr Geheimnamen** (sicher-2b, 4a21ac6): `_GEHEIMER_NAME` kennt `zugang`
+      (Wortanfang), `pin`, `pass`, `sig` (als Wort) und `schlüssel`/`schluessel` (als Wort)
+      — außer fachlichen Schlüsseln (`_FACHLICHER_SCHLUESSEL`: BU-, Steuer-, USt-,
+      Buchungs-, Konten-, Kostenstellenschlüssel); `pin_datei` und `zugang_tage` stehen in
+      `_KEIN_GEHEIMNIS`. Strukturtest `::test_geheime_und_fachliche_namen`, dazu
+      `::test_nur_reine_platzhalter_bleiben`, `::test_teilplatzhalter_und_deutsche_namen_nie_im_export`.
+    - **Kopf nennt die Grenzen der Datei** (fach-2, 7468937): „Für Abschnitte aus der Datei
+      gibt es keinen Versionsverlauf, keine Sperren abgeschlossener Zeiträume (A46) und
+      keine Meldepflicht — wer dort gesperrte Periodenwerte ändert, ändert sie rückwirkend.
+      elster.vier_augen kann die Datei nur einschalten.“ (`::test_kopf_nennt_die_grenzen_der_datei`);
+      seit c35ebd4 (tests-doku-n2) genauer: „Schaltet eine Version der Datenbank
+      elster.vier_augen ein, kann die Datei es nicht abschalten.“
+      Eine Prüfung der Sperren gegen Datei-Werte ist ein Folgepaket (Grenzen).
+    - **Offen (bewusst):** Die Heuristik erkennt ein Geheimnis nur an Geheimfeld,
+      Schlüsselname oder Adressform; ein Kennwort in einem neutralen Feld geht in den Export
+      (Grenze im Handbuch). Ein Schlüssel wie `access_code` klingt nicht geheim (der Wert
+      bleibt sichtbar); ein festes Präfix vor einem Platzhalter, das selbst ein Geheimnis ist,
+      erkennt der Export nicht.
+
 ### Schritt 15 — Verfahrensdokumentation zum Stichtag (A51) · P4c
 
-- [ ] **`accounti verfahrensdoku --stichtag JJJJ-MM-TT`** (Standard heute): Die Option füllt den
+- [x] **`accounti verfahrensdoku --stichtag JJJJ-MM-TT`** (Standard heute): Die Option füllt den
   vorhandenen Parameter `stand: date` von `erzeuge` (Prüfbefund N2; kein neuer Parameter).
   `erzeuge` arbeitet unter `mit_quelle(DatenbankQuelle(db_url oder session.get_bind()),
   stichtag=Ende des Tages von stand)`, damit der Stichtag auch ohne `db_url` greift.
@@ -2614,6 +3109,118 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - `::test_stichtag_ohne_db_url_aus_der_sitzung` (N2)
   - `::test_kopf_kennzeichnet_gemischten_stand` (N2)
   - `::test_vier_augen_zeilen` (AK100)
+
+  **Umgesetzt (P4c, a2139d6)** — Abweichungen und Ergänzungen:
+  - **Quelle immer aus der Sitzung:** `erzeuge` liest die Versionen über
+    `DatenbankQuelle(engine=session.get_bind())` (eine `Connection` als Bindung über ihre
+    Engine), nicht „`db_url` oder Bindung“. ~~`db_url` dient nur noch der Angabe des
+    Datenbanksystems~~ (überholt, siehe unten: seit 6e94ecd auch das Datenbanksystem aus der
+    Sitzung): Eine Angabe, die nicht zur Sitzung passt (Tests mit
+    `db_url="sqlite:///x.db"`), läse sonst eine fremde oder keine Datenbank.
+  - **`leser.zum_stichtag(quelle, stichtag)`** statt `mit_quelle(…, stichtag=…)`: ein eigener
+    `Stand` für den Block, der die Grenzen des umgebenden Stands übernimmt (Konfiguration der
+    gebundenen Gesellschaft mit `streng`, `fremde_pfade`, Kürzel, angeheftete Dateien) — sonst
+    höbe der Stichtag den Schutz des Befehls auf (D5; `::test_stichtag_gilt_auch_unter_dem_stand_des_befehls`:
+    unter `neuer_stand` mit fremder Konfiguration bleibt `EinstellungsquelleFehlt`).
+  - **Anhang:** Tabelle `| Datum | Abschnitt | Feld | alt → neu | Person | Grund | Quelle |
+    Antrag |`, je geändertes Feld eine Zeile, Abschnitt mit Version („mandant v2“), Antrag als
+    „Antrag N“; eine Version ohne Feldänderung (nur Geheimfelder) als „keine Feldänderung“.
+    Werte als JSON über `export.geschwaerzt` (neu, mit `klingt_geheim` und `ohne_zugang` aus
+    dem Export): Passwörter und Token in Adressen `***`, Werte unter Schlüsseln, die nach
+    Geheimnis klingen, `***` — auch wenn ein Segment des flachen Feldpfads so klingt
+    (`smtp.zugang_token`); Geheimfelder fehlen ganz (`verlauf`). Person, Grund und Werte
+    maskiert (`anzeige.maskiere`, `|` als `\|`).
+  - **Standards (D6, G-M4):** Ein späterer Eintrag `einstellung_standards` bis zum Stichtag
+    steht je geändertem Feld als Quelle „Standard (Programmstand)“ in der Tabelle; der **erste**
+    Eintrag je Abschnitt (der festgehaltene Ausgangsstand, rund 280 Felder) steht nicht als
+    Zeilen da, sondern als eine Zeile „Ausgangsstand der Standards festgehalten (Werte im
+    Journal, Vorgang einstellung_standards): TT.MM.JJJJ: Abschnitte …“.
+  - **Hinweis zur Datei** steht immer im Einleitungstext des Anhangs (nicht nur vor der ersten
+    Version), mit dem Weg zu einem Ausgangsstand (`uebernehmen --aus-datei --grund
+    "Ausgangsstand"`).
+  - **Kopf:** Vor heute zusätzlich „ebenso Bankkonten, gelernte Regeln, Festschreibungen und
+    Journal; Abschnitte aus der Konfigurationsdatei und die Regeldatei zeigen deren heutigen
+    Stand“.
+  - **Stichtag in der Zukunft** wird abgewiesen (`pruefe_stichtag`, `ValueError`; CLI Exit 1
+    „Stichtag … liegt in der Zukunft — …“, keine Datei): Ein Dokument „zum 31.12.“ am 20.12.
+    sähe aus wie ein Nachweis, beschriebe aber den heutigen Stand. Ein Stichtag **vor jeder
+    Buchung** ist erlaubt; Perioden fragen das Jahr des Stichtags
+    (`::test_stichtag_vor_jeder_buchung`). Ungültiges Datum: „--stichtag: '…' ist kein Datum“.
+  - **Journal:** `vermerke(…, stichtag=)` schreibt `"stichtag": "JJJJ-MM-TT"` in `nachher`;
+    die Änderungshistorie hat die Spalte „Stichtag“ (ältere Fassungen „—“).
+  - **Ergänzung — Maskierung:** Auch Rollen-, Freigeber-, Perioden- und Regeltabellen zeigen
+    Namen und Gründe maskiert (vorher roh; eine Person mit Bidi-Zeichen hätte die Tabelle
+    verdreht).
+  - **Tests** (15 in `test_pruefung_verfahrensdoku.py`, dazu
+    `test_elster_vier_augen.py::test_verfahrensdoku_nennt_den_schalter`): die acht des Plans und
+    `::test_stichtag_vor_der_ersten_version_gilt_die_datei`, `::test_anhang_maskiert_freitext`,
+    `::test_stichtag_gilt_auch_unter_dem_stand_des_befehls`,
+    `::test_stichtag_in_der_zukunft_abgewiesen`, `::test_stichtag_vor_jeder_buchung`,
+    `::test_cli_stichtag` (Journal, Fehlerwege, Hilfe über `click.unstyle`, auch mit
+    `GITHUB_ACTIONS=true`). TDD: alle 16 rot am Verhalten (Zusicherungen, DID NOT RAISE, „No
+    such option: --stichtag“), keiner am Import. Mutationsprobe mit 19 Mutanten (u. a. ohne
+    Stichtag im Schnappschuss, ohne Maskierung von Werten, Grund, Freigebern und Perioden,
+    ohne Schwärzung, ohne Grenzen des Befehls, Zukunft erlaubt, Standards ohne Zeitgrenze,
+    Kopf verkehrt, Stichtag nicht im Journal): 19 von 19 rot; zwei der ersten 18 überlebten
+    zuerst (Schlüsselpfad nicht geprüft, Freigeber nicht maskiert) und führten zu schärferen
+    Tests, dabei kam der Mutant für die Perioden-Tabelle dazu. Die gegnerische Prüfung P4c
+    fand sechs weitere Stellen ohne Test (tests-2; „19 von 19“ galt nur für die gewählten
+    Mutanten) — siehe unten.
+  - **Nach der gegnerischen Prüfung P4c:**
+    - **Vier-Augen-Zeile** (cfc6110, Folge aus sicher-1): nennt den wirksamen Schalter
+      (`wirksamer_schalter`) — legte die Datei `elster` mit `vier_augen: false` fest, stand
+      dort „nein“, obwohl die Datenbank-Version die Abgabe an zwei Personen bindet
+      (`test_elster_vier_augen_schalter.py::test_verfahrensdoku_nennt_den_wirksamen_schalter`).
+    - **Datenbanksystem aus der Sitzung** (Bau-Punkt, 6e94ecd): `_Doku.dialekt` =
+      `session.get_bind().dialect.name`; „Datenbank …“ in Abschnitt 1 und „SQLite-Trigger“ in
+      Abschnitt 3 kommen daraus (vorher ohne `db_url` „unbekannt“, mit abweichender `db_url`
+      deren System). `db_url` dient nur noch zum Erkennen einer gleichen Systemdatenbank
+      (`::test_datenbanksystem_aus_der_sitzung`). Unter PostgreSQL nicht von Hand angesehen;
+      seit der Nachprüfung der Nachbesserung (9df3412) prüft
+      `::test_datenbanksystem_postgresql` (`@mit_postgresql`, Fixture `pg_datenbank`) die
+      Zeile „Datenbank postgresql“, „(ORM-Sperre)“ ohne „SQLite“, mit und ohne `db_url`, und
+      dass weder Adresse noch Passwort im Text stehen — lokal übersprungen (kein PostgreSQL
+      auf dem Server), der Lauf gehört zur PostgreSQL-Strecke (Schritt 17). Damit der Zweig
+      auch lokal geprüft ist, täuscht `::test_sqlite_trigger_nur_unter_sqlite` (Gegenprüfung
+      der Nachbesserung, pg-test, 5d8bf8f) das Datenbanksystem der Sitzung vor (`postgresql`,
+      `mysql`): „Datenbank …“ mit dessen Namen, im Journal nur die ORM-Sperre.
+    - **Feldnamen im Anhang maskiert** (verhalten-4, 49d4be5): Feld der Versionen, Abschnitt
+      und Feld der Standards (`::test_anhang_maskiert_feldnamen`).
+    - **Kopfdaten maskiert** (tests-3, dfac97b): Unternehmen, Anschrift, USt-IdNr. und
+      Steuernummer in Abschnitt 1 über `_frei`.
+    - **Maskierung je Stelle getestet** (tests-2, da66b84):
+      `::test_maskiert_freitext_an_allen_stellen` (Titel, Regel angelegt/deaktiviert von und
+      Grund, Rollenname und Personen, Periodengrund und geöffnet von, Person der
+      Änderungshistorie, Person und Grund der Standards); 11 von 11 Mutanten rot.
+    - **Zeilentrenner** (sicher-4, 0b91ebc, 074e5f2): U+2028/U+2029 sind Steuerzeichen
+      (`anzeige._STEUERND`), `als_pdf` trennt nur am Zeilenumbruch
+      (`::test_pdf_trennt_zeilen_nur_am_zeilenumbruch`,
+      `::test_grund_mit_zeilentrenner_bleibt_eine_zeile`). Markdown/HTML in Freitext bleibt
+      unescapt (Grenzen).
+    - **Jeder Freitext maskiert** (Nachprüfung der Nachbesserung, code-m3 und Einordnung d,
+      e3ba779): `aufgaben.erinnerung.eskalation_an` ging roh ins Dokument — ein Zeilenumbruch
+      im Wert begann eine eigene Zeile „# …“, die `als_pdf` als Überschrift setzte (schon auf
+      `main`); weitere Freitexte liefen nur über `_zelle` (nur `|` und Zeilenumbruch). Jetzt
+      läuft jeder Text aus Datei, Datenbank oder Aufruf über `_frei` bzw. in Tabellen über
+      `maskiere`: LLM-Modell, Regeldatei (Pfad, „fehlerhaft“), Kontenrahmen und Konten,
+      Postfach (Name, Host, Benutzer, Ordner), Webhook-Host, Connector (Name, Typ, Fehler der
+      `basis_url`), Bankkonten (Bezeichnung, IBAN, Sachkonto, Provider), gelernte und eigene
+      Regeln, Benutzerliste, Schwellen und belegfreie Regeln, Vorgänge, Belegarchiv, Bezug,
+      Quelle im Anhang, Pfad der Konfiguration und ihr Fehlertext.
+      `::test_freitext_bleibt_an_jeder_stelle_eine_zeile` (19 Stellen; kein ESC, U+202E,
+      U+2028 roh, keine Zeile „# Eingeschleust“, im PDF kein Stück größer als 9 pt); vorher 18
+      von 19 rot im Verhalten, die Stelle „Regeldatei fehlerhaft“ (schon über `repr`) und der
+      Ordner per Mutation belegt; je Stelle eine Mutation rot.
+    - **Heute festgelegte Abschnitte gekennzeichnet** (fach-3, f191527): `_uebergangen`
+      findet Abschnitte, die die Datei heute festlegt und die bis zum Stichtag Versionen
+      haben; Quelle je Abschnitt „heute in der Datei festgelegt — zum Stichtag lag
+      Datenbank-Version N vor (siehe Anhang)“, dazu ein Satz im Kopf (nur vor heute) und in der
+      Einleitung des Anhangs. Die Werte bleiben der heutige Datei-Stand
+      (`::test_stichtag_kennzeichnet_heute_festgelegte_abschnitte`; Mutationen 5 von 5 rot).
+    - **Anhang wie `verlauf`** (b547bb4, verhalten-2, sicher-2): Werte über
+      `export.geschwaerzt_im_feld` (dieselbe Heuristik wie `einstellungen verlauf`); Texte mit
+      Adresse und E-Mail bleiben (`::test_anhang_laesst_texte_ohne_passwort`), deutsche
+      Geheimnamen und `code=` werden geschwärzt (`::test_anhang_schwaerzt_deutsche_namen_und_code`).
 
 ### Schritt 16 — Sicherung und Aufbewahrung (A52) · P4b
 
@@ -2646,16 +3253,22 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 
 - [x] **Beispielkonfiguration und Doku** nach „Doku-Bausteine“ (README, CHANGELOG, Bauplan,
   Architektur, Betrieb, `config/accounti.example.yaml`), je PR der dort vermerkte Teil (D28).
-  `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c).
+  `i18n/en.yaml` bekommt die neuen Web-Texte (Schritt 11, P4c). *P4c (3e93fff, 958dbca):*
+  siehe „Stand P4c“ unten.
 - [x] **Protokoll ohne Personenbezug** (A116, P4b; P4c ergänzt die Vier-Augen-Wege):
   `tests/test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll`. Über `setzen`,
   `uebernehmen`, `geheimnis setzen`, Antrag, `serve`-Start mit Abweichung und Fehlerwege prüft
   er, dass IBAN, Steuernummer, USt-IdNr., E-Mail, Namen und Geheimnis nicht in der
-  Protokollausgabe stehen.
+  Protokollausgabe stehen. *P4c (2bf0fee):*
+  `::test_vier_augen_steuer_ohne_werte_im_protokoll` — erste Freigabe, abgewiesene zweite
+  derselben Person, `--von` mit anderem Namen, verweigerte und gelungene Abgabe (USt-VA und
+  Dauerfristantrag): keine Steuernummer, IBAN, Beträge, Namen der Freigebenden. *P4c
+  (6b1fbf1):* `einstellungen export` auf stdout, mit `--ziel` und abgewiesen (Datei gibt es)
+  im selben Test — die Werte stehen im Export, nicht im Protokoll.
 - [x] **Gleichlauf** (A113, Vorgriff P5; P4b): `tests/test_einstellungen_gleichlauf.py::test_cli_und_dienst_gleicher_zustand`.
   `setzen` per CLI und `dienst.setze_feld` mit denselben Daten ergeben dieselben Daten,
   denselben Hash ohne Zeit und Person und denselben Journal-Vorgang.
-- [ ] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
+- [x] **Prüfläufe**: `ruff check`, `ruff format --check`, `mypy src/`, `pytest` (ohne
   `last`-Marker); PostgreSQL läuft ab P4a im CI-Job `postgresql` mit (Schritt 1, M11).
   - [x] *P4b:* Abschnitt C — ganze Suite wie in CI ohne `-m`, in 6 Gruppen nacheinander über
     `schwer`: **6.390 passed, 41 skipped, 0 failed** (im ersten Lauf rot nur die Zeitbombe
@@ -2669,7 +3282,46 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
     `test_betrieb_protokoll`, `test_lader_umbau` über `schwer`: **1.520 passed, 22 skipped,
     0 failed**; `ruff check`, `ruff format --check`, `mypy src/` sauber. Der CI-Lauf folgt mit
     dem PR.
-  - [ ] *P4c:* in seinem PR.
+  - [x] *P4c* (Stand afe9eb3): ganze Suite wie in CI ohne `-m`, in 5 Gruppen zu höchstens
+    1.400 Tests nacheinander über `schwer`: **6.669 passed, 43 skipped, 0 failed** (im ersten
+    Lauf, keine Wiederholung nötig); PostgreSQL im eigenen Container (`postgres:16-alpine`,
+    die 15 Dateien mit `@mit_postgresql` bzw. `ACCOUNTI_TEST_PG`): **484 passed, 0 skipped**;
+    die Testdateien mit neuen CLI-Tests (`test_elster_vier_augen`, `test_einstellungen_export`,
+    `test_pruefung_verfahrensdoku`, `test_cli_einstellungen`, `test_cli_ustva`,
+    `test_elster_dauerfrist`) zusätzlich mit `GITHUB_ACTIONS=true`: **205 passed**.
+    **AK49:** die 12 Testdateien von `main` c5280d1, die der Branch ändert, unverändert gegen
+    den Branch: 732 passed, 2 skipped, **41 failed, alle gewollt** — 31 × `TypeError: …
+    missing 1 required keyword-only argument: 'vier_augen'` (`test_elster_ustva` 18,
+    `test_elster_zahllast` 11, `test_elster_dauerfrist` 2; Pflicht-Schlüsselwort, Schritt 11),
+    8 × `test_lader_golden.py::test_lader_wie_vor_10c[…-lade_elster|lade_elster_konten]` (das
+    neue Feld `elster.vier_augen` fehlt in `NEUE_FELDER`),
+    `test_lader_umbau.py::test_jeder_lader_ist_registriert` (`exportiere` liest Abschnitte,
+    steht in `KEIN_LADER`), `test_einstellungen_stufen.py::test_kontrolle_ohne_feld_im_modell_ist_aus`
+    (nahm `elster.vier_augen` als Feld ohne Modell; prüft jetzt ein erfundenes Feld). Keine
+    alte Testfunktion ist gelöscht. `ruff check`, `ruff format --check`, `mypy src/` (1.x und
+    2.5, auch `--python-version 3.11`; 348 Dateien) sauber. Der CI-Lauf folgt mit dem PR.
+  - [x] *P4c nach der Runde 3* (Nachprüfung der Nachbesserung, Commits af0e6c4 bis zur
+    Doku der Runde; siehe „Nachprüfung der Nachbesserung (Runde 3)“): In den Gruppen liefen
+    nur die betroffenen Testdateien und ihre Nachbarn, dazu `ruff` und `mypy` (1.x und 2.5,
+    auch `--python-version 3.11`); `test_pruefung_verfahrensdoku.py::test_datenbanksystem_postgresql`
+    ist dort übersprungen (kein PostgreSQL auf dem Server). Nach der Gegenprüfung der
+    Nachbesserung (585e82f bis zum Plan): Nachbarn über `schwer` (Export, Verfahrensdoku,
+    Gesellschaft, Protokoll, Benachrichtigung, E-Mail, Planer, Einstellungsstand, Sicherung,
+    pruefung, leser, antraege, dienst, stufen, CLI einstellungen und Einstellungsquelle,
+    Vier-Augen und Schalter) 1052 passed, 4 skipped; CLI und Export mit
+    `GITHUB_ACTIONS=true` 234 passed; Doku-Tests 62 passed; `ruff`, `mypy` (1.x und 2.5,
+    auch `--python-version 3.11`) sauber.
+    Prüfläufe nach der Runde 3 (Stand beeff2f, 21.12.2026): ganze Suite wie in CI ohne `-m`,
+    in 5 Gruppen nacheinander über `schwer`: **6.862 passed, 44 skipped, 0 failed** (im
+    ersten Lauf; davor auf 53881ed 6.797 passed, 43 skipped); PostgreSQL im eigenen Container
+    (`postgres:16-alpine`, jetzt 16 Dateien mit `@mit_postgresql` bzw. `ACCOUNTI_TEST_PG`,
+    neu `test_pruefung_verfahrensdoku.py`): **579 passed, 0 skipped** — darunter
+    `test_datenbanksystem_postgresql` gegen ein echtes PostgreSQL; die Testdateien mit
+    CLI-Tests (Vier-Augen und Schalter, Export, Verfahrensdoku, `einstellungen`, `ustva`,
+    Dauerfrist, `pruefen`, Gesellschaft, Einstellungsquelle) mit `GITHUB_ACTIONS=true`:
+    **439 passed, 1 skipped**; `ruff check`, `ruff format --check`, `mypy src/` (1.x und 2.5,
+    auch `--python-version 3.11`; 348 Dateien) sauber. **Docker-Handprobe** (nachgeholt,
+    siehe Gegnerische Prüfung unten): bestanden, Protokoll im PR.
 - [x] **Handprobe Docker (CLI-Teil von AK24, P4b)**: `docker compose run --rm app einstellungen setzen
   mandant.rechnung.zahlungsziel_tage 21 --grund "Probe"` mit `config/:ro` und `read_only: true`,
   dann `docker compose restart app` und `docker compose run --rm app einstellungen zeigen mandant`
@@ -2713,14 +3365,40 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   `serve` startet, `/gesund` ok, `mandant` aus Version 3 mit 21, `buchhaltung` aus Version 1
   mit `kontenrahmen: SKR03` (D25). Keine Werte in der Ausgabe von `serve` (Startbanner mit
   dem Firmennamen wie auf `main`). **Bestanden.**
-- [ ] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
+- [x] **Gegnerische Prüfung** (Technik und Fachlich) je PR wie in 10a/10b; Befunde im Plan
   nachtragen.
   - [x] *P4a (PR #41):* erledigt, 21 Befunde — „Prüfbefunde und Umgang“, Abschnitt
     „Gegnerische Prüfung P4a (PR #41)“.
   - [x] *P4b:* erledigt am 17.12.2026, 30 Befunde (sicher, verhalten, fach, tests) mit
     Gegenprüfung — „Prüfbefunde und Umgang“, Abschnitt „Gegnerische Prüfung P4b“; Behebungen
     unter „Umsetzung P4b — Stand und Abweichungen“.
-  - [ ] *P4c:* in seinem PR.
+  - [x] *P4c:* erledigt am 21.12.2026, 18 Befunde (sicher, verhalten, fach, tests) mit
+    Gegenprüfung — „Prüfbefunde und Umgang“, Abschnitt „Gegnerische Prüfung P4c“; Behebungen
+    unter „Umsetzung P4c — Stand und Abweichungen“. Eine Docker-Handprobe verlangt dieser
+    Schritt nur für P4b; für P4c war keine geplant. **Nachgeholt am 21.12.2026 auf beeff2f,
+    bestanden** — eigenes Compose-Projekt `accounti-test-p4c` (Image des Branches, PostgreSQL,
+    `read_only`, `config/:ro`, je Container 512 MB, Port nur auf 127.0.0.1), ohne
+    `ustva uebermitteln` (auch `--test` spräche ELSTER an): (1) `setzen elster.vier_augen
+    true` → „elster: Version 1 gespeichert“, „Meldepflichtige Änderung: elster.vier_augen“;
+    `zeigen elster` → `true`, mit eigener Datei (`einstellungen.quelle: datei`,
+    `vier_augen: false`) → `false`; (2) `ustva freigeben` mit der eigenen Datei → Hinweis
+    „Vier-Augen-Prinzip aus der Datenbank-Version …“ und „Erste Freigabe von accounti — das
+    Vier-Augen-Prinzip verlangt eine zweite Person“, dieselbe Person noch einmal → „accounti
+    hat bereits freigegeben — eine zweite Person muss freigeben“ (Exit 1); (3) `einstellungen
+    export` mit dem Kopf „Schaltet eine Version der Datenbank elster.vier_augen ein …“ und
+    `vier_augen: true`, ohne Datenbank-Passwort und `ACCOUNTI_SCHLUESSEL` (Adresse
+    `postgresql://accounti:***@…`), `--ziel` mit Rechten 600, ein zweites Mal „gibt es schon“
+    (Exit 1), die Datei als `--config` gelesen → `true`; (4) `verfahrensdoku --stichtag heute
+    --pdf` → „Datenbank postgresql“, kein „SQLite-Trigger“, kein Passwort, „Steuermeldungen …:
+    Vier-Augen-Prinzip ja“, Anhang „Änderungen der Einstellungen“, PDF beginnt mit `%PDF`;
+    `--stichtag gestern` → „Vier-Augen-Prinzip nein“; `pruefen` und `/gesund` danach ok.
+    Aufgeräumt mit `down -v`, das Image bleibt. Zwei Fehlläufe davor lagen am Skript bzw. an
+    der Testgrenze, nicht am Branch: Der erste Lauf brach die Verfahrensdoku im
+    `app`-Container mit Exit 137 ab (OOM: sie teilte sich die 512 MB der Probe mit dem
+    Server; die Compose-Grenze ist 1 GB). Gemessen braucht sie mit PDF auf einer leeren
+    SQLite-Datenbank 291 MB Spitze, `main` 289 MB, also kein Rückschritt. Die Probe startet
+    sie seitdem mit `docker compose run --rm lauf`. Im zweiten Lauf fand das Suchmuster
+    „im Journal vermerkt“ die auf 80 Spalten umbrochene Zeile nicht.
 
   *Stand P4a (Abschnitt B):* Doku-Bausteine des P4a-Teils eingearbeitet — CHANGELOG
   („Hinzugefügt“: Lesen aus der Datenbank, Periodenwerte, neue Felder; „Geändert“: `llm`,
@@ -2762,6 +3440,77 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   (Schutztests); Mutationsprobe: Werte per `logging` im Dienst bzw. beim Geheimnis → rot;
   `quelle`, `WERT` ohne `wert_aus_text`, `grund` in der CLI verändert → Gleichlauf rot. Die
   Fehlermeldungen der Fehlerwege enthalten keine Werte (auch per `logging` ausgegeben grün).
+
+  *Stand P4c:* Doku-Bausteine des P4c-Teils eingearbeitet (3e93fff) — README (Feature-Zeile
+  mit „Verfahrensdokumentation zu jedem Stichtag“ und „Rückweg“, USt-VA „wählbar mit zwei
+  Personen: `elster.vier_augen`“, `einstellungen export` im Abschnitt „Einstellungen“,
+  `verfahrensdoku --stichtag`, Absatz zu Vier-Augen im ELSTER-Abschnitt), CHANGELOG
+  („Hinzugefügt“: Vier-Augen für Steuermeldungen, `einstellungen export`, `verfahrensdoku
+  --stichtag`; „Geändert“: Verbrauchsregel D19 auch ohne Schalter samt `--von` nicht mehr
+  Typer-Pflicht, `ohne_passwort`, maskierte Namen in der Verfahrensdokumentation),
+  `docs/betrieb.md` (Export als Rückweg mit Grenze, Stichtag im Verlauf, Bestätigung mit
+  `elster.vier_augen`, Absatz „Vier-Augen für Steuermeldungen“ mit Grenze, Sicherung),
+  `docs/architektur.md` (`export.py`, `leser.zum_stichtag`, `verlauf` mit `bis`,
+  `elster/freigabe.py`, `pruefung/verfahrensdoku.py`; `einstellungen/` „vorhanden“),
+  `docs/bauplan.md` („P4 fertig“), Vorlage (`elster.vier_augen`, Hinweis an
+  `llm.auto_buchen_schwelle`). Spec Anhang A brauchte nichts (A125 und K2/K3 standen schon).
+  **Benutzerhandbuch** (958dbca): Kapitel 8 neuer Abschnitt „Vier-Augen-Prinzip für
+  Steuermeldungen“ mit Ausgaben aus der Probe, Kapitel 2 „Export — der Rückweg zur Datei“ und
+  Anträge zu `elster.vier_augen`, Kapitel 9 „Zum Stichtag“, Kapitel 11 und 12, Glossar,
+  Startseite. **Abweichungen:** Der Export-Satz in `docs/betrieb.md` steht als eigener Absatz
+  „Export — der Rückweg zur Datei“ (mit Grenze und Hinweis auf IBAN/Steuernummer) statt am
+  Ende des Absatzes zur Abweichung; die Grenze „eigene `--config` mit `quelle: datei`
+  übergeht den Schalter“ ist ergänzt (wie bei `zahlung.vier_augen`). **Berichtigt nach der
+  gegnerischen Prüfung P4c** (sicher-1 = verhalten-1 = fach-1): Diese Grenze und die Zusage
+  „mit Registry und Benutzern verhindert accounti das“ trugen nicht — die Abgabe prüft keine
+  Rechte. Seitdem kann eine Konfiguration `elster.vier_augen` nicht abschalten, wenn die
+  Datenbank-Version ihn einschaltet (`wirksamer_schalter`); steht er nur in der Datei, gilt
+  die Datei (Gegenprüfung der Behebung, tests-doku-n2). `docs/betrieb.md`, Handbuch und
+  dieser Plan sagen das.
+  **Probe ohne Docker** (Scratch-Datenbank, eigene Konfiguration, Protokoll im Arbeitsordner
+  `s/p4c/c/probe/protokoll.txt`): `setzen` in `mandant` und `elster`, `export --ziel` (0600,
+  kein Überschreiben ohne Schalter), Rundlauf mit `einstellungen: {quelle: datei}` — gleiche
+  Werte je Abschnitt (`zeigen --json`), zweiter Export aus der Datei gleich; `verfahrensdoku
+  --stichtag` gestern (Datei-Stand, alter Firmenname, Anhang leer) und heute (Datenbank v2,
+  neuer Name, Anhang mit `name` alt → neu), morgen und „31.02.2026“ abgewiesen; Journal mit
+  `stichtag`; `ustva freigeben` mit `elster.vier_augen` (zweite Person ohne Benutzer über den
+  Anmeldenamen simuliert): erste Freigabe, dieselbe Person abgewiesen, `--von` abgewiesen,
+  Abgabe nach einer Freigabe verweigert, zweite Person → „anna und bob“, Prüflauf mit der
+  Attrappe, Abgabe über das ERiC-Doppel der Tests (sendet nichts), zweite Abgabe verweigert
+  (verbraucht); Ausschalten per Antrag, Bestätigung durch die zweite Person → Anhang „Antrag
+  1“. **Gefunden und behoben (58fc0c5):** `antraege bestaetigen` meldete nach dem Bestätigen
+  zusätzlich „Antrag N angelegt — bestätigen: …“ (seit P4b, auch für `zahlung.vier_augen`);
+  `test_cli_einstellungen.py::test_antrag_bestaetigen_zweite_person` war damit rot.
+  **Nach der Vollständigkeitsprüfung (701ee62, 18808a4):** `elster.vier_augen` steht jetzt in
+  jeder Aufzählung der meldepflichtigen Änderungen (`docs/betrieb.md`, Glossar, Grenzen in
+  Kapitel 2, Kapitel 8, CHANGELOG); `test_doku_nennt_jedes_meldepflichtige_feld` (in
+  `tests/test_einstellungen_inventar.py`) hält sie mit `inventar.MELDEPFLICHTIG` stimmig.
+  **Nach der gegnerischen Prüfung P4c** (21.12.2026): Doku auf dem Stand der Behebungen —
+  mit den Behebungen selbst (58546d8, 5c1bf42, 4a21ac6, 7468937, 628a194, b547bb4, f191527)
+  und danach in eigenen Commits dieser Plan (Abschnitt „Gegnerische Prüfung P4c“, Sicherheit,
+  Grenzen, Schritte 11, 13–15, 17), CHANGELOG (Vier-Augen nur verschärfbar, erste Freigabe
+  trägt nie allein, Fachprobe bei `dauerfrist`, `pruefen` ohne lesbare Systemdatenbank,
+  Schwärzung nur des Passworts, Freitext bleibt, Export-Kopf, `verlauf`/`antraege`
+  geschwärzt, Maskierung, U+2028/U+2029, Kennzeichnung festgelegter Abschnitte),
+  `docs/betrieb.md` (Fachprobenliste, Bindung an die Registry nur mit Rechteprüfung, Sperren
+  nur für Datenbank-Versionen, Export-Kopf), Handbuch Kapitel 2, 8, 11, 12 und Glossar,
+  README, `docs/architektur.md`. Die Doku-Tests (`test_einstellungen_inventar`,
+  `test_spec_rueckverfolgung`, `test_api_hilfe`, `test_betrieb_docker`,
+  `test_api_vollstaendigkeit`, `test_i18n_katalog`, `test_bindung_rueckfaelle`,
+  `test_migration_belegvollstaendigkeit`) sind grün; ~~die Spec bleibt unverändert (R11/R13
+  siehe Grenzen)~~ — seit der Nachprüfung der Nachbesserung (97fb287) tragen R11 und R13 je
+  einen „Nachtrag P4c (Prüfung)“ (Anforderungstexte unverändert).
+  **Nach der Nachprüfung der Nachbesserung (Runde 3):** Doku auf dem Stand der Runde —
+  tests-doku-m1 bis -m4 (f8a640a, 759bba7, 2d480ee, c7c7b2f: Export-Kopf und Überschriften in
+  `docs/betrieb.md`, Port vor „@“ im ersten Pfadabschnitt, „ohne Registry oder ohne
+  eingerichtete Benutzer“, `--grund` in Vorlage und CHANGELOG), Spec R11/R13 (97fb287) und
+  die Beschreibung der Code-Änderungen der Runde (078fc87: CHANGELOG, Handbuch Kapitel 2, 8,
+  9, `docs/betrieb.md`, `docs/architektur.md`), dazu dieser Plan. Die in der Doku genannten
+  Befehle (`einstellungen pruefen`, `setzen elster.vier_augen true --grund "…"`, `setzen
+  llm.auto_buchen_schwelle … --grund …` unter dem Schalter mit eigener `--config`,
+  `uebernehmen llm --aus-datei --grund …`, `export`, `verfahrensdoku --ausgabe` mit
+  Zeilenumbruch in `eskalation_an`) liefen in einer Probe gegen eine Scratch-Datenbank wie
+  beschrieben; die Doku-Tests oben sind grün.
 
 ---
 
@@ -2827,7 +3576,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 | A54 | Ein Stand je Anfrage bzw. Befehl | 2, 3 | `test_einstellungen_leser.py::test_schnappschuss_bleibt_in_der_anfrage`, `test_cli_einstellungsquelle.py::test_zwei_lader_ein_stand`, `test_api_einstellungsstand.py::test_schnappschuss_je_anfrage` |
 | A122 | Eine Steuernummer | 13 | `test_einstellungen_pruefung.py::test_zwei_steuernummern_warnung` (Seite: P5) |
 | A124 | Neue und geänderte Felder, abwärtskompatibel | 5, 6 | `test_einstellungen_inventar.py::test_neue_felder_abwaertskompatibel`, `test_konfiguration.py::test_rechtsform_und_kennfarbe`, `test_einstellungen_perioden.py::test_einzelwert_gilt_immer` |
-| A125 | Vier-Augen für Steuermeldungen | 11, 15 (P4c) | `test_elster_vier_augen.py::*`, `test_einstellungen_antraege.py::test_elster_vier_augen_aus_*`, `::test_einschalten_*` |
+| A125 | Vier-Augen für Steuermeldungen | 11, 15 (P4c) | `test_elster_vier_augen.py::*`, `test_elster_vier_augen_schalter.py::*` (eine Konfiguration schaltet nur ein, nach der gegnerischen Prüfung P4c), `test_einstellungen_antraege.py::test_elster_vier_augen_aus_*`, `::test_einschalten_*` |
 | A113 | Gleichlauf | 17 | `test_einstellungen_gleichlauf.py` |
 | A116 | Protokoll ohne Personenbezug | 17 | `test_betrieb_protokoll.py::test_einstellungen_ohne_werte_im_protokoll` |
 | A117 | Abhängigkeiten | — | keine neue |
@@ -2853,7 +3602,7 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 | AK79 | CLI: Grund, K2, K3, festgelegt, stdin, `pruefen` mit Exit-Code | `test_cli_einstellungen.py::*` |
 | AK80 | Golden, Einzelwerte, WJ mit Jahr, N1-Warnung, Vorlage | `test_lader_golden.py`, `test_einstellungen_inventar.py::test_neue_felder_abwaertskompatibel`, `test_einstellungen_pruefung.py::test_kontenrahmen_nur_unter_mandant_warnt` |
 | AK81 (P4-Teil) | Warnung bei zwei Steuernummern | `test_einstellungen_pruefung.py::test_zwei_steuernummern_warnung` (das eine Feld auf der Firma-Seite: P5) |
-| AK100 | Vier-Augen Steuermeldungen komplett (P4c) | `test_elster_vier_augen.py::*` (mit `::test_ausschalten_belebt_keine_alte_freigabe`), `test_einstellungen_antraege.py::test_auto_buchen_schwelle_senken_bei_elster_vier_augen`, `::test_elster_vier_augen_aus_braucht_steuer_freigeben`, `::test_einschalten_mit_einem_berechtigten_fehler_mit_hinweis`, `test_pruefung_verfahrensdoku.py::test_vier_augen_zeilen` |
+| AK100 | Vier-Augen Steuermeldungen komplett (P4c) | `test_elster_vier_augen.py::*` (mit `::test_ausschalten_belebt_keine_alte_freigabe`, `::test_erste_freigabe_unter_dem_schalter_traegt_nie_allein`), `test_elster_vier_augen_schalter.py::*`, `test_einstellungen_antraege.py::test_auto_buchen_schwelle_senken_bei_elster_vier_augen`, `::test_elster_vier_augen_aus_braucht_steuer_freigeben`, `::test_einschalten_mit_einem_berechtigten_fehler_mit_hinweis`, `test_pruefung_verfahrensdoku.py::test_vier_augen_zeilen` |
 
 ---
 
@@ -2912,15 +3661,48 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
   - Der Grund eines Antrags kann die Anzeige vor der Bestätigung nicht fälschen: Der Dienst
     weist Steuerzeichen ab, die CLI maskiert Freitext aus der Datenbank (sicher-1). Für die
     Seiten in P5 gilt dasselbe (Jinja maskiert HTML, nicht Bidi: `<bdi>` bzw. dieselbe
-    Maskierung).
+    Maskierung). Die Verfahrensdokumentation maskiert jeden Freitext aus Datei, Datenbank
+    oder Aufruf, sodass kein Wert eine Zeile oder im PDF eine Überschrift einschleust
+    (Nachprüfung der Nachbesserung, code-m3, e3ba779; vorher ging `eskalation_an` roh hinein).
   - Einschalten von `elster.vier_augen` ohne zweite berechtigte Person ist ausgeschlossen (kein
     Aussperren vor einer Frist, R13).
+  - **Schaltet eine Datenbank-Version `elster.vier_augen` ein, kann ihn keine Konfiguration
+    abschalten** (nach der gegnerischen Prüfung P4c, sicher-1 = verhalten-1 = fach-1; die
+    Überschrift bis zur Nachprüfung der Nachbesserung, tests-doku-m1, unbedingt „kann eine
+    Konfiguration nur einschalten“): Freigabe, Abgabe (`ustva uebermitteln`,
+    `ustva dauerfrist --freigeben|--uebermitteln`), Browser-Freigabe,
+    Verfahrensdokumentation und die Stufen der Lockerungen (Schwelle senken, Prüfregeln
+    abschalten; `stufen.NUR_EINSCHALTBAR`, Gegenprüfung der Behebung code-n2) nehmen den
+    geladenen Stand ODER die jüngste Datenbank-Version
+    (`freigabe.wirksamer_schalter`, wie `auth.cli.streng`) — auch bei
+    `einstellungen.quelle: datei`, `festgelegt` oder eigener `--config`; ist die Datenbank
+    nicht lesbar, gilt er als an. Abschalten geht, wenn die Datenbank-Version ihn einschaltet,
+    nur über den Antrag. Ohne Datenbank-Version gilt der Wert der Datei (wie vor P4) — ohne
+    Registry oder ohne eingerichtete Benutzer übergeht ihn dann eine eigene `--config`
+    (Grenzen; tests-doku-n2, tests-doku-m3). Eine
+    erste Freigabe unter dem Schalter (Vermerk `vier_augen:`) trägt nie allein eine Abgabe,
+    auch nicht nach dem Abschalten — dann neu freigeben (`offene_freigabe`). Geschützt ist
+    der Schalter durch Datenbank-ODER-Datei, nicht durch `_pruefe_registry`; die Meldewerte
+    selbst schützt der Freigabe-Hash. **Lockerungen unter dem Schalter gegen die Basis**
+    (Nachprüfung der Nachbesserung, code-m1, af0e6c4): Die Stufe vergleicht nicht nur den
+    geladenen Stand vorher und nachher, sondern auch die neue Fassung mit der jüngsten
+    Datenbank-Version des Abschnitts (ohne Version mit dem Modell-Standard) — sonst speicherte
+    eine eigene `--config`, die die gesenkte Schwelle schon enthält, die Lockerung ohne Antrag
+    als Version, die danach für alle gilt; ist die Datenbank nicht lesbar, scheitert die
+    Änderung (fail-closed). `einstellungen pruefen` meldet einen Schalter, der nur aus der
+    Konfiguration kommt (Einordnung b, b2c1ba3), und empfiehlt das Einschalten nur, wenn er
+    wirksam aus ist (Einordnung a, c59931a).
 - **Rechte in der CLI** wie 10a (D12). Schreiben braucht mit Benutzern `VERWALTEN` und immer den
-  Einmalcode, auch wenn `auth.einmalcode_bestaetigung: false` gesetzt ist (`streng`). Mit
-  Registry müssen `--db` und `--config` zur Gesellschaft gehören (`_pruefe_registry`). Wer ohne
-  Registry die CLI mit eigener `--config` samt `einstellungen.quelle: datei` aufruft, handelt als
-  Betreiber. Das ist gegenüber heute keine Erweiterung, denn bisher wirkte jede `--config`
-  vollständig (Grenzen).
+  Einmalcode, auch wenn `auth.einmalcode_bestaetigung: false` gesetzt ist (`streng`). Bei
+  Befehlen mit Rechteprüfung (etwa `ustva freigeben`, `einstellungen setzen`, `zahlung sepa`)
+  müssen mit Registry und Benutzern `--db` und `--config` zur Gesellschaft gehören
+  (`_pruefe_registry`, nur in `pruefe_befehlsrecht`). Befehle ohne Rechteprüfung — `ustva uebermitteln`, `ustva
+  dauerfrist --uebermitteln`, alle Anzeigen — prüfen `--config` nicht gegen die Registry: Wer
+  sie mit eigener `--config` samt `einstellungen.quelle: datei` aufruft, übergeht
+  Datenbank-Werte auch mit Registry und Benutzern und handelt als Betreiber (außer bei
+  `elster.vier_augen`, siehe oben). Das ist gegenüber heute keine Erweiterung, denn bisher
+  wirkte jede `--config` vollständig (Grenzen). **Berichtigt nach der gegnerischen Prüfung
+  P4c:** Bis dahin stand hier, mit Registry verhindere `_pruefe_registry` das allgemein.
 - **Web fail-closed** (D5). Ohne gebundenen Stand oder mit fremdem Pfad liest keine Anfrage
   Datenbank-Abschnitte. Damit kann keine Route still Werte aus der Datei statt aus der Datenbank
   nehmen oder die Werte einer anderen Gesellschaft zeigen. Die Bindung hängt an derselben
@@ -2937,7 +3719,10 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 - **CSP, CSRF, WCAG:** Es gibt keine neuen Seiten, Routen, Vorlagen, Skripte oder Stile. Die eine
   geänderte Meldung nutzt die vorhandene `meldung.html`; der Hinweis der Prüfen-Seite bei
   ungültigem `llm`-Abschnitt (verhalten-3) nutzt das vorhandene `k.hinweis` mit Eintrag in
-  `i18n/en.yaml`. Der Vorlagen-Test (kein `style=`, kein
+  `i18n/en.yaml`. P4c bringt zwei Texte der Browser-Freigabe („Erste Freigabe von … — das
+  Vier-Augen-Prinzip verlangt eine zweite Person.“, nach der gegnerischen Prüfung dazu die
+  Fassung „(Datenbank-Version, die Konfiguration kann es nur einschalten)“), beide mit
+  `i18n/en.yaml`, in der vorhandenen Vorlage. Der Vorlagen-Test (kein `style=`, kein
   Inline-Skript), die Rechte-Matrix, der CSRF-Test und der i18n-Vollständigkeitstest aus 10a/10b
   bleiben grün und decken das ab. Prüfbare Barrierefreiheit (axe-core, Fokus, Kontrast) beginnt
   mit den Seiten in P1 und P5.
@@ -2995,13 +3780,45 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 - **Die Datei hat keinen Verlauf.** Die Verfahrensdokumentation zu einem Stichtag vor der ersten
   Datenbank-Version zeigt den heutigen Datei-Stand, mit Hinweis. Wer GoBD-genau dokumentieren
   will, übernimmt die Datei einmal (`einstellungen uebernehmen --aus-datei --grund
-  "Ausgangsstand"`).
+  "Ausgangsstand"`). Legt die Datei einen Abschnitt heute fest, zeigt die Dokumentation zu
+  jedem Stichtag seinen heutigen Datei-Stand; lagen bis zum Stichtag Datenbank-Versionen vor,
+  kennzeichnen Quelle je Abschnitt, Kopf und Anhang das (seit wann festgelegt ist, hält
+  accounti nicht fest; fach-3, f191527).
+- **Für Abschnitte aus der Datei** gibt es keinen Versionsverlauf, keine Sperren
+  abgeschlossener Zeiträume (A46; `dienst.pruefe_sperren` prüft nur beim Schreiben einer
+  Version) und keine Meldepflicht — auch nach dem Rückweg über `einstellungen export` und
+  `einstellungen: {quelle: datei}`. Wer dort gesperrte Periodenwerte ändert, ändert sie
+  rückwirkend; `pruefen` und `ustva` merken das nicht. Das sagen der Kopf des Exports, das
+  Handbuch und `docs/betrieb.md` (fach-2, 7468937). Eine Prüfung der Sperren gegen
+  Datei-Werte ist ein Folgepaket, ebenso das Abweisen überlappender Zeiträume (Quartal nach
+  einem freigegebenen Monat; Lücke vor P4c).
 - **Langlaufende Prozesse außer `serve`** lesen den Stand beim Start, vor allem
   `kanaele webhook starten`. Nach einer Änderung muss der Prozess neu starten. `betrieb lauf`
   startet je Schritt einen eigenen Prozess und ist nicht betroffen.
-- **Die CLI mit eigener `--config`** ohne Registry kann über `einstellungen.quelle: datei`
-  Datenbank-Werte übergehen. Wie bisher ist der Aufrufer der CLI Betreiber. Mit Registry und
-  Benutzern verhindert `_pruefe_registry` das.
+- **Die CLI mit eigener `--config`** kann über `einstellungen.quelle: datei` Datenbank-Werte
+  übergehen: ohne Registry oder ohne eingerichtete Benutzer immer, mit Registry und Benutzern
+  bei jedem Befehl ohne Rechteprüfung (`ustva uebermitteln`, `ustva dauerfrist
+  --uebermitteln`, Anzeigen) — `_pruefe_registry` läuft nur in `pruefe_befehlsrecht`, und
+  das kehrt ohne Benutzer vorher zurück (`auth/cli.py`; Nachprüfung der Nachbesserung,
+  tests-doku-m3). Wie bisher ist der Aufrufer der CLI Betreiber. ~~Mit Registry und
+  Benutzern verhindert `_pruefe_registry` das.~~ **Berichtigt nach der gegnerischen Prüfung
+  P4c** (sicher-1 = verhalten-1 = fach-1): Die Zusage trug für die Abgabe nicht. Ausnahme ist
+  `elster.vier_augen`: Schaltet eine Datenbank-Version den Schalter ein, kann ihn keine
+  Konfiguration abschalten (Datenbank-Version ODER geladener Stand, `wirksamer_schalter`),
+  und eine erste Freigabe unter dem Schalter trägt nie allein (Sicherheit). Steht
+  `vier_augen: true` nur in der Datei, übergeht ihn ohne Registry oder ohne eingerichtete
+  Benutzer eine eigene `--config` (mit Registry und Benutzern weist `ustva freigeben` sie
+  ab); verlässlich ist er als Version
+  (`einstellungen setzen elster.vier_augen true --grund "…"`; Gegenprüfung der Behebung,
+  tests-doku-n2,
+  `::test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest`). ~~Ein Hinweis in
+  `pruefen`, wenn der Schalter nur aus der Datei kommt, ist ein Folgepunkt.~~ Seit der
+  Nachprüfung der Nachbesserung weist `pruefen` darauf hin (Einordnung b, b2c1ba3; Schritt
+  13). Die Lockerungen unter dem Schalter (Schwelle senken, Prüfregeln abschalten) misst die
+  Stufe auch gegen die jüngste Datenbank-Version bzw. den Standard (code-m1, af0e6c4): Eine
+  eigene `--config` mit dem gelockerten Wert macht daraus keine Version ohne Antrag mehr.
+  Die Meldewerte schützt der Freigabe-Hash; `zahlung.vier_augen` lesen `zahlung freigeben`
+  und `zahlung sepa`, beide mit Rechteprüfung.
 - **PostgreSQL-Trigger nur für `einstellungen`.** Journal, Korrekturen und USt-IdNr.-Protokoll
   bleiben unter PostgreSQL bei ORM-Sperre und Hash-Kette. `db/schutz.py` erlaubt das Nachrüsten
   als eigenen Schritt.
@@ -3047,7 +3864,98 @@ def stand_der_freigaben(session, art, zeitraum, daten) -> FreigabeStand   # pers
 - **`zahlung.vier_augen` einschalten** prüft nicht, ob es zwei Freigabe-Berechtigte gibt. Das
   bleibt wie vor 10c (A125 verlangt die Prüfung nur für Steuermeldungen).
 - **Ohne zweite Person** ist ein K3-Antrag nicht bestätigbar. Ausweg ist die Festlegung des
-  Abschnitts in der Datei durch den Betreiber (R11, gewollt).
+  Abschnitts in der Datei durch den Betreiber (R11, gewollt) — **nicht für
+  `elster.vier_augen`**, sobald eine Datenbank-Version ihn einschaltet (nach der gegnerischen
+  Prüfung P4c): Die Datei kann ihn dann nicht abschalten. Ausweg ist dort eine zweite Person
+  mit `steuer_freigeben` (ohne Benutzer ein zweites Konto am Rechner); ist `elster`
+  festgelegt, die Festlegung zum Abschalten kurz aufheben, Antrag stellen und bestätigen
+  lassen. ~~Spec R11/R13 nennen die Festlegung weiter als Ausweg; die Spec ist darin nicht
+  angepasst (offen).~~ Spec R11 und R13 tragen dazu je einen „Nachtrag P4c (Prüfung)“
+  (Nachprüfung der Nachbesserung, 97fb287; die Anforderungstexte bleiben).
+- **Schwärzen ist eine Heuristik** (Export, Anhang der Verfahrensdokumentation, `einstellungen
+  verlauf` und `antraege`): Ein Geheimnis erkennt accounti an Geheimfeld, Schlüsselname
+  (`klingt_geheim`) oder Adressform (Passwort der Zugangsdaten, Passwort- und Token-Parameter).
+  Ein Kennwort in einem neutralen Feld (etwa im Host) oder unter einem neutralen Schlüssel wie
+  `access_code` bleibt sichtbar; ein festes Präfix vor einem Platzhalter, das selbst ein
+  Geheimnis ist, ebenso (sicher-2). Hat eine Adresse ein Passwort und ein „@“ im ersten
+  Pfadabschnitt, wird bis zu diesem „@“ geschwärzt (fail-closed, verhalten-2). Ohne Pfad ist
+  „rechner:port?…@“ bzw. „…#…@“ ein Passwort mit „?“ bzw. „#“ — wie in `rechner_der_adresse`
+  nicht von „benutzer:4711?…@rechner“ zu unterscheiden (tests-doku-n1, `GESCHWAERZT`).
+  Ebenso ohne Passwort: Ein „@“ mit Text davor im ersten Pfadabschnitt hinter
+  „rechner:port/“ beendet Zugangsdaten — „https://dav.example:8443/user@example.com/cal“
+  wird zu „https://dav.example:***@example.com/cal“ (nicht von „benutzer:8443/pw@rechner“
+  mit „/“ im Passwort zu unterscheiden, fail-closed; Nachprüfung der Nachbesserung,
+  tests-doku-m2, `GESCHWAERZT`); ab dem zweiten Pfadabschnitt bleibt die Adresse
+  (`UNVERAENDERT`). Ob ein
+  Wert mit Leerraum eine Adresse oder ein Text ist, entscheidet `kontext._ganze_adresse`
+  (code-n1/code-n3): Leerraum in Benutzer oder Passwort heißt Adresse; ein Doppelpunkt mit
+  Leerraum daneben und mehrere Wörter davor („https://pay.example — Fragen: a@b.example“)
+  heißen Satz (Stand code-n3; seit code-m2 und der Gegenprüfung der Nachbesserung genauer,
+  unten). Im Zweifel die Adresse: „https://u:pw@h.example Mail a@b.example“ wird zu
+  „https://u:***@b.example“, „https://pay.example: dort zahlen, Fragen an a@b.example“ zu
+  „https://pay.example:***@b.example“ (zu viel geschwärzt, mit Hinweis im Export). Leerraum im
+  Benutzer und neben dem Doppelpunkt („mein user: geheim@h“) liest sich als Satz und bleibt
+  stehen; in einem Text ohne Passwort in den Zugangsdaten bleibt auch die Abfrage.
+  *Nach der Nachprüfung der Nachbesserung* (code-m2, c0d00f7): Mehrere Adressen in einem
+  Wert werden alle geschwärzt, im Text auch ein Passwort mit „#“ oder „?“; ein Wert gilt nur
+  noch als Satz, wenn hinter vollständigen Zugangsdaten ein Satz folgt, wenn Leerraum am
+  Trenner und im Benutzer steht oder wenn eine weitere Adresse folgt. Gegenüber `main` bleiben
+  im Korpus 78 Paare aus Fall und Geheimnis stehen (vorher 191), alle in zwei Familien:
+  Leerraum im Benutzer UND am Trenner („mein user: geheim@h“, auch „ :“, Tab, NBSP, U+3000;
+  75 Paare — als Satz „Wort: Text@…“ nicht von Zugangsdaten zu unterscheiden) und Leerraum in
+  den Zugangsdaten einer Adresse mitten im Text („Server postgresql://u:Ge heim@h/db —
+  Fragen …“, „DB postgresql://mein user:geheim@h/db“; das Textmuster lässt keinen Leerraum
+  zu). Kehrseite der Passwortklasse im Text: „Siehe https://rechner:8443?x=1@foo dort“ wird
+  „Siehe https://rechner:***@foo dort“. Unverändert wie auf `main` (code-m4, nicht behoben):
+  Ein Benutzer mit „@“ (`admin@srv`) und „#“, „?“ oder „/“ im Passwort bleibt stehen
+  („postgresql+psycopg://admin@srv:pa#ss@srv.postgres.example/db“), ebenso ein
+  Abfrageparameter mit Leerzeichen im Wert in einer Adresse ohne Passwort in den
+  Zugangsdaten („postgresql://u@h/db?password=ge heim“).
+  *Nach der Gegenprüfung der Nachbesserung* (r3-n1, r3-n2, code-m2; 585e82f, fe4190d,
+  02c29bd): Mit Leerraum und einem Passwort in den Zugangsdaten ist ein Wert genau dann ein
+  Satz, wenn (a) hinter vollständigen Zugangsdaten ohne
+  Leerraum ein Satz folgt, (b) Leerraum im Benutzer (nicht nur an seinem Ende) und am Trenner
+  steht, (c) der Benutzer Leerraum enthält und mit dem Schema einer weiteren Adresse endet
+  („https://a.example und https://b.example: …“) oder (d) der Benutzer Leerraum enthält, eine
+  Ziffer hinter dem Doppelpunkt steht und im Passwort ohne „@“ nach einem weiteren Wort ein
+  Satz-Doppelpunkt folgt („https://pay.firma.example — Hotline 08:00–18:00, Fragen:
+  a@firma.example“). Im Korpus der Gegenprüfung (1851 Fälle; mit den neuen Testfällen 1872)
+  bleiben gegenüber `main` 81 (82) Paare stehen: 76 der Familie „Leerraum im Benutzer UND am
+  Trenner“, 5 „Leerraum in den Zugangsdaten einer Adresse mitten im Text“ (auch einer
+  zweiten: „postgresql://u:pw@h/db und mysql://mein user:pw2@k/db“) und — nur unter den
+  neuen Fällen, Grenze der Regel (d) — ein Benutzer mit Leerraum und ein Passwort, das mit einer Ziffer beginnt und nach
+  einem weiteren Wort „Wort: “ enthält („postgresql://mein user:2024 Kennwort: x@h/db“ liest
+  sich wie „… Ref:4711, Fragen: a@…“); ebenso ein Passwort, das mit „//“ beginnt, hinter einem
+  Benutzer mit Leerraum, der auf ein Wort endet (liest sich wie eine zweite Adresse).
+  Gegenüber 53881ed bleibt nichts mehr stehen. Ohne „Wort: “ hinter der Zahl bleibt es die
+  Adresse wie auf `main`: „https://firma.example — Tel. 089:1234, Mail a@b.example“ wird
+  „https://firma.example — Tel. 089:***@b.example“ (`GESCHWAERZT`), ebenso — jetzt wieder wie
+  auf `main` und 53881ed — „https://a.example: siehe https://b.example, Mail a@b.example“.
+  Texte ohne Passwort, die 53881ed stehen ließ, ändert nur noch die Kehrseite der
+  Passwortklasse im Text (oben): „rechner:port?…@“ bzw. „…#…@“ ohne Pfad im Text
+  („Ticket https://jira.example:8443?jql=assignee=a@b.example“ → „Ticket
+  https://jira.example:***@b.example“; fünf Texte im Korpus) — wie in einer ganzen Adresse
+  nicht von „benutzer:2024#Sommer@rechner“ zu unterscheiden (fail-closed, wie `main`).
+- **Das Journal schwärzt nicht:** `einstellung_geaendert` speichert die geänderten Felder ohne
+  Geheimfelder, aber mit Adressen samt Passwort und Werten unter Kopfzeilen wie `X-Zugang` in
+  `vorher`/`nachher` (Teil der Hash-Kette). Ob Ausgaben des Journals schwärzen, ist offen
+  (schon auf `main`; in der Nachprüfung der Nachbesserung als Einordnung c einem Folgepaket
+  zugewiesen).
+- **Verfahrensdokumentation als Markdown** (sicher-4): Freitext steht in der `.md` ohne
+  Markdown- oder HTML-Escape (Steuer-, Bidi- und Zeilentrennzeichen als Escape); ob ein
+  Betrachter rohes HTML oder Links darin ausführt, hängt vom Werkzeug ab. Das PDF setzt
+  Freitext als Text. ~~Weitere Freitexte laufen nur über `_zelle` (nur `|` und Zeilenumbruch),
+  nicht über `maskiere`: Postfach, Bankkonto-Bezeichnung, Namen und Muster von Regeln,
+  LLM-Modell, `aufgaben.erinnerung.eskalation_an`, `pruefung.belegfrei`, Pfade.~~
+  **Berichtigt nach der Nachprüfung der Nachbesserung** (code-m3 und Einordnung d, e3ba779):
+  `eskalation_an` lief nicht über `_zelle`, sondern roh (ein Zeilenumbruch schleuste eine
+  Überschrift ein, schon auf `main`); seitdem läuft jeder Freitext über `maskiere` (Schritt
+  15). Offen bleibt nur Markdown/HTML in der `.md`.
+- ~~**Die Empfehlung „Vier-Augen einschalten?“** in `pruefen` liest den geladenen Schalter: Legt
+  die Datei `elster` mit `vier_augen: false` fest und schaltet die Datenbank-Version ihn ein,
+  empfiehlt sie das Einschalten, obwohl er wirkt (nur ein Hinweis).~~ Behoben nach der
+  Nachprüfung der Nachbesserung (Einordnung a, c59931a): Die Empfehlung liest
+  `wirksamer_schalter`.
 - **Gleichzeitige Prozesse:** Der Datei-Cache ist je Prozess. Zwei Prozesse sehen eine geänderte
   Datei nach ihrem nächsten Stand. Datenbank-Versionen sind über die Unique-Bedingung und die
   Schreibsperre gegen doppelte Versionsnummern geschützt.
@@ -3674,6 +4582,176 @@ Kein Befund ist ganz zurückgewiesen. Teilweise nicht übernommen, jeweils oben 
 - G-M3: `wirksam_alle` im Leser (unnötig, `_Doku.abschnitt` über `lies_abschnitt`)
 - G-M4: `standard_hash` je Version bzw. Build-Kennung (ersetzt durch Journaleinträge der Standards)
 - G-N4: Ziel-Host-Felder bei `${VAR}`-Zugang als Betriebsfelder (D26 ist anders entschieden; Restrisiko benannt)
+
+### Gegnerische Prüfung P4c
+
+Prüfung am 21.12.2026 (Lauf wf_9d3f33b8-5e8) des Branches
+`feat/oberflaeche-p4c-vier-augen-export-stichtag` (ab15fff, Diff gegen `main` 53bd13a) in vier
+Blicken (sicher, verhalten, fach, tests), je mit Gegenprüfung. Die Schwere ist die nach der
+Gegenprüfung, in Klammern die des Prüfers, wo sie abweicht; „Urteil“ ist das der Gegenprüfung.
+Behoben in vier Gruppen (Vier-Augen; Schwärzung, Export und `pruefen`;
+Verfahrensdokumentation; Doku): Jeder Befund, der Code betrifft, testgetrieben (Test zuerst
+rot), reine Testlücken mit Mutationsnachweis. Einzelheiten unter „Umsetzung P4c — Stand und
+Abweichungen“ (Behebungen nach der gegnerischen Prüfung P4c) und an den Schritten 11, 13, 14
+und 15.
+
+**sicher-1, verhalten-1 und fach-1 sind ein Fehler**, aus drei Blicken gefunden: Die Abgabe
+(`ustva uebermitteln`, `ustva dauerfrist --uebermitteln`) hat keine Rechteprüfung, also läuft
+`_pruefe_registry` dort nie; eine eigene `--config` mit `einstellungen.quelle: datei` und ohne
+`vier_augen` schaltete das Vier-Augen-Prinzip der Datenbank ab — auch mit Registry und
+Benutzern, entgegen der Zusage in Sicherheit, Grenzen, `docs/betrieb.md` und Handbuch. Die
+Gegenprüfung von verhalten-1 stufte auf Mittel herab (wer die Datenbank beschreiben kann,
+kann Freigaben ohnehin fälschen; der CLI-Aufrufer gilt als Betreiber) und zeigte, dass die
+Umgehung auch ohne Registry nur mit `--db` und `--config` geht — `_pruefe_registry` in der
+Abgabe hätte sie nicht geschlossen. Die Gegenprüfungen von sicher-1 und fach-1 hielten Hoch:
+Die kontrollierte Person bestimmt selbst, wie viele Freigaben die Abgabe braucht, und
+`zahlung.vier_augen` (das Vorbild) ist über `_handelnd` geschützt.
+
+| Nr. | Schwere | Urteil | Befund | Umgang |
+|-----|---------|--------|--------|--------|
+| sicher-1 | Hoch | bestätigt | Vier-Augen für Steuermeldungen lässt sich auch mit Registry und Benutzern per eigener `--config` umgehen | **behoben mit Test** (4f94fb6, ae9b88b, cfc6110; Doku 58546d8): `elster.vier_augen` nur verschärfbar — `wirksamer_schalter` nimmt Datenbank-Version ODER geladenen Stand (nicht lesbar = an) in Freigabe, Abgabe, Dauerfrist, Browser und Verfahrensdokumentation; eine erste Freigabe unter dem Schalter trägt nie allein, auch nicht nach dem Abschalten. Geschützt durch Datenbank-ODER-Datei, nicht durch `_pruefe_registry` |
+| verhalten-1 | Mittel (von Hoch) | teilweise | dasselbe wie sicher-1, mit der falschen Zusage in `docs/betrieb.md` | **behoben** (wie sicher-1); Zusagen in Plan, `docs/betrieb.md` und Handbuch berichtigt |
+| fach-1 | Hoch | bestätigt | dasselbe wie sicher-1 | **behoben** (wie sicher-1) |
+| sicher-2 | Niedrig | teilweise | Export und Anhang lassen Klartext neben `${VAR}` und Geheimnisse unter deutschen Schlüsselnamen (`zugang`, `pin`, `schlüssel`, `sig`, `code=`) stehen | **behoben mit Test** (4a21ac6): nur reine Platzhalter bleiben (in Geheimfeldern nur `${VAR}` als ganzer Wert); `_GEHEIMER_NAME` erweitert, fachliche Schlüssel (BU-, Steuer-, Kontenschlüssel …) ausgenommen; `code` als geheimer Abfrageparameter. **Offen:** `access_code` als Schlüssel klingt nicht geheim (Heuristik, Grenze). Die Gegenprüfung: Fall (a) stammt nur aus der vom Betreiber geschriebenen Datei; ein gesetztes Geheimnis (AK32) kommt nie in den Export |
+| sicher-3 | Niedrig | teilweise | `ohne_passwort`: `sslpassword` und `pass%77ord` bleiben sichtbar, eine Adresse ohne Zugangsdaten mit „@“ in der Abfrage wird auf einen falschen Rechner umgeschrieben | **behoben mit Test** (5c1bf42, mit verhalten-2). Die Gegenprüfung: die Anzeige verhielt sich schon auf `main` so; neu war nur der Export mit derselben Funktion |
+| sicher-4 | Niedrig | bestätigt | U+2028/U+2029 im Grund oder in Werten schleust im PDF der Verfahrensdokumentation Überschriften ein; HTML/Markdown aus Freitext unmaskiert | **teilweise behoben mit Test** (0b91ebc, 074e5f2): U+2028/U+2029 sind Steuerzeichen (`anzeige._STEUERND`; im Grund abgewiesen, in Ausgaben als Escape), `als_pdf` trennt nur am Zeilenumbruch. **Bewusst nicht:** Markdown-/HTML-Escape von Freitext in der `.md` (Grenze; das PDF setzt ihn als Text) |
+| verhalten-2 | Mittel | bestätigt | Export verstümmelt Freitexte und Adressen mit „://…:…@“ (Schwärzen bis zum letzten „@“) und schreibt sie so zurück; der Rundlauf ist gebrochen | **behoben mit Test** (5c1bf42): nur das Passwort der Zugangsdaten (Lesart von `rechner_der_adresse`) und Passwort-Parameter (auch `sslpassword`, Schlüssel %-dekodiert); in Freitext nur `schema://benutzer:passwort@`. Rundlauf mit Mahntext und Adresse gleich |
+| verhalten-3 | Niedrig (von Mittel) | teilweise | `einstellungen pruefen` endet mit Traceback, wenn die Systemdatenbank ungültig oder nicht erreichbar ist (`main`: Exit 0); eine fehlende SQLite-Datei wird angelegt | **behoben mit Test** (628a194): Hinweis „Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft“, Exit 0, nichts angelegt |
+| verhalten-4 | Niedrig | bestätigt | Feldnamen im Anhang der Verfahrensdokumentation nicht maskiert (Bidi/ESC aus Schlüsseln wie Rollennamen) | **behoben mit Test** (49d4be5) |
+| verhalten-5 | Niedrig | teilweise | Eine zweite Dauerfrist-Freigabe derselben Person verbraucht den Einmalcode und scheitert erst danach | **behoben mit Test** (7e7bc60): Fachprobe vor dem Code. Die Gegenprüfung: im Plan schon als offen genannt (Schritt 11), kein Umgehen |
+| verhalten-6 | Niedrig | **widerlegt** | Export macht frei gewählte Schlüssel (Rolle „keyuser“) zu Platzhaltern; das Rücklesen scheitert | **bewusst so**, keine Änderung. Die Gegenprüfung: Das ist die begründete Ergänzung „fail-closed“ aus Schritt 14 (lieber zu viel schwärzen als ein Geheimnis exportieren); die Folge ist laut, nicht still (Meldung „Umgebungsvariable … nicht gesetzt“); mit gesetzter Variable ergibt der Rundlauf dieselben Werte, und `docs/betrieb.md` verspricht „dieselben Werte“ zusammen mit dem Weg über die Variable |
+| verhalten-7 | Niedrig | **widerlegt** | `--stichtag` rechnet in naiver Serverzeit; im Container (UTC) landen Änderungen kurz nach Mitternacht deutscher Zeit am Vortag | **bewusst so**, keine Änderung. Die Gegenprüfung: kein Befund des Diffs — D9 legt naive Ortszeit „wie das Journal“ fest, systemweit und schon auf `main` (Verfahrensdokumentation `date.today()`, Journal `datetime.now()`); Zeiten im Anhang und Tagesgrenze des Stichtags stehen in derselben Serverzeit; das fehlende `TZ` im Image ist älter als P4c; `pruefe_sendejahr` nimmt Europe/Berlin wegen einer ELSTER-Regel, nicht als Konvention |
+| fach-2 | Niedrig (von Mittel) | teilweise | Nach dem Rückweg (Export, `quelle: datei`) gelten die Sperren abgeschlossener Zeiträume (A46) nicht mehr, ohne Hinweis | **dokumentiert mit Test** (7468937): Kopf des Exports, Handbuch Kapitel 2, `docs/betrieb.md`, Grenzen. Die Gegenprüfung: nicht neu und nicht an den Export gebunden — ein Abschnitt aus der Datei hatte nie Verlauf, Sperren oder Meldepflicht. **Folgepaket:** Sperren gegen Datei-Werte prüfen; überlappende Zeiträume (Q3 nach freigegebenem August) weist `ustva freigeben` nicht ab (Lücke vor P4c) |
+| fach-3 | Niedrig | bestätigt | Verfahrensdokumentation zu einem vergangenen Stichtag zeigt für heute festgelegte Abschnitte den Datei-Stand, obwohl bis dahin Datenbank-Versionen galten, ohne Hinweis | **behoben mit Test** (f191527): Werte weiter wie heute (seit wann festgelegt ist, weiß accounti nicht), aber gekennzeichnet — Quelle je Abschnitt „heute in der Datei festgelegt — zum Stichtag lag Datenbank-Version N vor (siehe Anhang)“, Satz im Kopf und im Anhang; Handbuch Kapitel 9 |
+| tests-1 | Niedrig | teilweise | Die einschließliche Zeitgrenze des Verbrauchs (D19/N15, `<=`) ist ungetestet | **Test ergänzt** (fe54e8b, mit und ohne Schalter; Mutation `<` rot). Die Gegenprüfung: gleiche Zeitpunkte gibt es praktisch nur in Tests (Mikrosekunden) |
+| tests-2 | Niedrig | bestätigt | Maskierung der Verfahrensdokumentation nur im Anhang, bei Freigebern und Perioden-Person getestet; sechs Mutanten überleben | **Test ergänzt** (da66b84): je Stelle eine Zusicherung, 11 von 11 Mutanten rot |
+| tests-3 | Niedrig | bestätigt | Firmenname im Titel maskiert, in „Unternehmen:“ (Abschnitt 1) roh | **behoben mit Test** (dfac97b): Kopfdaten über `_frei` |
+| tests-4 | Niedrig | bestätigt | Handbuch-Fehlertabelle: „Wer gibt frei?“ nur ohne Benutzer — gilt aber immer ohne Schalter und ohne `--von` | **dokumentiert** (58546d8), am Code geprüft |
+
+**Offene Punkte des Baus vor der Prüfung** (Umsetzung P4c, Schritte 11 und 15): (1) `elster
+protokoll` setzte „frei: …“ unmaskiert in die Tabelle — **behoben mit Test** (28e3724).
+(2) `einstellungen verlauf` zeigte alt → neu ungeschwärzt — **behoben mit Test** (b547bb4,
+`export.geschwaerzt_im_feld`, auch `verlauf --json`); dabei gefunden und ebenso behoben:
+`einstellungen antraege` (Zeilen und `--json`) gab die Daten der Änderungen ungeschwärzt
+aus. (3) Ohne `db_url` nannte die Verfahrensdokumentation das Datenbanksystem „unbekannt“
+und keinen SQLite-Trigger, mit abweichender `db_url` deren System — **behoben mit Test**
+(6e94ecd: aus dem Dialekt der Sitzung, `db_url` nur noch zum Erkennen einer gleichen
+Systemdatenbank); unter PostgreSQL nicht von Hand angesehen (erwartet „Datenbank
+postgresql“ ohne SQLite-Trigger). (4) `ustva dauerfrist --freigeben` ohne Fachprobe vor dem
+Code — **behoben mit Test** (7e7bc60, verhalten-5).
+
+**Handprobe:** Schritt 17 verlangt die Docker-Handprobe nur für P4b (CLI-Teil von AK24,
+bestanden am 17.12.2026). Für P4c war keine geplant; P4c decken die Probe ohne Docker auf
+einer Scratch-Datenbank (Schritt 17), die CLI-Proben der Prüfer und Gegenprüfer und die
+Testsuite ab. *Nachtrag:* Nach der Runde 3 ist eine Docker-Handprobe unter PostgreSQL
+nachgeholt und bestanden (beeff2f; Schritt 17, Gegnerische Prüfung) — auch die
+Verfahrensdokumentation unter PostgreSQL (Bau-Punkt 3 oben) ist damit von Hand angesehen.
+
+**Offen nach der Prüfung (benannt, nicht Auftrag):** Sperren gegen Datei-Werte und
+überlappende Zeiträume (Folgepaket, fach-2); die Empfehlung in `pruefen` liest den geladenen
+Schalter statt `wirksamer_schalter` (Schritt 13); das Journal (`einstellung_geaendert`)
+speichert Adressen mit Passwort und Werte unter Kopfzeilen wie `X-Zugang` ungeschwärzt in
+`vorher`/`nachher` (Geheimfelder fehlen dort; die Werte sind Teil der Hash-Kette, ob die
+Anzeige schwärzt, ist eine eigene Entscheidung); weitere Freitexte der
+Verfahrensdokumentation laufen nur über `_zelle`, nicht über `maskiere` (Postfach,
+Bankkonto-Bezeichnung, Namen und Muster von Regeln, LLM-Modell,
+`aufgaben.erinnerung.eskalation_an`, `pruefung.belegfrei`, Pfade); Markdown/HTML in Freitext
+der `.md` (sicher-4); `access_code` und andere neutrale Namen (sicher-2); Spec R11/R13 nennen
+die Festlegung in der Datei als Ausweg ohne zweite Person — für `elster.vier_augen` gilt das
+nicht mehr, wenn die Datenbank-Version ihn einschaltet (die Datei kann ihn dann nicht
+abschalten; Ausweg ist eine zweite Person mit `steuer_freigeben`), die Spec ist nicht
+angepasst; im Commit 4f94fb6 fehlt die Leerzeile nach dem Betreff (ohne Folgen beim
+Squash-Merge). *Stand nach der Nachprüfung der Nachbesserung:* Empfehlung (c59931a),
+Freitexte der Verfahrensdokumentation (e3ba779) und Spec R11/R13 (Nachtrag, 97fb287) sind
+erledigt; Journal und überlappende Zeiträume bleiben Folgepakete (schon auf `main`).
+
+#### Gegenprüfung der Behebung
+
+Eine unabhängige Gegenprüfung der Behebungen (21.12.2026, Stand 76ca219) ließ zwei Befunde
+teilweise offen (sicher-2, sicher-4) und fand sechs neue (code-n1, code-n2, code-n3,
+tests-doku-n1, tests-doku-n2, tests-doku-n3). Jeder Punkt wurde am Code nachgeprüft;
+Code-Änderungen testgetrieben (Test zuerst rot), reine Testlücken und festgeschriebene
+Grenzen mit Mutationsnachweis.
+
+| Nr. | Art | Nachprüfung | Umgang |
+|-----|-----|-------------|--------|
+| code-n2 | neu, Mittel | trifft zu: `_bewerte` nahm für die Lockerungen unter `elster.vier_augen` (Schwelle senken, Prüfregeln abschalten) nur den alten wirksamen Stand — mit einer eigenen `--config`, die `elster` mit `vier_augen: false` festlegt, waren sie K2 mit einem Code („llm: Version 1 gespeichert“), während Freigabe und Abgabe den Schalter über `wirksamer_schalter` als an sahen. Für `zahlung.vier_augen` trifft es nicht zu: Die Freigabe der Zahlungen liest denselben geladenen Stand wie die Stufen (`zahlung/freigabe.py`), es gibt keine Schieflage; mit Registry schützt die Rechteprüfung von `zahlung freigeben`/`zahlung sepa` | **behoben mit Test** (e7597cb): `stufen.NUR_EINSCHALTBAR = {"elster.vier_augen"}`; `_bewerte` nimmt dafür den alten Stand ODER die Datenbank-Version (`dienst._in_der_version_an`, Lesart wie `wirksamer_schalter`: was kein klares Aus ist, gilt als an; ist die Datenbank nicht lesbar, scheitert die Änderung). `test_einstellungen_antraege.py::test_festgelegte_datei_schaltet_die_kontrolle_der_steuer_nicht_ab` (beide Lockerungen) mit Gegenprobe `::test_festgelegte_datei_und_version_aus_keine_antraege`, CLI `test_elster_vier_augen_schalter.py::test_eigene_config_lockert_unter_dem_schalter_nur_per_antrag` (Aufbau des Prüfers: Benutzer, keine Registry), `::test_stufen_lesen_die_version_wie_freigabe_und_abgabe` (sieben Werte). Mutationen: `NUR_EINSCHALTBAR` leer 3 rot, Wert der Version ignoriert 5 rot |
+| code-n1 | neu, Niedrig | trifft zu: Seit 5c1bf42 galt jeder Wert mit Leerraum als Text, dessen Muster in Benutzer und Passwort keinen Leerraum zulässt; `postgresql+psycopg://buchhaltung:Mein Sicheres Kennwort@…` stand in `einstellungen export` und `gesellschaft zeigen` im Klartext (per CLI nachgestellt), mit Zeilenumbruch am Ende ein Teil des Passworts; `main` schwärzte beides | **behoben mit Test** (4dfecb4, 4956e75): `kontext._ganze_adresse` — Schema am Anfang (Leerraum an den Enden zählt nicht und bleibt stehen) und Leerraum nur in Benutzer und Passwort: eine Adresse. Ein Text bleibt es ohne Passwort in den Zugangsdaten oder als Satz (Doppelpunkt mit Leerraum daneben und mehrere Wörter davor bzw. Zugangsdaten ohne Leerraum davor). Neue Fälle in `GESCHWAERZT` (Leerzeichen, Tab, Zeilenumbruch, „@“ mit Leerzeichen, Leerraum am Anfang, `u: geheim`, Satz hinter Zugangsdaten), `test_cli_gesellschaft.py::test_gesellschaft_liste_und_zeigen_ohne_passwort[streng geheim]`, Anhang und Rundlauf. Neun Mutationen, je Zweig eine, alle rot. Grenze (im Zweifel die Adresse): Grenzen, „Schwärzen ist eine Heuristik“ |
+| code-n3 | neu, Niedrig | trifft zu: Der Mutant „nur ohne Schema ist Text“ überlebte; kein Test hielt Texte fest, die mit einer Adresse beginnen | **Test ergänzt** (f5562fa): drei solche Texte in `UNVERAENDERT` (auch als Mahntexte im Rundlauf und im Anhang); der Mutant ist rot (4 Tests). Nach code-n1 tragen sie die Zweige „mehrere Wörter“ und „kein Passwort“ (Mutationen rot) |
+| tests-doku-n2 | neu, Mittel | trifft zu: `wirksamer_schalter` nimmt die Datenbank-Version nur als Untergrenze; ohne Version gilt der geladene Wert, und ohne Registry oder ohne eingerichtete Benutzer prüft niemand die `--config` (`_pruefe_registry` kehrt ohne Registry zurück, `pruefe_befehlsrecht` ohne Benutzer schon vorher — „oder ohne eingerichtete Benutzer“ ergänzt nach der Nachprüfung der Nachbesserung, tests-doku-m3). Kapitel 8 (Grenzen), Kapitel 2 (Vorrang), CHANGELOG und der Kopf des Exports sagten unbedingt „nur einschalten“ | **dokumentiert mit Test** (c35ebd4): eingeschränkt auf „schaltet die Datenbank-Version ihn ein“, mit Grenze und Ausweg (`einstellungen setzen elster.vier_augen true --grund "…"` hält ihn als Version fest; `--grund` in Vorlage und CHANGELOG erst seit der Nachprüfung der Nachbesserung, tests-doku-m4) in Kapitel 8 und 2, `docs/betrieb.md`, `docs/architektur.md`, CHANGELOG, Kopf des Exports (`::test_kopf_nennt_die_grenzen_der_datei`) und Vorlage; `test_elster_vier_augen_schalter.py::test_schalter_nur_in_der_datei_haelt_erst_eine_version_fest`. **Folgepunkt:** ein Hinweis in `pruefen`, wenn der Schalter nur aus der Datei kommt — umgesetzt nach der Nachprüfung der Nachbesserung (Einordnung b, b2c1ba3) |
+| tests-doku-n1 | neu, Niedrig | trifft zu: Ohne Pfad liest `_ende_hinter_zugangsdaten` „rechner:port?…@“ bzw. „…#…@“ als Passwort mit „?“ bzw. „#“ — wie `rechner_der_adresse`; CHANGELOG, Testkommentar und Docstrings sagten „in Pfad, Abfrage oder Fragment“ ohne Einschränkung | **dokumentiert mit Test** (fa09e75): auf „hinter einem Pfad“ eingeschränkt (CHANGELOG, Tests, `ohne_passwort`, `ende_der_zugangsdaten`, Schritt 14, Grenzen); drei Fälle ohne Pfad in `GESCHWAERZT`. Regel bewusst nicht geändert: Die Mutation „ohne Pfad kein Passwort“ ließ auch `u:2024#Sommer@h/db` stehen (5 Tests rot) — ohne Pfad sind beide Lesarten gleich (fail-closed) |
+| tests-doku-n3 | neu, Niedrig | trifft zu: `speichere` weist einen festgelegten Abschnitt ab („… dort ändern“), `uebernehmen` ohne Auswahl überspringt ihn („nicht übernommen“) | **dokumentiert mit Test** (78638fa): Kapitel 2 nennt beides und dass `uebernehmen` nach dem Aufheben der Festlegung einen abweichenden Periodenwert eines gesperrten Zeitraums abweist; `test_einstellungen_antraege.py::test_uebernehmen_festgelegt_erst_ohne_festlegung_und_mit_sperren` (Mutationen Festlegung und Sperre je rot) |
+| sicher-2 | teilweise | trifft als Grenze zu, am Code nachgesehen: `klingt_geheim("access_code")` und `klingt_geheim("code")` sind falsch — ein Schlüssel `access_code:` bzw. `code:` und `?access_code=` in einer Adresse bleiben im Klartext, `?code=` wird geschwärzt (`_GEHEIME_ABFRAGE`; nachgestellt); benannt in `docs/betrieb.md` (Export), Schritt 14 und Grenzen | **bewusst so**, keine Änderung: Heuristik; der Wert stammt aus der vom Betreiber geschriebenen Datei, ein gesetztes Geheimnis (AK32) kommt nie in den Export, und jeder weitere Name macht auch Buchhaltungswerte zu Platzhaltern (laut, verhalten-6) |
+| sicher-4 | teilweise | trifft als Grenze zu: U+2028/U+2029 stehen in `anzeige._STEUERND`, `als_pdf` trennt mit `split("\n")`; Markdown/HTML im Freitext der `.md` bleibt unmaskiert (Grenzen, „Verfahrensdokumentation als Markdown“) | **bewusst so**, keine Änderung: Das PDF setzt Freitext als Text; ein Escape änderte den Text der `.md` für jeden Leser |
+
+**Offen nach der Gegenprüfung (benannt, nicht Auftrag):** Hinweis in `pruefen`, wenn
+`elster.vier_augen` nur aus der Datei kommt (tests-doku-n2); Port vor „@“ ohne Pfad
+(tests-doku-n1) und die Abgrenzung Text/Adresse bei Leerraum (code-n1/code-n3) als Grenzen
+der Heuristik; `access_code` (sicher-2) und Markdown/HTML in der `.md` (sicher-4) wie
+benannt. Die volle Suite und PostgreSQL liefen in diesem Schritt nicht (nur betroffene
+Dateien und Nachbarn). *Stand nach der Nachprüfung der Nachbesserung:* Den Hinweis in
+`pruefen` gibt es (b2c1ba3).
+
+#### Nachprüfung der Nachbesserung (Runde 3)
+
+Eine weitere unabhängige Nachprüfung (21.12.2026, Stand 53881ed gegen `main` 53bd13a; zwei
+Blicke, Code und Tests/Doku, mit Korpus und CLI-Proben in eigenen Kopien) prüfte die
+Behebungen der Gegenprüfung nach: code-n3, tests-doku-n3 und die Doku zu code-n1 und code-n2
+behoben; code-n1, code-n2, tests-doku-n1 und tests-doku-n2 teilweise — die Reste stehen
+unter den neuen Punkten code-m1, code-m2, tests-doku-m1 bis -m4. Dazu ordnete sie offene
+Punkte ein (a bis e, Spec R11/R13). Behoben in zwei Gruppen (Code; Doku): Code-Änderungen
+testgetrieben (Test zuerst rot im Verhalten), reine Testlücken und festgeschriebene Grenzen
+mit Mutationsnachweis (jede Mutation danach zurückgenommen, `diff -q` leer).
+
+| Nr. | Schwere bzw. Einordnung | Urteil | Umgang |
+|-----|-------------------------|--------|--------|
+| code-m1 | neu, Mittel | trifft zu: Den alten Wert eines Lockerungsfelds nahm `_bewerte` aus dem wirksamen Stand. Eine eigene `--config` ohne Festlegung, die `llm.auto_buchen_schwelle` bzw. `pruefung.abgeschaltet` schon gelockert enthielt, ergab „keine Lockerung“ — `setzen` und `uebernehmen --aus-datei` speicherten die Version ohne Antrag, und sie galt danach für alle, während die Datenbank-Version `elster.vier_augen` einschaltete. Neu in P4c (das Feld kam mit 132bf52) | **behoben mit Test** (af0e6c4): `stufen.gegen_basis` und `dienst._basis` (jüngste Datenbank-Version des Abschnitts, ohne Version der Modell-Standard; nicht lesbar → Abbruch); K3, wenn der geladene Stand ODER die Basis lockert (Schritt 11, Sicherheit, Grenzen). Fünf Tests in `test_einstellungen_antraege.py`, einer per CLI in `test_elster_vier_augen_schalter.py`; Mutationen (Basis-Vergleich weg, `_basis` immer leer, Lesefehler abgefangen, Schalter ignoriert) je rot |
+| code-m2 | neu, Niedrig | trifft zu: Drei Familien, die `main` schwärzte, blieben stehen — Leerraum im Benutzer mit „ :“ bzw. „: “, weitere Adressen hinter der ersten, „#“, „?“ oder Leerraum im Passwort einer Adresse im Text; im Korpus (1734 Fälle, SQLAlchemy `make_url` als Orakel) 191 Rückfälle gegenüber `main` | **behoben mit Test, mit Grenzen** (c0d00f7): Passwortklasse im Text mit „#“/„?“, Satz-Regeln in `_ganze_adresse`, Rest hinter der ersten Adresse durch das Textmuster (Schritt 14). Fünf Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`; je Familie und Regel eine Mutation rot. Rückfälle 191 → 78, ~~kein Text ohne Passwort verändert~~ im Korpus der Nachprüfung kein Text ohne Passwort verändert (der größere Korpus der Gegenprüfung fand sieben, darunter Mahntexte mit Uhrzeit — r3-n1, unten); die 78 und „rechner:8443?x=1@foo“ im Text als Passwort unter Grenzen („Schwärzen ist eine Heuristik“) |
+| code-m3 | neu, Niedrig | trifft zu: `aufgaben.erinnerung.eskalation_an` ging roh in die Verfahrensdokumentation — ein Zeilenumbruch begann eine Zeile „# …“, im PDF eine Überschrift; das LLM-Modell lief nur über `_zelle` (ESC, U+202E, U+2028 roh). Schon auf `main`; der Grenztext im Plan behauptete `_zelle` | **behoben mit Test** (e3ba779, zusammen mit Einordnung d): jeder Freitext über `_frei` bzw. `maskiere` (Schritt 15); `test_pruefung_verfahrensdoku.py::test_freitext_bleibt_an_jeder_stelle_eine_zeile` (19 Stellen, vorher 18 rot im Verhalten); Grenztext berichtigt |
+| code-m4 | neu, Niedrig | trifft zu, schon auf `main`: Ein Benutzer mit „@“ (`admin@srv`) und „#“, „?“ oder „/“ im Passwort bleibt ungeschwärzt, ebenso ein Abfrageparameter `password=` mit Leerzeichen in einer Adresse ohne Passwort in den Zugangsdaten | **bewusst nicht geändert** (keine Regression gegenüber `main`): als Grenze benannt (Grenzen „Schwärzen ist eine Heuristik“, Doku 078fc87) |
+| tests-doku-m1 | neu, Niedrig | trifft zu: `docs/betrieb.md` nannte noch den alten Export-Kopf („nur einschalten“), zwei Überschriften dort und die in Sicherheit waren unbedingt | **berichtigt** (f8a640a): Export-Kopf wörtlich, Überschriften „Schaltet eine Datenbank-Version den Schalter ein, kann ihn keine Konfiguration abschalten“ (betrieb.md, Sicherheit, Grenzen) |
+| tests-doku-m2 | neu, Niedrig | trifft zu: Docstrings (`ende_der_zugangsdaten`, `ohne_passwort`), CHANGELOG und ein Testkommentar sagten, ein Port vor „@“ hinter einem Pfad sei kein Passwort; ein „@“ mit Text davor im ersten Pfadabschnitt beendet aber Zugangsdaten („https://dav.example:8443/user@example.com/cal“ → „https://dav.example:***@example.com/cal“) | **dokumentiert mit Test** (759bba7): Regel bewusst gelassen (fail-closed, nicht von „/“ im Passwort zu unterscheiden); Texte auf „hinter dem ersten Pfadabschnitt bzw. in Abfrage oder Fragment hinter einem Pfad“ eingeschränkt, Schritt 14 und Grenzen ergänzt; zwei Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`. Mutationen („@“ im ersten Pfadabschnitt kein Ende: 3 Tests rot; der ganze Pfad statt des ersten Abschnitts: 2 rot) |
+| tests-doku-m3 | neu, Niedrig | trifft zu: „ohne Registry übergeht ihn eine eigene `--config`“ — `pruefe_befehlsrecht` kehrt ohne eingerichtete Benutzer vor `_pruefe_registry` zurück, also auch mit Registry | **berichtigt** (2d480ee): „ohne Registry oder ohne eingerichtete Benutzer“ in Kapitel 2 und 8, `docs/betrieb.md`, CHANGELOG und Plan (Schritt 11, Sicherheit, Grenzen, Tabelle der Gegenprüfung) |
+| tests-doku-m4 | neu, Niedrig | trifft zu: Vorlage und CHANGELOG empfahlen `accounti einstellungen setzen elster.vier_augen true` ohne `--grund` (Exit 2) | **berichtigt** (c7c7b2f): mit `--grund "…"`; der Befehl gegen eine Scratch-Datenbank geprüft, die Tests, die die Vorlage lesen, grün |
+| Einordnung a | neu in P4c (Vorschlag: nur Doku) | Die Empfehlung „Vier-Augen einschalten?“ las den geladenen Schalter | **behoben mit Test** (c59931a): `wirksamer_schalter(geladen).an`; `test_einstellungen_pruefung.py::test_keine_empfehlung_wenn_die_version_einschaltet` (Mutation rot) |
+| Einordnung b | neu in P4c (nacharbeiten) | Kein Hinweis in `pruefen`, wenn `elster.vier_augen` nur aus der Konfiguration kommt (Folgepunkt aus tests-doku-n2) | **behoben mit Test** (b2c1ba3): Hinweis mit Weg, bei festgelegtem `elster` mit Zusatz; zwei Tests in `test_einstellungen_pruefung.py`, der CLI-Test in `test_cli_einstellungen.py` ergänzt, Mutationen je rot (Schritt 13) |
+| Einordnung c | schon auf `main` | Das Journal (`einstellung_geaendert`) schwärzt nicht | **Folgepaket (schon auf main)**: Grenzen „Das Journal schwärzt nicht“ |
+| Einordnung d | schon auf `main` (in P4c beheben) | Freitexte der Verfahrensdokumentation nur über `_zelle` | **behoben mit Test** (e3ba779, siehe code-m3) |
+| Einordnung e | schon auf `main` | `ustva freigeben` weist überlappende Zeiträume nicht ab (Quartal nach freigegebenem Monat) | **Folgepaket (schon auf main)**: wie bei fach-2 (Grenzen) |
+| Spec R11/R13 | neu in P4c (in P4c beheben) | R11 und R13 nannten die Festlegung in der Datei als Ausweg ohne zweite Person; für `elster.vier_augen` trägt sie nicht, sobald eine Datenbank-Version ihn einschaltet | **Nachtrag** (97fb287): je Zeile „Nachtrag P4c (Prüfung)“ mit dem Ausweg (zweite Person mit `STEUER_FREIGEBEN`, Abschalten per K3-Antrag, bei festgelegtem `elster` erst die Festlegung aufheben); Anforderungstexte unverändert |
+| PostgreSQL | Bau-Punkt (Schritt 15: „unter PostgreSQL nicht von Hand angesehen“) | Kein Test sah die Verfahrensdokumentation unter PostgreSQL | **Test ergänzt** (9df3412): `test_pruefung_verfahrensdoku.py::test_datenbanksystem_postgresql`; lokal übersprungen (kein PostgreSQL auf dem Server), der Lauf gehört zur PostgreSQL-Strecke (Schritt 17) |
+
+**Offen nach der Nachprüfung der Nachbesserung (benannt, nicht Auftrag):** Journal ohne
+Schwärzung (Einordnung c) und überlappende Zeiträume (Einordnung e) als Folgepakete, beide
+schon auf `main`; die 78 verbleibenden Rückfälle der Schwärzung gegenüber `main` (code-m2)
+und code-m4 als Grenzen der Heuristik; `access_code` (sicher-2) und Markdown/HTML in der
+`.md` (sicher-4) wie benannt. Die Gruppen liefen nur die betroffenen Testdateien und ihre
+Nachbarn; volle Suite, PostgreSQL und Docker-Handprobe stehen unter Schritt 17
+(„Prüfläufe nach der Runde 3“).
+
+**Gegenprüfung der Nachbesserung (Runde 3).** Eine unabhängige Gegenprüfung der Runde (Stand
+e68e2db; Korpus von 1851 Fällen — Nachprüfung 1734, g6 18, Testfälle 3, eigene 96 — mit
+SQLAlchemy `make_url` als Orakel, CLI-Proben in eigenen Kopien, Mutationen) ließ zwei Punkte
+offen (code-m2, PostgreSQL-Test) und fand vier neue (r3-n1 bis r3-n4). Jeder Punkt am Code
+nachgestellt; Code testgetrieben (Test zuerst rot im Verhalten), reine Testlücken mit
+Mutationsnachweis (jede Mutation zurückgenommen, `diff -q` leer).
+
+| Nr. | Schwere bzw. Stand | Urteil | Umgang |
+|-----|--------------------|--------|--------|
+| code-m2 | teilweise | trifft zu: Im größeren Korpus blieben 91 Paare stehen, die `main` schwärzte — 76 + 7 in der Familie „Leerraum im Benutzer und am Trenner“ (die 7 nur mit Leerraum am Ende des Benutzers, „u :pw@h“), 5 „Adresse mitten im Text“, 3 außerhalb der benannten Familien (r3-n2); sieben Texte ohne Passwort, die 53881ed ließ, änderte e68e2db (r3-n1; fünf davon die benannte Kehrseite „rechner:port?…@“). Der Satz „kein Text ohne Passwort verändert“ (Schritt 14, Tabelle oben) galt nur für den alten Korpus | **behoben bis auf benannte Grenzen** (585e82f, fe4190d, 02c29bd): r3-n1 und r3-n2 wie unten; dazu zählt Leerraum nur am Ende des Benutzers nicht als Leerraum im Benutzer (zwei Fälle in `GESCHWAERZT`, Mutation rot). Korpus: 91 → 81 (76 „Leerraum im Benutzer und am Trenner“, 5 „Adresse mitten im Text“), keiner gegenüber 53881ed; Texte ohne Passwort, die 53881ed ließ, ändert nur die benannte Kehrseite (fünf). Schritt 14, Grenzen und die Zeile code-m2 oben nachgetragen |
+| PostgreSQL (pg-test) | teilweise | trifft zu als Lücke der lokalen Läufe: `test_datenbanksystem_postgresql` läuft nur in der PostgreSQL-Strecke der CI (`ACCOUNTI_TEST_PG`); lokal blieb die Mutation „, SQLite-Trigger“ für jedes System außer `mysql` grün | **Test ergänzt** (5d8bf8f): `test_pruefung_verfahrensdoku.py::test_sqlite_trigger_nur_unter_sqlite` täuscht `postgresql` bzw. `mysql` vor; die Mutationen „außer mysql“ und „immer“ lokal rot. Der echte Lauf unter PostgreSQL bleibt Schritt 17 |
+| r3-n1 | neu, Mittel | trifft zu, am Code nachgestellt: „https://pay.firma.example — Hotline 08:00–18:00, Fragen: a@firma.example“ las `_ganze_adresse` seit c0d00f7 als Adresse (der erste Doppelpunkt steht in der Uhrzeit, ohne Leerraum daneben) und schwärzte bis zum „@“; Export und `verlauf` änderten den Mahntext, 53881ed nicht. Genauer als im Befund: „Tel. 089:1234“, „Ref:4711“ und „9:00–17:00“ ohne „Wort: “ danach schwärzten auch 53881ed und `main`. Der Vorschlag (`_SATZ.search(passwort)`) machte „mein user:Kennwort: Sommer@h“ (seit c0d00f7 in `GESCHWAERZT`) wieder zum Satz | **behoben mit Test** (585e82f), enger als vorgeschlagen: Satz, wenn der Benutzer Leerraum enthält, eine Ziffer hinter dem Doppelpunkt steht und im Passwort ohne „@“ nach einem weiteren Wort ein Satz-Doppelpunkt folgt (`_SATZ_NACH_EINEM_WORT`). Vier Texte in `UNVERAENDERT` (Export, Rundlauf, Anhang), fünf Wächter in `GESCHWAERZT`; Mutationen (Regel weg, ohne Ziffer, ohne „@“-Bedingung, Satz-Doppelpunkt irgendwo, ohne Leerraum im Benutzer) je rot. Grenze: „mein user:2024 Kennwort: x@h“ (Grenzen) |
+| r3-n2 | neu, Niedrig | trifft zu: `_WEITERE_ADRESSE` suchte in den ganzen Zugangsdaten; „ schema://“ im Passwort („postgresql://u:Gx71 https://x@h/db“, auch mit Leerraum im Benutzer) ließ die Adresse im Klartext, `main` und 53881ed schwärzten | **behoben mit Test** (fe4190d): Satz nur, wenn der Benutzer Leerraum enthält und mit dem Schema einer weiteren Adresse endet, das Passwort also mit „//“ beginnt (`_SCHEMA_AM_ENDE`; auch „—https://b.example: …“, den 53881ed ließ und e68e2db schwärzte). Drei Fälle in `GESCHWAERZT`, einer in `UNVERAENDERT`; Mutationen (alte Regel, ohne Regel, nur Leerraum vor dem Schema, ohne „//“, ohne Leerraum im Benutzer) je rot. Kehrseite wie auf `main` und 53881ed: „https://a.example: siehe https://b.example, Mail a@b.example“ wird bis zum „@“ geschwärzt (Grenzen) |
+| r3-n3 | neu, Niedrig | trifft zu: `_befunde_schalter` hängte bei jeder Festlegung „(dafür elster vorübergehend aus einstellungen.festgelegt nehmen)“ an; mit `einstellungen: {quelle: datei}` gibt es keine Liste, `setzen` scheiterte trotzdem (per CLI nachgestellt). Dieselbe Formulierung in Handbuch Kapitel 2 und 8, `docs/betrieb.md`, CHANGELOG und Schritt 13 | **behoben mit Test** (47f4b76; Doku da6c22d): `leser.festlegung(pfad)`; der Zusatz je Art (`festgelegt`, `quelle: datei` „… — das gibt alle Abschnitte frei“, beides). Tests je Art (vorher `quelle_datei` und `beides` rot im Verhalten), „der Weg trägt“ (danach `setzen` erfolgreich, kein Hinweis mehr) und CLI mit `quelle: datei` (auch `GITHUB_ACTIONS=true`); Mutationen je Zweig rot |
+| r3-n4 | neu, Niedrig | trifft zu: Die Mutante `vergleich.vorher` statt `vergleich.nachher` in `dienst._bewerte` (Basis gegen den alten Stand) überlebte alle Tests; der Code war richtig | **Test ergänzt** (979e0d5): `test_einstellungen_antraege.py::test_reparatur_der_eigenen_datei_ohne_antrag` (`llm.auto_buchen_schwelle` 0,97 und `pruefung.abgeschaltet` leer aus einer eigenen Datei mit gelockerten Werten, ohne Version: kein Antrag); mit der Mutante beide rot (Schritt 11) |
+
+**Offen nach der Gegenprüfung (benannt, nicht Auftrag):** die Rückfälle der Schwärzung
+gegenüber `main` in den zwei benannten Familien (76 „Leerraum im Benutzer und am Trenner“, 5
+„Leerraum in den Zugangsdaten einer Adresse mitten im Text“), die Grenze der Regel (d)
+(„mein user:2024 Kennwort: x@h“) und die Kehrseite „rechner:port?…@“ bzw. „…#…@“ im Text
+(Grenzen „Schwärzen ist eine Heuristik“); der Lauf von `test_datenbanksystem_postgresql`
+gegen ein echtes PostgreSQL in der CI (Schritt 17). Die Gruppe lief nur die betroffenen
+Testdateien und ihre Nachbarn; volle Suite und PostgreSQL stehen unter Schritt 17.
 
 ### Gegnerische Prüfung P4b
 

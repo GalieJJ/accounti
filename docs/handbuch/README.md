@@ -5,12 +5,12 @@ Belege, Bank, Prüfen und Freigeben bis zu Steuermeldung, Jahresabschluss und Be
 erklärt Abläufe Schritt für Schritt und nennt zu jeder Funktion, ob sie in der
 Kommandozeile (**CLI**), im **Browser** oder in beiden bedient wird.
 
-> **Stand:** `main` nach Baustein 10c, Paket P4b (Version `0.1.0-dev`; Einstellungen in der
-> Datenbank mit `accounti einstellungen`). Was im [Bauplan](../bauplan.md) erst geplant ist —
-> vor allem P4c (Export der Einstellungen, Vier-Augen für Steuermeldungen) und die Pakete
-> P2, P3, P5–P7 von Baustein 10c (Übersicht „Heute zu tun“, neue Prüfschlange, Einstellungen,
-> Benutzerverwaltung und Einrichtungsassistent im Browser) —, steht hier ausdrücklich als
-> **geplant** und nicht als vorhanden.
+> **Stand:** Baustein 10c, Paket P4 (P4a–P4c, Version `0.1.0-dev`; Einstellungen in der
+> Datenbank mit `accounti einstellungen` samt Export, Verfahrensdokumentation zum Stichtag,
+> Vier-Augen-Prinzip für Steuermeldungen). Was im [Bauplan](../bauplan.md) erst geplant ist —
+> vor allem die Pakete P2, P3, P5–P7 von Baustein 10c (Übersicht „Heute zu tun“, neue
+> Prüfschlange, Einstellungen, Benutzerverwaltung und Einrichtungsassistent im Browser) —,
+> steht hier ausdrücklich als **geplant** und nicht als vorhanden.
 
 ## Für wen
 

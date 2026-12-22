@@ -41,7 +41,7 @@ ANHANG_A_K2: dict[str, set[str]] = {
         "steuerrelevante_konten",
         "uebermittler",
         "hersteller_id",
-        "vier_augen",  # einschalten (A125, Feld erst mit P4c)
+        "vier_augen",  # einschalten (A125); ausschalten bei „an“ ist K3
     },
     "bank": {"kreditkarte.geldtransit_konto"},
     "zahlung": {"auftraggeber", "einzelbuchung"},
@@ -498,12 +498,30 @@ def test_kontrolle_an_liest_rohwerte_wie_das_modell(werte, an):
 
 
 def test_kontrolle_ohne_feld_im_modell_ist_aus():
-    """``elster.vier_augen`` kommt erst mit P4c: bis dahin ist die Kontrolle nie an,
-    auch wenn die Datei den (unbekannten) Schlüssel schon führt."""
+    """Kennt das Modell eine Kontrolle nicht (so stand ``elster.vier_augen`` bis P4c in
+    ``NOCH_OHNE_FELD``), ist sie nie an — auch wenn die Datei den unbekannten
+    Schlüssel schon führt."""
     for typisiert in (True, False):
         assert not stufen.kontrolle_an(
-            "elster.vier_augen", {"vier_augen": True}, typisiert=typisiert
+            "elster.gibt_es_nicht", {"gibt_es_nicht": True}, typisiert=typisiert
         )
+
+
+@pytest.mark.parametrize(
+    ("werte", "typisiert", "an"),
+    [
+        ({"vier_augen": True}, True, True),
+        ({"vier_augen": False}, True, False),
+        ({"vier_augen": "true"}, False, True),
+        ({"vier_augen": "nein danke"}, False, True),  # unklar: an (fail-closed)
+        ({}, False, False),  # Standard aus (A125)
+    ],
+)
+def test_elster_vier_augen_ist_eine_kontrolle(werte, typisiert, an):
+    """Seit P4c (A125, Schritt 11) kennt das Modell den Schalter — die Lockerungen an
+    ihm (ausschalten, Schwelle senken, Prüfregeln abschalten) sind K3."""
+    assert stufen.NOCH_OHNE_FELD == {}
+    assert stufen.kontrolle_an("elster.vier_augen", werte, typisiert=typisiert) is an
 
 
 # ---------------------------------------------------------------------------

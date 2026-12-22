@@ -385,6 +385,154 @@ def test_zwei_steuernummern_warnung(u):
     assert not any("steuernummer" in b.text for b in u.befunde())
 
 
+@pytest.mark.parametrize(
+    ("anzahl", "elster", "empfohlen"),
+    [
+        (2, "", True),  # Standard aus
+        (3, "elster: {vier_augen: false}\n", True),
+        (2, "elster: {vier_augen: true}\n", False),
+        (1, "", False),  # Vier-Augen bliebe hängen (A125: kein Aussperren)
+        (0, "", False),
+        (None, "", False),  # keine Benutzer eingerichtet
+    ],
+)
+def test_empfehlung_vier_augen(u, anzahl, elster, empfohlen):
+    """A125 (Empfehlen, nicht erzwingen): Haben mindestens zwei aktive Benutzer
+    ``STEUER_FREIGEBEN`` und ist ``elster.vier_augen`` aus, schlägt ``pruefen`` den
+    Schalter vor — als Hinweis; accounti schaltet nie selbst ein."""
+    from accounti.models.auth import Recht
+
+    gefragt: list[Recht] = []
+
+    def berechtigte(recht):  # noqa: ANN001, ANN202
+        gefragt.append(recht)
+        return anzahl
+
+    u.konfig(MANDANT + elster)
+    treffer = [b for b in u.befunde(berechtigte=berechtigte) if "Vier-Augen" in b.text]
+    if not empfohlen:
+        assert treffer == []
+        return
+    (befund,) = treffer
+    assert (befund.stufe, befund.abschnitt) == ("hinweis", "elster")
+    assert befund.text.startswith("Vier-Augen für Steuermeldungen einschalten?")
+    assert "elster.vier_augen" in befund.text
+    assert gefragt == [Recht.STEUER_FREIGEBEN]
+    # ohne Zählung (z. B. ohne Benutzerverwaltung) keine Empfehlung
+    assert not any("Vier-Augen" in b.text for b in u.befunde())
+
+
+ELSTER_FESTGELEGT = "einstellungen: {festgelegt: [elster]}\n"
+
+
+def test_keine_empfehlung_wenn_die_version_einschaltet(u):
+    """Nachprüfung P4c, Einordnung a): Die Empfehlung liest den Schalter wie Freigabe
+    und Abgabe (``wirksamer_schalter``). Legt die Datei ``elster`` mit ``vier_augen:
+    false`` fest, schaltet die Datenbank-Version ihn trotzdem ein — keine Empfehlung
+    „einschalten“."""
+    u.setze("elster.vier_augen", True)
+    u.konfig(MANDANT + "elster: {vier_augen: false}\n" + ELSTER_FESTGELEGT)
+    befunde = u.befunde(berechtigte=lambda recht: 2)
+    assert not [b for b in befunde if "Vier-Augen" in b.text]
+
+
+NUR_AUS_DER_KONFIGURATION = (
+    "elster.vier_augen kommt nur aus der Konfiguration — ohne Registry oder ohne "
+    "eingerichtete Benutzer kann eine eigene --config ihn übergehen; festhalten mit "
+    "accounti einstellungen setzen elster.vier_augen true --grund …"
+)
+FESTGELEGT_ZUSATZ = " (dafür elster vorübergehend aus einstellungen.festgelegt nehmen)"
+QUELLE_DATEI = "einstellungen: {quelle: datei}\n"
+QUELLE_UND_FESTGELEGT = "einstellungen: {quelle: datei, festgelegt: [elster]}\n"
+QUELLE_ZUSATZ = (
+    " (dafür einstellungen.quelle: datei vorübergehend aus der Datei nehmen — das "
+    "gibt alle Abschnitte frei)"
+)
+QUELLE_UND_FESTGELEGT_ZUSATZ = (
+    " (dafür einstellungen.quelle: datei und elster in einstellungen.festgelegt "
+    "vorübergehend aus der Datei nehmen — das gibt alle Abschnitte frei)"
+)
+# (Festlegung in der Datei, Zusatz des Hinweises)
+FESTLEGUNGEN = {
+    "ohne": ("", ""),
+    "festgelegt": (ELSTER_FESTGELEGT, FESTGELEGT_ZUSATZ),
+    "quelle_datei": (QUELLE_DATEI, QUELLE_ZUSATZ),
+    "beides": (QUELLE_UND_FESTGELEGT, QUELLE_UND_FESTGELEGT_ZUSATZ),
+}
+
+
+def _nur_aus_der_konfiguration(u: Umgebung, **kw) -> list[Befund]:  # noqa: ANN003
+    return [b for b in u.befunde(**kw) if b.text.startswith(NUR_AUS_DER_KONFIGURATION)]
+
+
+@pytest.mark.parametrize("art", list(FESTLEGUNGEN))
+def test_hinweis_wenn_vier_augen_nur_aus_der_konfiguration(u, art):
+    """Nachprüfung P4c, Einordnung b): Schaltet nur der geladene Stand (Datei)
+    ``elster.vier_augen`` ein und keine Datenbank-Version, übergeht ihn ohne Registry
+    oder ohne eingerichtete Benutzer eine eigene ``--config`` — ``pruefen`` sagt es
+    als Hinweis (kein Fehler), ohne Werte; auch wenn eine Version von ``elster`` ohne
+    den Schalter vorliegt und die Datei den Abschnitt festlegt — dann mit dem Weg
+    dorthin (``setzen`` weist einen festgelegten Abschnitt ab). Der Weg passt zur Art
+    der Festlegung (Runde 3, r3-n3): ``festgelegt: [elster]`` bzw. ``quelle: datei``
+    (dann ist keine Liste zu ändern) bzw. beides."""
+    festlegung, zusatz = FESTLEGUNGEN[art]
+    if festlegung:
+        u.setze("elster.voranmeldungszeitraum", "quartal")
+    u.konfig(MANDANT + "elster: {vier_augen: true}\n" + festlegung)
+    (befund,) = _nur_aus_der_konfiguration(u)
+    assert (befund.stufe, befund.abschnitt) == ("hinweis", "elster")
+    assert befund.text == NUR_AUS_DER_KONFIGURATION + zusatz
+    assert _nur_aus_der_konfiguration(u, berechtigte=lambda recht: 2) == [befund]
+    if festlegung:  # darum der Zusatz
+        from accounti.einstellungen.fehler import FestgelegtError
+
+        with pytest.raises(FestgelegtError):
+            u.setze("elster.vier_augen", True)
+
+
+@pytest.mark.parametrize("art", ["festgelegt", "quelle_datei", "beides"])
+def test_der_weg_aus_dem_hinweis_traegt(u, art):
+    """r3-n3: Der Weg, den der Zusatz nennt, führt zum Ziel — ohne die genannte
+    Festlegung nimmt ``setzen`` den Schalter an, mit der Festlegung zurück ist der
+    Hinweis weg (die Version hält ihn). Bei beidem reicht ``quelle`` allein nicht."""
+    from accounti.einstellungen.fehler import FestgelegtError
+
+    festlegung, _ = FESTLEGUNGEN[art]
+    u.setze("elster.voranmeldungszeitraum", "quartal")
+    datei = MANDANT + "elster: {vier_augen: true}\n"
+    if art == "beides":
+        u.konfig(datei + ELSTER_FESTGELEGT)  # nur quelle herausgenommen
+        with pytest.raises(FestgelegtError):
+            u.setze("elster.vier_augen", True)
+    u.konfig(datei)  # die Festlegung vorübergehend heraus
+    u.setze("elster.vier_augen", True)
+    u.konfig(datei + festlegung)
+    assert _nur_aus_der_konfiguration(u) == []
+
+
+def test_kein_hinweis_wenn_die_version_den_schalter_einschaltet(u, monkeypatch):
+    """Gegenprobe zu Einordnung b): Schaltet die Datenbank-Version ihn ein (auch neben
+    der Datei), ist er festgehalten — kein Hinweis; ebenso, wenn er aus ist. Ist die
+    Datenbank nicht lesbar, gilt der Schalter ohnehin als an — kein Hinweis, kein
+    Abbruch."""
+    from accounti.einstellungen.leser import EinstellungenNichtLesbar
+
+    assert _nur_aus_der_konfiguration(u) == []  # aus
+    u.konfig(MANDANT + "elster: {vier_augen: true}\n")
+    assert len(_nur_aus_der_konfiguration(u)) == 1
+
+    def nicht_lesbar(name: str) -> None:
+        raise EinstellungenNichtLesbar(name)
+
+    with monkeypatch.context() as m:
+        m.setattr("accounti.elster.freigabe.datenbank_version", nicht_lesbar)
+        assert _nur_aus_der_konfiguration(u) == []
+    u.setze("elster.vier_augen", True)
+    assert _nur_aus_der_konfiguration(u) == []
+    u.konfig(MANDANT + "elster: {vier_augen: true}\n" + ELSTER_FESTGELEGT)
+    assert _nur_aus_der_konfiguration(u) == []
+
+
 def test_vollstaendig_false_nennt_felder(u):
     u.konfig("")
     with mit_quelle(DatenbankQuelle(u.url)), u.fabrik() as s:

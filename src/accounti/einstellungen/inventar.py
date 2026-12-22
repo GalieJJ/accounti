@@ -189,6 +189,7 @@ MELDEPFLICHTIG = frozenset(
     {
         "mandant.bank",
         "elster.finanzamt.iban",
+        "elster.vier_augen",
         "zahlung.auftraggeber",
         "zahlung.vier_augen",
         "zahlung.ersteller_darf_freigeben",

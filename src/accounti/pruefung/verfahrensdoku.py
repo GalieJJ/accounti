@@ -8,30 +8,38 @@ Journal) und die Standardwerte im Code (Auto-Buchen-Schwelle, LLM-Modelle) —, 
 einen Textbaustein. Geheimnisse (Passwörter, Tokens, Produkt-ID) erscheinen nur als
 „eingerichtet“.
 
-Jede erzeugte Fassung steht mit ihrem SHA-256 im Journal (``verfahrensdoku_erstellt``)
-— so ist die Änderungshistorie nachvollziehbar (Rz. 154), und die nächste Fassung
-listet ihre Vorgänger.
+Jede erzeugte Fassung steht mit ihrem SHA-256 und ihrem Stichtag im Journal
+(``verfahrensdoku_erstellt``) — so ist die Änderungshistorie nachvollziehbar (Rz. 154),
+und die nächste Fassung listet ihre Vorgänger.
+
+Zum Stichtag (Baustein 10c P4c, A51, N2): Die Einstellungen gelten mit den Versionen
+der Datenbank bis zum Ende des Stichtags; der Anhang „Änderungen der Einstellungen“
+nennt jede Version bis dahin (Feld alt → neu ohne Geheimnisse, Person, Grund, Quelle,
+Antrag) und die geänderten Standards des Programms (D6, G-M4). Benutzer, Rollen,
+Bestand, Journal und die Konfigurationsdatei haben keinen Verlauf — sie stehen nach
+heutigem Stand, und der Kopf sagt das, wenn der Stichtag vor heute liegt.
 """
 
 from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import os
 import re
 import shutil
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import Engine, func, select
+from sqlalchemy import inspect as sql_inspect
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from accounti import __version__
-from accounti.anzeige import datum_de
+from accounti.anzeige import datum_de, maskiere
 from accounti.betrieb.protokoll import rechner_der_adresse
 from accounti.einstellungen.leser import lies_abschnitt
 from accounti.konfiguration import STANDARD_PFAD, KonfigurationError
@@ -46,6 +54,17 @@ def _zelle(wert: object) -> str:
     if wert is None:
         return "—"
     return str(wert).replace("|", "\\|").replace("\n", " ")
+
+
+def _frei(wert: object) -> str:
+    """Freitext aus Datenbank oder Datei (Person, Grund, Name, Wert) für das Dokument:
+    Steuer- und Bidi-Zeichen sichtbar als Escape (``anzeige.maskiere``, wie die CLI seit
+    P4b), ``|`` maskiert; ohne Wert ``—`` (wie ``_zelle``). Jeder Text aus Datei,
+    Datenbank oder Aufruf — auch Pfade und Fehlertexte — läuft hierüber bzw. in
+    Tabellen über ``maskiere`` (``_tabelle`` setzt ``_zelle``): Ein Zeilenumbruch
+    beginnt sonst eine eigene Zeile „# …“, die das PDF als Überschrift setzt
+    (Nachprüfung P4c, code-m3)."""
+    return _zelle(None if wert is None else maskiere(str(wert)))
 
 
 def _zellen(zeile: str) -> list[str]:
@@ -97,18 +116,34 @@ class _Doku:
         self.system_db = system_db
         self.gesellschaft = gesellschaft
         self.zeilen: list[str] = []
-        # Stichtag: Periodenwerte gelten für seinen Zeitraum (Baustein 10c P4)
-        self.stand = date.today()
+        # Stichtag: Periodenwerte gelten für seinen Zeitraum, Einstellungen mit den
+        # Versionen bis zu seinem Ende (Baustein 10c P4)
+        self.heute = date.today()
+        self.stand = self.heute
+        # Abschnitte, die die Datei heute festlegt, obwohl bis zum Stichtag Versionen
+        # vorlagen → letzte Version bis dahin (Prüfung P4c fach-3; ``_uebergangen``)
+        self.uebergangen: dict[str, int] = {}
 
     def __call__(self, *zeilen: str) -> None:
         self.zeilen.extend(zeilen)
+
+    @property
+    def dialekt(self) -> str:
+        """Datenbanksystem der Sitzung (``sqlite``, ``postgresql``) — aus der
+        gebundenen Engine wie die Versionen, nie aus ``db_url``; ohne Adresse."""
+        return str(self.s.get_bind().dialect.name)
+
+    @property
+    def stichtag(self) -> datetime:
+        """Ende des Stichtags — Versionen und Journal bis hierher zählen."""
+        return datetime.combine(self.stand, time.max)
 
     def lade(self, lader: Callable[[Path], Any], name: str) -> Any:
         """Abschnitt laden; ein Fehler steht im Dokument, statt es abzubrechen."""
         try:
             return lader(self.config)
         except (KonfigurationError, ValueError) as fehler:
-            self(f"> **Konfiguration {name} fehlerhaft:** {_zelle(fehler)}", "")
+            self(f"> **Konfiguration {name} fehlerhaft:** {_frei(fehler)}", "")
             return None
 
     def abschnitt(self, name: str) -> dict[str, Any]:
@@ -144,20 +179,22 @@ def _allgemein(d: _Doku) -> None:
     mandant = d.abschnitt("mandant")
     anschrift = mandant.get("anschrift") or {}
     d("## 1 Allgemeine Beschreibung", "")
+    # Freitext aus Datei oder Version — wie der Titel über _frei (Prüfung P4c tests-3)
     d(
-        f"- **Unternehmen:** {_zelle(mandant.get('name') or 'nicht eingerichtet')}",
-        f"- **Anschrift:** {_zelle(anschrift.get('strasse'))}, "
-        f"{_zelle(anschrift.get('plz'))} {_zelle(anschrift.get('ort'))}",
-        f"- **USt-IdNr.:** {_zelle(mandant.get('ust_id'))} · **Steuernummer:** "
-        f"{_zelle(mandant.get('steuernummer'))}",
+        f"- **Unternehmen:** {_frei(mandant.get('name') or 'nicht eingerichtet')}",
+        f"- **Anschrift:** {_frei(anschrift.get('strasse'))}, "
+        f"{_frei(anschrift.get('plz'))} {_frei(anschrift.get('ort'))}",
+        f"- **USt-IdNr.:** {_frei(mandant.get('ust_id'))} · "
+        f"**Steuernummer:** {_frei(mandant.get('steuernummer'))}",
     )
     buchhaltung = d.lade(lade_buchhaltung, "buchhaltung")
     if buchhaltung is not None:
         d(
-            f"- **Kontenrahmen:** {buchhaltung.kontenrahmen}; Debitoren "
+            f"- **Kontenrahmen:** {_frei(buchhaltung.kontenrahmen)}; Debitoren "
             f"{buchhaltung.debitoren_von}–{buchhaltung.debitoren_bis}, Kreditoren "
             f"{buchhaltung.kreditoren_von}–{buchhaltung.kreditoren_bis}; Bank "
-            f"{buchhaltung.bank_konto}, Standardaufwand {buchhaltung.standard_aufwand}",
+            f"{_frei(buchhaltung.bank_konto)}, Standardaufwand "
+            f"{_frei(buchhaltung.standard_aufwand)}",
         )
     abschluss: AbschlussEinstellungen | None = d.lade(lade_abschluss, "abschluss")
     if abschluss is not None:
@@ -182,19 +219,71 @@ def _allgemein(d: _Doku) -> None:
             f"{_ZEITRAUM[elster.voranmeldungszeitraum_fuer(jahr)]}, "
             f"Dauerfristverlängerung {_ja(elster.dauerfrist_fuer(jahr))}",
         )
-    dialekt = urlsplit(d.db_url).scheme.split("+")[0] if d.db_url else "unbekannt"
     zeitraum = d.s.execute(
         select(func.min(BuchungssatzRow.datum), func.max(BuchungssatzRow.datum))
     ).one()
     d(
         f"- **Software:** accounti {__version__} (Open Source, MIT), Datenbank "
-        f"{dialekt}",
+        f"{d.dialekt}",
+        f"- **Einstellungen (Quelle je Abschnitt):** {_quellen(d)}",
         f"- **Bestand:** {d.anzahl(BuchungssatzRow)} Buchungen "
         f"({datum_de(zeitraum[0])} bis {datum_de(zeitraum[1])}), "
         f"{d.anzahl(BelegRow)} Belege, {d.anzahl(TransaktionRow)} Bankumsätze, "
         f"{d.anzahl(KontaktRow)} Kontakte",
         "",
     )
+
+
+def _uebergangen(d: _Doku) -> dict[str, int]:
+    """Abschnitte, die die Datei heute festlegt (``einstellungen.quelle: datei`` bzw.
+    ``festgelegt``), obwohl bis zum Stichtag Versionen in der Datenbank vorlagen —
+    Abschnitt → letzte Version bis dahin. Das Dokument zeigt für sie den heutigen Stand
+    der Datei (seit wann sie festlegt, hält accounti nicht fest) und kennzeichnet sie
+    (Prüfung P4c fach-3)."""
+    from accounti.db.repo_einstellungen import lade_versionen
+    from accounti.einstellungen.inventar import ABSCHNITTE
+    from accounti.einstellungen.leser import herkunft_roh
+
+    if not sql_inspect(d.s.connection()).has_table("einstellungen"):
+        return {}
+    letzte: dict[str, int] = {}
+    for v in lade_versionen(d.s, bis=d.stichtag):
+        letzte[v.abschnitt] = max(letzte.get(v.abschnitt, 0), v.version)
+    return {
+        name: letzte[name]
+        for name in ABSCHNITTE  # in der Reihenfolge der Quelle je Abschnitt
+        if name in letzte and herkunft_roh(d.config, name).art == "festgelegt"
+    }
+
+
+def _quellen(d: _Doku) -> str:
+    """Woher jeder Abschnitt der Einstellungen zum Stichtag kommt — Datenbank (Version,
+    Datum, Person), Datei, dort festgelegt (mit der Version, die zum Stichtag vorlag),
+    oder Standard; ohne Werte."""
+    from accounti.einstellungen.inventar import ABSCHNITTE
+    from accounti.einstellungen.leser import herkunft_roh
+
+    teile = []
+    for name, info in ABSCHNITTE.items():
+        if info.ziel != "db":  # Betrieb nur aus der Datei, einrichtung (P7) nur DB
+            continue
+        roh = herkunft_roh(d.config, name)
+        if roh.art == "datenbank":
+            am = f" vom {datum_de(roh.erstellt_am.date())}" if roh.erstellt_am else ""
+            wer = f" ({_frei(roh.person)})" if roh.person else ""
+            teile.append(f"{name}: Datenbank v{roh.version}{am}{wer}")
+        elif roh.art == "festgelegt" and name in d.uebergangen:
+            teile.append(
+                f"{name}: heute in der Datei festgelegt — zum Stichtag lag "
+                f"Datenbank-Version {d.uebergangen[name]} vor (siehe Anhang)"
+            )
+        elif roh.art == "festgelegt":
+            teile.append(f"{name}: Datei, festgelegt")
+        elif roh.art == "datei":
+            teile.append(f"{name}: Datei")
+        else:
+            teile.append(f"{name}: Standard")
+    return " · ".join(teile) + " (Änderungen im Anhang)"
 
 
 # --- 2 Anwenderdokumentation ------------------------------------------------------
@@ -217,15 +306,17 @@ def _belegeingang(d: _Doku) -> None:
             zeilen.append(
                 [
                     "email",
-                    p.name,
-                    f"IMAP {p.host}:{p.port_oder_standard} ({p.verschluesselung}), "
-                    f"Benutzer {p.benutzer}, Ordner {p.ordner}, danach "
-                    f"{p.nach_abholen}",
+                    maskiere(p.name),
+                    f"IMAP {maskiere(p.host)}:{p.port_oder_standard} "
+                    f"({p.verschluesselung}), Benutzer {maskiere(p.benutzer)}, "
+                    f"Ordner {maskiere(p.ordner)}, danach {p.nach_abholen}",
                 ]
             )
         if "webhook" in d.abschnitt("belegkanaele"):
             w = kanaele.webhook
-            zeilen.append(["webhook", "—", f"{w.host}:{w.port}, Bearer-Token"])
+            zeilen.append(
+                ["webhook", "—", f"{maskiere(w.host)}:{w.port}, Bearer-Token"]
+            )
         fehlerhaft = []
         for c in kanaele.connectoren:
             basis = str(c.einstellungen().get("basis_url") or "")
@@ -238,11 +329,13 @@ def _belegeingang(d: _Doku) -> None:
                 fehlerhaft.append(c.name)
                 ziel = "(Adresse fehlerhaft)"
             rechner = ziel.partition("://")[2] if "://" in ziel else ziel
-            zeilen.append(["connector", c.name, f"{c.typ}: {rechner}"])
+            zeilen.append(
+                ["connector", maskiere(c.name), f"{maskiere(c.typ)}: {rechner}"]
+            )
         d(*_tabelle(["Kanal", "Name", "Einstellung"], zeilen))
         for name in fehlerhaft:
             d(
-                f"> **Konfiguration belegkanaele.connectoren[{_zelle(name)}].basis_url "
+                f"> **Konfiguration belegkanaele.connectoren[{_frei(name)}].basis_url "
                 "fehlerhaft:** keine gültige Adresse (Schema, Rechner, Port)",
                 "",
             )
@@ -290,10 +383,10 @@ def _bank(d: _Doku) -> None:
             ["Bezeichnung", "IBAN", "Sachkonto", "Provider", "Abrufstand", "Zustand"],
             [
                 [
-                    k.bezeichnung,
-                    k.iban,
-                    k.sachkonto,
-                    k.provider,
+                    maskiere(k.bezeichnung),
+                    maskiere(k.iban),
+                    maskiere(k.sachkonto),
+                    maskiere(k.provider),
                     datum_de(k.abrufstand),
                     k.zustand.value,
                 ]
@@ -329,7 +422,7 @@ def _kontierung(d: _Doku) -> None:
     try:
         eigene = lade_regeln(regeln_datei) if regeln_datei.is_file() else []
     except KonfigurationError as fehler:
-        d(f"> **Regeldatei fehlerhaft:** {_zelle(fehler)}", "")
+        d(f"> **Regeldatei fehlerhaft:** {_frei(fehler)}", "")
         eigene = []
     try:
         buchhaltung = lade_buchhaltung(d.config)
@@ -354,8 +447,9 @@ def _kontierung(d: _Doku) -> None:
         f"Reihenfolge: Beleg (Belegabgleich, offene Posten) → Regelwerk → LLM. "
         f"Regelwerk: {len(aktiv)} gelernte Regeln (Datenbank, neueste zuerst, aus "
         "der Regeldatei übernommene dahinter) vor "
-        f"{len(eigene)} eigenen Regeln ({_zelle(regeln_datei)}) vor "
-        f"{len(standard)} Standardregeln im Kontenrahmen {buchhaltung.kontenrahmen} — "
+        f"{len(eigene)} eigenen Regeln ({_frei(regeln_datei)}) vor "
+        f"{len(standard)} Standardregeln im Kontenrahmen "
+        f"{_frei(buchhaltung.kontenrahmen)} — "
         "ein Regelmodell für alle drei (Richtung, Gegenbuchung, Prüfkennzeichen). "
         "Gelernte Regeln entstehen aus einer Korrektur (Browser, accounti "
         "korrigiere --lernen), per accounti lerne oder "
@@ -387,17 +481,17 @@ def _kontierung(d: _Doku) -> None:
                 ],
                 [
                     [
-                        r.name,
-                        r.muster if r.ist_text else f"/{r.muster}/",
+                        maskiere(r.name),
+                        maskiere(r.muster if r.ist_text else f"/{r.muster}/"),
                         r.richtung.value if r.richtung else "beide",
-                        r.soll_konto,
-                        r.haben_konto,
+                        maskiere(r.soll_konto),
+                        maskiere(r.haben_konto),
                         r.steuer_schluessel,
-                        f"{r.angelegt_von}, {datum_de(r.angelegt_am.date())}",
+                        f"{maskiere(r.angelegt_von)}, {datum_de(r.angelegt_am.date())}",
                         "aktiv"
                         if r.aktiv
-                        else f"deaktiviert ({r.deaktiviert_von}: "
-                        f"{r.deaktiviert_grund or '—'})",
+                        else f"deaktiviert ({maskiere(r.deaktiviert_von or '')}: "
+                        f"{maskiere(r.deaktiviert_grund or '—')})",
                     ]
                     for r in gelernt[:40]
                 ],
@@ -418,12 +512,12 @@ def _kontierung(d: _Doku) -> None:
                 ],
                 [
                     [
-                        r.name,
-                        r.muster.pattern,
-                        r.feld,
-                        r.richtung or "beide",
-                        r.soll_konto,
-                        r.haben_konto,
+                        maskiere(r.name),
+                        maskiere(r.muster.pattern),
+                        maskiere(r.feld),
+                        maskiere(r.richtung or "beide"),
+                        maskiere(r.soll_konto),
+                        maskiere(r.haben_konto),
                         r.steuer_schluessel,
                         _ja(r.pruefen or r.confidence < schwelle),
                     ]
@@ -432,7 +526,7 @@ def _kontierung(d: _Doku) -> None:
             )
         )
     d(
-        f"LLM-Stufe: Modell {_zelle(ki.modell)}, Ergebnis nur ab Confidence "
+        f"LLM-Stufe: Modell {_frei(ki.modell)}, Ergebnis nur ab Confidence "
         f"{llm['confidence_schwelle'].default}; Verwendungszweck und Name gehen "
         f"maskiert hinaus. **Automatisch gebucht** (Status auto) wird ab Confidence "
         f"{schwelle}; darunter geht die Buchung zur Prüfung. Dieselbe Schwelle gilt "
@@ -475,6 +569,9 @@ def _kontierung(d: _Doku) -> None:
 
 def _freigabe(d: _Doku) -> None:
     from accounti.aufgaben.einstellungen import lade_aufgaben_einstellungen
+    from accounti.elster.freigabe import wirksamer_schalter
+    from accounti.elster.konfiguration import lade_elster
+    from accounti.models.auth import RECHT_TEXT, Recht
     from accounti.zahlung.konfiguration import lade_zahlung
 
     d("### 2.4 Freigabe, Korrektur und Storno", "")
@@ -490,14 +587,17 @@ def _freigabe(d: _Doku) -> None:
     )
     aufgaben = d.lade(lade_aufgaben_einstellungen, "aufgaben")
     if aufgaben is not None:
-        rollen = [[r, ", ".join(w)] for r, w in sorted(aufgaben.rollen.items())]
+        rollen: list[list[object]] = [
+            [maskiere(r), maskiere(", ".join(w))]
+            for r, w in sorted(aufgaben.rollen.items())
+        ]
         d("Zuständigkeitsrollen der Aufgaben (Namen):", "")
         d(*_tabelle(["Rolle", "Personen"], rollen))
         d(
             f"Zuständigkeitsregeln: {len(aufgaben.zustaendigkeit)}; Erinnerungsstufen "
             f"{aufgaben.erinnerung.stufen} Tage nach Fälligkeit"
             + (
-                f", Eskalation an {aufgaben.erinnerung.eskalation_an}"
+                f", Eskalation an {_frei(aufgaben.erinnerung.eskalation_an)}"
                 if aufgaben.erinnerung.eskalation_an
                 else ""
             )
@@ -509,12 +609,32 @@ def _freigabe(d: _Doku) -> None:
         d(
             f"Zahlungsläufe: Vier-Augen-Prinzip {_ja(zahlung.vier_augen)}"
             + (
-                f", freigeben dürfen {', '.join(zahlung.freigeber)}"
+                f", freigeben dürfen {_frei(', '.join(zahlung.freigeber))}"
                 if zahlung.freigeber
                 else ""
             )
             + "; Freigabe als Zustand mit Freigabe-Hash, SEPA-Datei (pain.001) "
             "byte-gleich gespeichert.",
+            "",
+        )
+    elster = d.lade(lade_elster, "elster")
+    if elster is not None:
+        recht = RECHT_TEXT[Recht.STEUER_FREIGEBEN]
+        # wie Freigabe und Abgabe: die Konfiguration kann ihn nur einschalten
+        vier_augen = wirksamer_schalter(elster.vier_augen).an
+        d(
+            "Steuermeldungen (Umsatzsteuer-Voranmeldung, Dauerfristantrag): "
+            f"Vier-Augen-Prinzip {_ja(vier_augen)} — "
+            + (
+                "eine Abgabe braucht zwei Freigaben derselben Werte von zwei Personen "
+                f"(mit Benutzern je mit dem Recht „{recht}“, per Einmalcode "
+                "bestätigt; ohne Benutzer der Anmeldename am Rechner; --von zählt "
+                "nicht als Person)"
+                if vier_augen
+                else "eine Freigabe durch einen Menschen genügt"
+            )
+            + "; eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte "
+            "bis zur genutzten (elster.vier_augen).",
             "",
         )
     _benutzer(d)
@@ -524,7 +644,6 @@ def _benutzerliste(d: _Doku) -> list[list[object]] | None:
     """Benutzer mit ihren Rollen in der aktiven Gesellschaft (sonst allen) aus der
     Systemdatenbank — ``None``: keine Benutzer oder Systemdatenbank nicht lesbar.
     Eine SQLite-Systemdatenbank, die es nicht gibt, wird nicht angelegt."""
-    from sqlalchemy import inspect as sql_inspect
     from sqlalchemy import make_url
 
     from accounti.db import session_factory
@@ -545,7 +664,12 @@ def _benutzerliste(d: _Doku) -> list[list[object]] | None:
                 continue  # Benutzer anderer Gesellschaften gehören nicht hierher
             text = sorted(f"{r.rolle.value} ({r.gesellschaft})" for r in rollen)
             zeilen.append(
-                [b.name, ", ".join(text) or "—", _ja(b.totp_aktiv), _ja(b.aktiv)]
+                [
+                    maskiere(b.name),
+                    maskiere(", ".join(text)) or "—",
+                    _ja(b.totp_aktiv),
+                    _ja(b.aktiv),
+                ]
             )
         return zeilen if alle else None
 
@@ -653,7 +777,7 @@ def _pruefung(d: _Doku) -> None:
                 r.kategorie.value,
                 e.schwere.get(name, r.schwere).value,
                 "abgeschaltet" if name in e.abgeschaltet else "aktiv",
-                schwellen or "—",
+                maskiere(schwellen) or "—",
             ]
         )
     d(*_tabelle(["Regel", "Kategorie", "Schwere", "Stand", "Schwellen"], zeilen))
@@ -665,7 +789,10 @@ def _pruefung(d: _Doku) -> None:
     d(
         *_tabelle(
             ["Regel", "Muster", "Feld", "Begründung"],
-            [[r.name, r.muster, r.feld, r.begruendung] for r in e.belegfrei],
+            [
+                [maskiere(r.name), maskiere(r.muster), r.feld, maskiere(r.begruendung)]
+                for r in e.belegfrei
+            ],
         )
     )
     d(
@@ -712,11 +839,13 @@ def _perioden(d: _Doku) -> None:
                 [
                     p.monat,
                     "festgeschrieben" if p.gesperrt else "offen",
-                    f"{datum_de(p.geschlossen_am.date())} {p.geschlossen_von}",
-                    f"{datum_de(p.geoeffnet_am.date())} {p.geoeffnet_von}"
+                    f"{datum_de(p.geschlossen_am.date())} "
+                    f"{maskiere(p.geschlossen_von)}",
+                    f"{datum_de(p.geoeffnet_am.date())} "
+                    f"{maskiere(p.geoeffnet_von or '')}"
                     if p.geoeffnet_am
                     else "—",
-                    p.grund,
+                    maskiere(p.grund) if p.grund else None,
                 ]
                 for p in perioden
             ],
@@ -773,7 +902,7 @@ def _technik(d: _Doku) -> None:
             f"- **Journal:** {p.anzahl} Einträge, Kopf Nr. {p.kopf_nr} "
             f"(SHA-256 {p.kopf_hash[:16]}…), Prüfung heute: {stand}. Nur anfügbar "
             "(ORM-Sperre"
-            + (", SQLite-Trigger" if d.db_url and d.db_url.startswith("sqlite") else "")
+            + (", SQLite-Trigger" if d.dialekt == "sqlite" else "")
             + "), jeder Eintrag per SHA-256 an seinen Vorgänger gekettet; "
             "accounti journal pruefen gleicht zusätzlich Buchungen, Belege und "
             "Sperren mit dem Journal ab.",
@@ -783,7 +912,10 @@ def _technik(d: _Doku) -> None:
             vorgaenge[e.vorgang] = vorgaenge.get(e.vorgang, 0) + 1
         d(
             "- **Vorgänge im Journal:** "
-            + (", ".join(f"{k} {v}" for k, v in sorted(vorgaenge.items())) or "keine"),
+            + (
+                ", ".join(f"{maskiere(k)} {v}" for k, v in sorted(vorgaenge.items()))
+                or "keine"
+            ),
         )
     else:
         d("- **Journal:** in dieser Datenbank nicht angelegt.")
@@ -813,7 +945,7 @@ def _betrieb(d: _Doku, archiv: Path | None, vorgaenger: list[Journaleintrag]) ->
         select(func.min(BelegRow.aufbewahren_bis), func.max(BelegRow.aufbewahren_bis))
     ).one()
     d(
-        f"- **Belegarchiv:** {_zelle(archiv) if archiv else 'nicht angegeben'}; "
+        f"- **Belegarchiv:** {_frei(archiv) if archiv else 'nicht angegeben'}; "
         f"Aufbewahrungsfristen im Bestand {datum_de(bis[0])} bis {datum_de(bis[1])}.",
         "- **Datensicherung:** accounti sicherung erstellen sichert Datenbank und "
         "Belegarchiv in einer Datei, verschlüsselt (AES-256-GCM, Schlüssel "
@@ -835,13 +967,161 @@ def _betrieb(d: _Doku, archiv: Path | None, vorgaenger: list[Journaleintrag]) ->
     )
     d(
         *_tabelle(
-            ["Journal-Nr.", "Datum", "Person", "Fassung (SHA-256)"],
+            ["Journal-Nr.", "Datum", "Stichtag", "Person", "Fassung (SHA-256)"],
             [
-                [e.nr, datum_de(e.zeitpunkt.date()), e.person, (e.bezug or "")[:16]]
+                [
+                    e.nr,
+                    datum_de(e.zeitpunkt.date()),
+                    _stichtag_der_fassung(e),
+                    maskiere(e.person),
+                    maskiere((e.bezug or "")[:16]),
+                ]
                 for e in vorgaenger
             ],
         )
     )
+
+
+def _stichtag_der_fassung(e: Journaleintrag) -> str:
+    """Der Stichtag einer früheren Fassung (seit 10c P4c im Journal; davor „—“)."""
+    try:
+        wert = json.loads(e.nachher or "{}").get("stichtag")
+        return datum_de(date.fromisoformat(wert)) if isinstance(wert, str) else "—"
+    except (ValueError, AttributeError):
+        return "—"
+
+
+# --- Anhang: Änderungen der Einstellungen (A51, AK34, D6, G-M4) --------------------
+
+
+def _wert(wert: object, feld: str) -> str:
+    """Ein Wert des Anhangs: JSON in Normalform, ohne Zugangsdaten — Werte unter
+    Schlüsseln, die nach Geheimnis klingen, als ``***``, Adressen ohne Passwort (wie
+    ``einstellungen export``); Steuerzeichen sichtbar (``maskiere``)."""
+    from accounti.einstellungen.export import geschwaerzt_im_feld
+    from accounti.einstellungen.leser import normalform
+
+    if wert is None:
+        return "—"
+    text = json.dumps(
+        normalform(geschwaerzt_im_feld(feld, wert)), ensure_ascii=False, default=str
+    )
+    return maskiere(text)
+
+
+def _anhang(d: _Doku) -> None:
+    from accounti.einstellungen.dienst import VORGANG_STANDARDS
+    from accounti.einstellungen.verlauf import verlauf
+    from accounti.pruefung.journal import journal_vorhanden, lade_journal
+
+    d("## Anhang: Änderungen der Einstellungen", "")
+    d(
+        f"Versionen der Einstellungen in der Datenbank bis zum Stichtag "
+        f"{datum_de(d.stand)} — nur anfügend, mit Person, Grund und Hash-Kette je "
+        "Abschnitt; je Version die geänderten Felder (Version 1: ihr ganzer Inhalt), "
+        "ohne Geheimnisse (Werte unter Schlüsseln, die nach Geheimnis klingen, und "
+        "Passwörter in Adressen als ***). Geänderte Standards des Programms (Journal "
+        "einstellung_standards) stehen als „Standard (Programmstand)“. Vor der ersten "
+        "Version eines Abschnitts galt die Konfigurationsdatei bzw. der Standard — "
+        "die Datei hat keinen eigenen Verlauf, ihre Änderungen stehen nicht hier; "
+        "einen nachvollziehbaren Ausgangsstand hält accounti einstellungen uebernehmen "
+        '--aus-datei --grund "Ausgangsstand" fest. Legt die Datei heute einen '
+        "Abschnitt fest (einstellungen.quelle: datei bzw. einstellungen.festgelegt), "
+        "zeigt dieses Dokument für ihn den heutigen Stand der Datei, auch wenn hier "
+        "Versionen bis zum Stichtag stehen — seit wann die Datei ihn festlegt, hält "
+        "accounti nicht fest; die Quelle je Abschnitt (Abschnitt 1) kennzeichnet "
+        "solche Abschnitte.",
+        "",
+    )
+    zeilen: list[tuple[datetime, list[object]]] = []
+    verbindung = d.s.connection()
+    if sql_inspect(verbindung).has_table("einstellungen"):
+        for v in verlauf(d.s, bis=d.stichtag):
+            kopf: list[object] = [
+                f"{v.erstellt_am:%d.%m.%Y %H:%M}",
+                f"{v.abschnitt} v{v.version}",
+            ]
+            schluss: list[object] = [
+                maskiere(v.person),
+                maskiere(v.grund),
+                maskiere(v.quelle),
+                f"Antrag {v.antrag_id}" if v.antrag_id is not None else None,
+            ]
+            # der Feldname ist Freitext: Schlüssel wie Rollennamen nimmt der Dienst
+            # frei an (Prüfung P4c verhalten-4)
+            aenderungen = [
+                [maskiere(a.feld), f"{_wert(a.alt, a.feld)} → {_wert(a.neu, a.feld)}"]
+                for a in v.aenderungen
+            ] or [["—", "keine Feldänderung (Geheimnisse stehen nicht hier)"]]
+            for feld_und_wert in aenderungen:
+                zeilen.append((v.erstellt_am, [*kopf, *feld_und_wert, *schluss]))
+    ausgang: dict[date, list[str]] = {}
+    if journal_vorhanden(verbindung):
+        bekannt: set[str] = set()
+        for e in lade_journal(d.s, bis=d.stand, vorgang=VORGANG_STANDARDS):
+            if e.objekt_id not in bekannt:
+                # der erste Eintrag eines Abschnitts hält seine Standards fest — kein
+                # Wechsel; die Werte stehen im Journal
+                bekannt.add(e.objekt_id)
+                ausgang.setdefault(e.zeitpunkt.date(), []).append(e.objekt_id)
+                continue
+            vorher = json.loads(e.vorher or "{}")
+            for feld, neu in sorted(json.loads(e.nachher or "{}").items()):
+                zeilen.append(
+                    (
+                        e.zeitpunkt,
+                        [
+                            f"{e.zeitpunkt:%d.%m.%Y %H:%M}",
+                            maskiere(e.objekt_id),
+                            maskiere(feld),
+                            f"{_wert(vorher.get(feld), feld)} → {_wert(neu, feld)}",
+                            maskiere(e.person),
+                            maskiere(e.grund or ""),
+                            "Standard (Programmstand)",
+                            None,
+                        ],
+                    )
+                )
+    zeilen.sort(key=lambda z: z[0])  # stabil: je Zeitpunkt Abschnitt, Version, Feld
+    d(
+        *_tabelle(
+            [
+                "Datum",
+                "Abschnitt",
+                "Feld",
+                "alt → neu",
+                "Person",
+                "Grund",
+                "Quelle",
+                "Antrag",
+            ],
+            [z for _, z in zeilen],
+        )
+    )
+    if ausgang:
+        d(
+            "Ausgangsstand der Standards festgehalten (Werte im Journal, Vorgang "
+            "einstellung_standards): "
+            + "; ".join(
+                f"{datum_de(tag)}: {', '.join(sorted(map(maskiere, abschnitte)))}"
+                for tag, abschnitte in sorted(ausgang.items())
+            )
+            + ".",
+            "",
+        )
+
+
+def pruefe_stichtag(stand: date, heute: date | None = None) -> None:
+    """Ein Stichtag nach heute beschriebe einen Stand, den es noch nicht gibt —
+    ``ValueError`` statt eines Dokuments mit heutigen Werten unter künftigem Datum."""
+    heute = heute or date.today()
+    if stand > heute:
+        msg = (
+            f"Stichtag {datum_de(stand)} liegt in der Zukunft — die "
+            "Verfahrensdokumentation beschreibt einen Stand, der schon gilt (höchstens "
+            f"heute, {datum_de(heute)})"
+        )
+        raise ValueError(msg)
 
 
 def erzeuge(
@@ -856,23 +1136,59 @@ def erzeuge(
 ) -> str:
     """Die Verfahrensdokumentation als Markdown — aus dem Systemzustand.
 
+    ``stand``: der Stichtag (Standard heute, nie nach heute — ``ValueError``). Die
+    Einstellungen gelten mit den Versionen der Datenbank der Sitzung bis zum Ende des
+    Stichtags, auch ohne ``db_url`` (N2) und unter dem Stand eines Befehls (dessen
+    Grenzen bleiben, D5); das Datenbanksystem kommt ebenso aus der Sitzung.
+    ``db_url``: Adresse der Sitzung — nur, um eine gleiche ``system_db`` zu erkennen.
     ``system_db``: Datenbank mit Benutzern und Rollen (Registry bzw.
     ``ACCOUNTI_SYSTEM_DB``); ohne Angabe die Datenbank der Sitzung.
     ``gesellschaft``: nur Benutzer mit Rollen in dieser Gesellschaft."""
-    from accounti.pruefung.journal import lade_journal
+    from accounti.einstellungen.leser import DatenbankQuelle, zum_stichtag
 
     d = _Doku(session, Path(config), db_url, system_db, gesellschaft)
-    stand = stand or date.today()
-    d.stand = stand
+    d.stand = stand or d.heute
+    pruefe_stichtag(d.stand, d.heute)
+    bindung = session.get_bind()
+    engine = bindung if isinstance(bindung, Engine) else bindung.engine
+    with zum_stichtag(DatenbankQuelle(engine=engine), d.stichtag):
+        return _erzeuge(d, archiv)
+
+
+def _erzeuge(d: _Doku, archiv: str | Path | None) -> str:
+    from accounti.pruefung.journal import lade_journal
+
     name = d.abschnitt("mandant").get("name") or "nicht eingerichtet"
     d(
-        f"# Verfahrensdokumentation — {_zelle(name)}",
+        f"# Verfahrensdokumentation — {_frei(name)}",
         "",
-        f"Stand: {datum_de(stand)} · erzeugt von accounti {__version__} aus dem "
-        f"eingerichteten System (Konfiguration {_zelle(config)}). Gliederung nach "
+        f"Stand: {datum_de(d.stand)} · erzeugt von accounti {__version__} aus dem "
+        f"eingerichteten System (Konfiguration {_frei(d.config)}). Gliederung nach "
         "GoBD Rz. 151 ff.; Abschnitte ohne Angabe bitte vom Betrieb ergänzen.",
         "",
     )
+    d.uebergangen = _uebergangen(d)
+    if d.stand < d.heute:
+        uebergangen = ", ".join(
+            f"{name} (Version {version})" for name, version in d.uebergangen.items()
+        )
+        d(
+            f"> **Stichtag {datum_de(d.stand)}, erzeugt am {datum_de(d.heute)}:** "
+            "Einstellungen zum Stichtag; Benutzer, Rollen und Mengenangaben nach "
+            "heutigem Stand der Datenbank — ebenso Bankkonten, gelernte Regeln, "
+            "Festschreibungen und Journal; Abschnitte aus der Konfigurationsdatei und "
+            "die Regeldatei zeigen deren heutigen Stand (sie haben keinen eigenen "
+            "Verlauf)."
+            + (
+                " Das gilt auch für Abschnitte, die die Datei heute festlegt, obwohl "
+                f"zum Stichtag eine Datenbank-Version vorlag: {uebergangen} — seit "
+                "wann die Datei sie festlegt, hält accounti nicht fest (Versionen im "
+                "Anhang)."
+                if uebergangen
+                else ""
+            ),
+            "",
+        )
     _allgemein(d)
     d("## 2 Anwenderdokumentation", "")
     for abschnitt in (
@@ -886,8 +1202,9 @@ def erzeuge(
     ):
         abschnitt(d)
     _technik(d)
-    vorgaenger = lade_journal(session, vorgang=VORGANG)
+    vorgaenger = lade_journal(d.s, vorgang=VORGANG)
     _betrieb(d, Path(archiv) if archiv else None, vorgaenger)
+    _anhang(d)
     return "\n".join(d.zeilen).rstrip() + "\n"
 
 
@@ -896,24 +1213,40 @@ def fassung(markdown: str) -> str:
 
 
 def vermerke(
-    session: Session, markdown: str, datei: str | None
+    session: Session,
+    markdown: str,
+    datei: str | None,
+    *,
+    stichtag: date | None = None,
 ) -> Journaleintrag | None:
-    """Die erzeugte Fassung ins Journal (Änderungshistorie, GoBD Rz. 154)."""
+    """Die erzeugte Fassung ins Journal (Änderungshistorie, GoBD Rz. 154) — mit ihrem
+    Stichtag (A51)."""
     from accounti.pruefung.journal import schreibe
 
     hash_ = fassung(markdown)
+    nachher: dict[str, Any] = {
+        "datei": datei,
+        "sha256": hash_,
+        "zeilen": markdown.count("\n"),
+    }
+    if stichtag is not None:
+        nachher["stichtag"] = stichtag.isoformat()
     return schreibe(
         session,
         VORGANG,
         "verfahrensdoku",
         hash_[:16],
-        nachher={"datei": datei, "sha256": hash_, "zeilen": markdown.count("\n")},
+        nachher=nachher,
         bezug=hash_,
     )
 
 
 def als_pdf(markdown: str, ziel: str | Path) -> Path:
-    """Einfache PDF-Fassung (fpdf2, Liberation Sans wie E-Rechnung und Mahnung)."""
+    """Einfache PDF-Fassung (fpdf2, Liberation Sans wie E-Rechnung und Mahnung).
+
+    Zeilen nur an ``\\n`` getrennt — wie das Markdown, dessen SHA-256 im Journal steht;
+    ``str.splitlines`` trennte auch an U+2028, NEL oder ``\\r`` in einem Wert, und
+    „# …“ dahinter würde eine Überschrift (Prüfung P4c sicher-4)."""
     from fpdf import FPDF
 
     schriften = Path(__file__).resolve().parent.parent / "erechnung" / "schriften"
@@ -923,7 +1256,7 @@ def als_pdf(markdown: str, ziel: str | Path) -> Path:
     pdf.add_font("Sans", "B", str(schriften / "LiberationSans-Bold.ttf"))
     pdf.add_page()
     breite = pdf.w - pdf.l_margin - pdf.r_margin
-    for zeile in markdown.splitlines():
+    for zeile in markdown.removesuffix("\n").split("\n"):
         text = zeile.replace("**", "").replace("_(keine)_", "(keine)")
         if zeile.startswith("# "):
             pdf.set_font("Sans", "B", 15)

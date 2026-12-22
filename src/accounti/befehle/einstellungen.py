@@ -1,8 +1,9 @@
 """``accounti einstellungen`` — Einstellungen in der Datenbank (Baustein 10c P4b,
 Spec A43, A48, A49; Plan Schritt 12, 13, D12, D13, D17).
 
-Lesend: ``zeigen``, ``verlauf``, ``pruefen``, ``antraege``, ``geheimnis liste`` —
-ohne Rechteprüfung (10a: Wer die CLI aufrufen kann, kann die Datenbank lesen).
+Lesend: ``zeigen``, ``verlauf``, ``pruefen``, ``export`` (P4c), ``antraege``,
+``geheimnis liste`` — ohne Rechteprüfung (10a: Wer die CLI aufrufen kann, kann die
+Datenbank lesen).
 
 Schreibend: ``setzen``, ``uebernehmen``, ``geheimnis setzen|entfernen`` brauchen mit
 eingerichteten Benutzern ``VERWALTEN`` und **immer** den Einmalcode — in der CLI gibt
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import typer
+from rich.console import Console
 from rich.markup import escape
 
 from accounti.anzeige import json_ohne_steuerzeichen, maskiere
@@ -71,11 +73,17 @@ DATEI_OPTION = typer.Option(
 ABSCHNITTE_ARGUMENT = typer.Argument(
     None, help="Abschnitte (ohne: alle der Datei, außer festgelegten)"
 )
+ZIEL_OPTION = typer.Option(
+    None, "--ziel", help="in diese Datei (neu, nur für den Eigentümer lesbar)"
+)
 GRENZE = 64 * 1024  # Bytes für --datei und ein Geheimnis (wie leser.parse_text)
 
 
-def _fehler(text: str) -> typer.Exit:
-    console.print(f"[red]{escape(maskiere(text, zeilen=True))}[/red]", soft_wrap=True)
+def _fehler(text: str, *, err: bool = False) -> typer.Exit:
+    """Meldung in Rot, Exit 1 — mit ``err`` auf stderr (``export``: stdout trägt das
+    YAML)."""
+    ziel = Console(stderr=True) if err else console
+    ziel.print(f"[red]{escape(maskiere(text, zeilen=True))}[/red]", soft_wrap=True)
     return typer.Exit(1)
 
 
@@ -94,10 +102,11 @@ def _json_aus(text: str) -> None:
 
 
 @contextmanager
-def _sitzung(db: str) -> Iterator[Session]:
+def _sitzung(db: str, *, err: bool = False) -> Iterator[Session]:
     """Sitzung für einen Befehl der Gruppe. Lässt sich die Konfiguration nicht lesen
     (YAML, ``einstellungen.quelle``/``festgelegt``), endet er mit der Meldung (Exit 1)
-    wie ``setzen`` — nie mit Traceback (Prüfung P4b tests-doku-n1)."""
+    wie ``setzen`` — nie mit Traceback (Prüfung P4b tests-doku-n1); mit ``err`` auf
+    stderr."""
     from accounti.db import init_db, session_factory
     from accounti.konfiguration import KonfigurationError
 
@@ -107,7 +116,7 @@ def _sitzung(db: str) -> Iterator[Session]:
         with fabrik() as s:
             yield s
     except KonfigurationError as fehler:
-        raise _fehler(str(fehler)) from fehler
+        raise _fehler(str(fehler), err=err) from fehler
     finally:
         engine.dispose()
 
@@ -128,24 +137,73 @@ class _Handelnd:
     geprueft: str | None
 
 
-def _berechtigte(db: str) -> Berechtigte:
+def _zaehle_berechtigte(db: str) -> Berechtigte:
     """Aktive Benutzer je Recht in der Gesellschaft (``None``: keine eingerichtet) —
     vorab gezählt; die Systemsitzung ist zu, bevor der Dienst die Schreibsperre holt
-    (ohne Registry ist sie dieselbe SQLite-Datei)."""
+    (ohne Registry ist sie dieselbe SQLite-Datei). ``AuthError`` bzw.
+    ``KonfigurationError``, wenn die Benutzerverwaltung nicht lesbar ist."""
     from accounti.auth.cli import gesellschaft_fuer_rechte, systemsitzung
     from accounti.auth.dienst import berechtigte
-    from accounti.auth.fehler import AuthError
-    from accounti.konfiguration import KonfigurationError
     from accounti.models.auth import Recht
 
+    kuerzel = gesellschaft_fuer_rechte()
+    with systemsitzung(db) as s:
+        zaehle = berechtigte(s, kuerzel)
+        zahlen = {r: zaehle(r) for r in Recht}
+    return zahlen.__getitem__
+
+
+SYSTEM_NICHT_LESBAR = (
+    "Systemdatenbank nicht lesbar — Vier-Augen-Empfehlung nicht geprüft"
+)
+
+
+def _sqlite_fehlt(url: str) -> bool:
+    """Eine SQLite-Datei, die es (noch) nicht gibt — ``init_db`` legte sie an."""
+    from sqlalchemy.engine import make_url
+
+    adresse = make_url(url)
+    datei = adresse.database
+    if adresse.get_backend_name() != "sqlite" or not datei or datei == ":memory:":
+        return False
+    return not datei.startswith("file:") and not Path(datei).exists()
+
+
+def _berechtigte_zur_pruefung(db: str) -> tuple[Berechtigte | None, bool]:
+    """Für ``pruefen`` (Empfehlung „Vier-Augen für Steuermeldungen“, A125): die
+    Zählung und ob die Systemdatenbank nicht lesbar war. Bricht nie ab — ``pruefen``
+    ist die Diagnose, auch wenn die Systemdatenbank ungültig oder unerreichbar ist
+    (Prüfung P4c verhalten-3; Meldung ohne Adresse, die ein Passwort tragen kann).
+    Eine eigene Systemdatenbank, deren SQLite-Datei fehlt, legt ``pruefen`` nicht an.
+    Die Benutzerverwaltung selbst (``AuthError``, ``KonfigurationError``) prüft
+    ``pruefen`` nicht: dann ohne Empfehlung und ohne Hinweis."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from accounti.auth.fehler import AuthError
+    from accounti.betrieb.kontext import aktueller_kontext
+    from accounti.konfiguration import KonfigurationError
+
     try:
-        kuerzel = gesellschaft_fuer_rechte()
-        with systemsitzung(db) as s:
-            zaehle = berechtigte(s, kuerzel)
-            zahlen = {r: zaehle(r) for r in Recht}
+        system = aktueller_kontext().pruefe().systemdatenbank(db)
+        if system != db and _sqlite_fehlt(system):
+            return None, True
+        return _zaehle_berechtigte(db), False
+    except (AuthError, KonfigurationError):
+        return None, False
+    except (SQLAlchemyError, OSError, ValueError, ImportError):
+        # ungültige Adresse oder Port, fehlender Treiber, nicht erreichbar
+        return None, True
+
+
+def _berechtigte(db: str) -> Berechtigte:
+    """``_zaehle_berechtigte`` — scheitert sie, endet der Befehl mit der Meldung."""
+    from accounti.auth.fehler import AuthError
+    from accounti.konfiguration import KonfigurationError
+
+    try:
+        return _zaehle_berechtigte(db)
     except (AuthError, KonfigurationError) as fehler:
         raise _fehler(str(fehler)) from fehler
-    return zahlen.__getitem__
 
 
 def _handelnd(
@@ -353,12 +411,15 @@ def zeigen(
         typer.echo(_yaml({name: teil["daten"]}), nl=False)
 
 
-def _wert(wert: Any) -> str:
+def _wert(wert: Any, feld: str) -> str:
+    """Ein Wert in ``verlauf`` — wie im Anhang der Verfahrensdokumentation ohne
+    Zugangsdaten (``export.geschwaerzt_im_feld``)."""
+    from accounti.einstellungen.export import geschwaerzt_im_feld
     from accounti.einstellungen.leser import normalform
 
     if wert is None:
         return "—"
-    return json.dumps(normalform(wert), ensure_ascii=False)
+    return json.dumps(normalform(geschwaerzt_im_feld(feld, wert)), ensure_ascii=False)
 
 
 @befehl.command("verlauf")
@@ -368,20 +429,22 @@ def verlauf(
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
-    """Versionen eines Abschnitts: Feld alt → neu, Person, Grund (ohne Geheimnisse)."""
+    """Versionen eines Abschnitts: Feld alt → neu, Person, Grund (ohne Geheimnisse:
+    Werte unter Schlüsseln, die nach Geheimnis klingen, und Passwörter in Adressen als
+    ***, wie im Anhang der Verfahrensdokumentation)."""
+    from accounti.einstellungen.export import geschwaerzt_im_feld
     from accounti.einstellungen.verlauf import verlauf as lade_verlauf
 
     _pruefe_abschnitt(abschnitt, config)
     with _sitzung(db) as s:
         versionen = lade_verlauf(s, abschnitt)
     if json_ausgabe:
-        _json_aus(
-            json.dumps(
-                [v.model_dump(mode="json") for v in versionen],
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        ausgabe = [v.model_dump(mode="json") for v in versionen]
+        for version in ausgabe:
+            for a in version["aenderungen"]:
+                for seite in ("alt", "neu"):
+                    a[seite] = geschwaerzt_im_feld(a["feld"], a[seite])
+        _json_aus(json.dumps(ausgabe, ensure_ascii=False, indent=2))
         return
     if not versionen:
         _zeile(
@@ -396,7 +459,7 @@ def verlauf(
             f"{v.person} ({v.quelle}{antrag}) — {v.grund}"
         )
         for a in v.aenderungen:
-            _echo(f"  {a.feld}: {_wert(a.alt)} → {_wert(a.neu)}")
+            _echo(f"  {a.feld}: {_wert(a.alt, a.feld)} → {_wert(a.neu, a.feld)}")
 
 
 _STUFE = {
@@ -417,14 +480,22 @@ def pruefen(
     import dataclasses
 
     from accounti.betrieb.kontext import aktueller_kontext
-    from accounti.einstellungen.pruefung import pruefe_alles
+    from accounti.einstellungen.pruefung import Befund, pruefe_alles
 
     kontext = aktueller_kontext()
     registry = kontext.gesellschaft.name if kontext.gesellschaft else None
+    # nur für die Empfehlung „Vier-Augen für Steuermeldungen“ (A125)
+    berechtigte, nicht_lesbar = _berechtigte_zur_pruefung(db)
     with _sitzung(db) as s:
         befunde = pruefe_alles(
-            s, config, name_der_registry=registry, kuerzel=kontext.kuerzel
+            s,
+            config,
+            name_der_registry=registry,
+            kuerzel=kontext.kuerzel,
+            berechtigte=berechtigte,
         )
+    if nicht_lesbar:
+        befunde.append(Befund("hinweis", "elster", SYSTEM_NICHT_LESBAR))
     fehler = sum(b.stufe == "fehler" for b in befunde)
     if json_ausgabe:
         _json_aus(
@@ -442,6 +513,67 @@ def pruefen(
         )
     if fehler:
         raise typer.Exit(1)
+
+
+@befehl.command("export")
+def export(
+    ziel: Path | None = ZIEL_OPTION,
+    ueberschreiben: bool = typer.Option(
+        False, "--ueberschreiben", help="eine vorhandene Datei --ziel ersetzen"
+    ),
+    db: str = DB_OPTION,
+    config: str = KONFIG_OPTION,
+) -> None:
+    """Die wirksamen Einstellungen als YAML — der Rückweg zur Datei (mit
+    einstellungen: {quelle: datei}). Geheimnisse nur als ${…}, Passwörter in Adressen
+    als ***; ohne --ziel auf stdout."""
+    from accounti.einstellungen.export import exportiere
+
+    if ueberschreiben and ziel is None:
+        raise _fehler("--ueberschreiben nur mit --ziel", err=True)
+    with _sitzung(db, err=True) as s:
+        text = exportiere(s, Path(config))
+    if ziel is None:
+        typer.echo(text, nl=False)
+        return
+    try:
+        _schreibe_export(ziel, text.encode("utf-8"), ersetzen=ueberschreiben)
+    except FileExistsError as fehler:
+        raise _fehler(
+            f"{ziel} gibt es schon — ersetzen mit --ueberschreiben", err=True
+        ) from fehler
+    except OSError as fehler:
+        grund = fehler.strerror or type(fehler).__name__
+        raise _fehler(f"{ziel}: nicht schreibbar ({grund})", err=True) from fehler
+    _zeile(
+        f"Einstellungen exportiert nach {escape(str(ziel))} — Geheimnisse nur als "
+        "${…} (Hinweise in der Datei)"
+    )
+
+
+def _schreibe_export(ziel: Path, daten: bytes, *, ersetzen: bool) -> None:
+    """``daten`` in eine neue Datei (``0600``, folgt keinem Link; ``FileExistsError``,
+    wenn es ``ziel`` gibt); mit ``ersetzen`` über eine neue Zwischendatei daneben
+    (eigener Name, ``0600``) und ``os.replace`` — eine halb geschriebene bleibt nie
+    zurück."""
+    import tempfile
+
+    if ersetzen:
+        fd, name = tempfile.mkstemp(
+            prefix=f".{ziel.name}.", suffix=".tmp", dir=ziel.parent
+        )
+        neu = Path(name)
+    else:
+        neu = ziel
+        fd = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as datei:
+            datei.write(daten)
+        if ersetzen:
+            os.replace(neu, ziel)
+    except BaseException:
+        neu.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -612,7 +744,8 @@ def uebernehmen(
 
 def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
     """Die Änderung des Antrags als „abschnitt.feld: alt → neu“ — alt ist die
-    Basisversion (ohne: der Stand der Datei), ohne Geheimfelder."""
+    Basisversion (ohne: der Stand der Datei), ohne Geheimfelder; Werte geschwärzt
+    wie in ``verlauf``."""
     from accounti.db.repo_einstellungen import lade_version
     from accounti.einstellungen.leser import datei_abschnitt, zum_speichern
     from accounti.einstellungen.pruefung import flach
@@ -631,10 +764,22 @@ def _aenderungen(s: Session, config: str, antrag: Antrag) -> list[str]:
             if vorher.get(feld) == nachher.get(feld) or _geheim(abschnitt, feld):
                 continue
             zeilen.append(
-                f"{abschnitt}.{feld}: {_wert(vorher.get(feld))} → "
-                f"{_wert(nachher.get(feld))}"
+                f"{abschnitt}.{feld}: {_wert(vorher.get(feld), feld)} → "
+                f"{_wert(nachher.get(feld), feld)}"
             )
     return zeilen
+
+
+def _antrag_geschwaerzt(antrag: Antrag) -> dict[str, Any]:
+    """Der Antrag für ``antraege --json`` — die Daten seiner Änderungen geschwärzt wie
+    in ``verlauf`` (geheim klingende Schlüssel, Passwörter in Adressen)."""
+    from accounti.einstellungen.export import geschwaerzt
+
+    daten = antrag.model_dump(mode="json")
+    daten["aenderungen"] = [
+        {**a, "daten": geschwaerzt(a.get("daten"))} for a in daten["aenderungen"]
+    ]
+    return daten
 
 
 def _recht_text(antrag: Antrag) -> str:
@@ -697,7 +842,7 @@ def antraege(
                 json.dumps(
                     [
                         {
-                            **a.model_dump(mode="json"),
+                            **_antrag_geschwaerzt(a),
                             "aenderung": _aenderungen(s, config, a),
                         }
                         for a in liste
@@ -757,7 +902,8 @@ def bestaetigen(
 
     ergebnis = _schreibe(db, config, recht, aktion)
     _zeile(f"[green]Antrag {nr} bestätigt[/green]")
-    _gib_aus(ergebnis, False, db)
+    # die Versionen tragen den Antrag; ein neuer ist er nicht (Probe P4c)
+    _gib_aus(ergebnis.model_copy(update={"antrag": None}), False, db)
 
 
 @antraege_befehl.command("ablehnen")
