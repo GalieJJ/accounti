@@ -2089,6 +2089,8 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     zwei Läufen, 20 Aufrufe, Ziel p95 ≤ 1 000 ms (Q25). Liegt der Wert darüber, gilt der
     Rückfall: Prüfregeln nur für die erste Karte, die zweite ohne (Befunde der Prüfregeln
     dann mit Link „mit Prüfregeln ansehen“ auf `?zeitraum=`).
+    *Umgesetzt nach Prüfung D (D-1, W97):* erweiterter Rückfall — keine Karte rechnet die
+    Prüfregeln beim Öffnen, jede lädt sie nach; das Ziel bleibt verfehlt (3,2 s), N2/Q34.
   - Neu `::test_post_ustva_serverzeit` — ein POST mit gültigem Code, gemessen, im PR genannt.
   - Neu `::test_abweichungen_kosten` (T17): `abweichungen(pfad)` als verwalter, p95 notiert;
     über 30 ms gilt der 60-s-Puffer aus D18.
@@ -2143,7 +2145,8 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - die Gesellschaft über eine Zahl wechseln.
 
   Geprüft: jedes Ziel erreichbar, Fokus sichtbar (`:focus-visible`), keine Falle, Reihenfolge
-  wie im Bild. Das Protokoll (Schritte, Fokusziele) kommt in den PR.
+  wie im Bild (seit Prüfung D, D-8, W99: Dokumentreihenfolge, kein positiver `tabindex`,
+  Lesereihenfolge in `main`). Das Protokoll (Schritte, Fokusziele) kommt in den PR.
 - [x] **AK43, Teil 2 — Bildschirmleser bei der Person** (F8): NVDA mit Firefox und VoiceOver auf
   iOS laufen nicht auf dem Server. Der PR enthält dafür eine Checkliste (dieselben Abläufe;
   Überschriften, Landmarken, Namen der Knöpfe, Ansage von 409/422 über `role="alert"`, Stand
@@ -2268,6 +2271,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | `src/accounti/befehle/uebersicht.py` | 7 | CLI `accounti uebersicht` (D30) |
 | `src/accounti/api/seiten/steuern.py`, `api/vorlagen/steuern_fristen.html` | 9, 10 | Fristenliste (D13) |
 | `src/accounti/api/seiten/aufgaben.py`, `api/vorlagen/aufgaben.html`, `aufgabe.html` | 9, 11 | Aufgaben (D11, D11b, D12) |
+| `src/accounti/api/vorlagen/freigaben_pruefregeln.html` | Prüfung D | Befunde der Prüfregeln einer USt-VA-Karte, nachgeladen (D-1, W97) |
 | `docs/plans/2026-12-22-oberflaeche-p2-uebersicht.md` | 0 | dieser Plan |
 | `docs/design/2026-10-26-leinwand/Aufgaben.dc.html`, `Freigaben.dc.html`, `Handy-Aufgaben.dc.html` | 0 | Leinwand (D27) |
 | Tests: `test_elster_meldestand.py`, `test_steuer_fristenliste.py`, `test_aufgaben_liste.py`, `test_uebersicht.py`, `test_cli_uebersicht.py`, `test_api_fristen.py`, `test_api_aufgaben.py`, `test_api_uebersicht.py`, `test_api_freigaben_unterwegs.py`, `test_api_p2_querschnitt.py`, `test_uebersicht_last.py` | 2–16 | siehe Schritte |
@@ -2288,7 +2292,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | `scripts/symbole.py`, `api/statisch/symbole.svg`, `api/vorlagen/_komponenten.html`, `api/vorlagen/muster.html` | 8 | Symbole und Makros |
 | `src/accounti/api/geruest.py` | 7, 9 | `zaehle_andere`; `zaehlfunktionen(…, kontext)`; Kontext in `geruest`, `gesellschaften_mit_zaehlern` (D14, D30) |
 | `src/accounti/api/lesezugriff.py`, `api/dienste.py` | 9 | `zaehle` mit `neuer_stand(web=True)` und Teilergebnissen; `zaehlquelle`, `ZAEHLER_QUELLE_WARTEN` (D14) |
-| `src/accounti/api/seiten/freigaben.py`, `api/vorlagen/freigaben.html` | 9, 13 | Zähler mit USt-VA, Karten, `werte_hash`, Zeitraum wählen, Uhr (D14, D22, D23) |
+| `src/accounti/api/seiten/freigaben.py`, `api/vorlagen/freigaben.html` | 9, 13, Prüfung D | Zähler mit USt-VA, Karten, `werte_hash`, Zeitraum wählen, Uhr (D14, D22, D23); Prüfregeln nachgeladen, `GET /freigaben/ustva/{zeitraum}/pruefregeln` (D-1, W97) |
 | `src/accounti/api/seiten/start.py`, `api/vorlagen/start.html` | 12 | neue Übersicht (D21) |
 | `src/accounti/api/seiten/gesellschaft.py` | 12 | `weiter` (D15) |
 | `src/accounti/api/vorlagen.py` | 10 | Filter `zeitraum` (D28) |
@@ -2322,7 +2326,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | A43 | Herkunft sichtbar: Abweichung Datei/Datenbank in „Einrichtung & Betrieb“ | 7 | `test_uebersicht.py::test_einrichtung_nur_mit_verwalten_und_befehlshinweis` |
 | A120 | Fristenliste 12 Monate, Stand, `faellige_fristen`, alle überfälligen | 2, 3, 10 | `test_steuer_fristenliste.py` (u. a. `::test_fenster_beginnt_bei_untergrenze`, `::test_ohne_meldeweg_neutral`, `::test_vor_der_untergrenze_neutral_auch_kuenftig`, `::test_fenster_obergrenze_offen`), `test_cli_fristen.py`, `test_api_fristen.py` |
 | A125 | „wartet auf eine zweite Person“ (Übersicht, Fristen, Freigaben), wirksamer Schalter | 2, 6, 7, 10, 13 | `test_elster_meldestand.py::test_vermerk_und_eine_person_ist_eine_von_zwei`, `::test_schalter_an_alte_freigabe_ohne_vermerk_ist_vorbereitet`, `::test_gleich_offene_freigabe`, `test_steuer_fristenliste.py::test_fristwerte_wirksamer_schalter`, `test_cli_fristen.py::test_wirksamer_schalter_aus_der_datenbank`, `test_uebersicht.py::test_zweite_person_mit_namen_lauf_und_ustva`, `test_api_fristen.py::test_vorbereitet_und_eine_von_zwei_verlinken_freigaben`, `test_api_freigaben_unterwegs.py::test_vier_augen_wartet_auf_zweite_person_mit_namen` |
-| A126 | `/freigaben` unterwegs | 5, 13, 17 | `test_api_freigaben_unterwegs.py` (u. a. `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_freigegeben_nicht_uebermittelt_abschnitt`, `::test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen`), Browserprobe AK101 |
+| A126 | `/freigaben` unterwegs | 5, 13, 17 | `test_api_freigaben_unterwegs.py` (u. a. `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_freigegeben_nicht_uebermittelt_abschnitt`, `::test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen`, `::test_pruefregeln_nachgeladen_nicht_beim_oeffnen` (D-1)), Browserprobe AK101 (nach dem Nachladen gemessen) |
 | A127 | Seitenleiste, `/menue`, Aufgaben-Platz | 9 | `test_api_navigation.py::test_aufgaben_auf_menue_in_der_gruppe_bereiche`, `::test_menue_gruppen_wie_leinwand` (:335) |
 | A128 | Zähler-Schnittstelle (P8) | 9 | unverändert `Zaehler`; `zaehler_fuer` optional, Übergabe P8 |
 | A129 | Steuern-Reiter (P16) | 10 | keine Reiter; Grenze |
@@ -2337,7 +2341,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | AK10 | Zahlen = Listen, fehlende Ziele | 7, 12 | s. A16 |
 | AK11 | nächste USt-VA-Frist mit Periodenwert | 2, 7 | `test_uebersicht.py::test_ak11_*`, `test_steuer_fristenliste.py::test_ak11_naechste_ustva_mit_periodenwert` |
 | AK12 | Bank-Warnung | 7 | `test_uebersicht.py::test_ak12_bank_warnung_drei_tage_fehler_freigabe` |
-| AK13 | p95 ≤ 300 ms | 16 | `test_uebersicht_last.py` (Zahlen im PR; dazu Zähler ≤ 100 ms und `/freigaben` ≤ 1 000 ms) |
+| AK13 | p95 ≤ 300 ms | 16 | `test_uebersicht_last.py` (Zahlen im PR; dazu Zähler ≤ 100 ms). `/freigaben` ≤ 1 000 ms (Q25) **verfehlt** (W86, N2; nach D-1 rund 3,2 s): `::test_freigaben_get_p95` endet mit `pytest.xfail` nach dem ersten Aufruf über 1 s (D-6), die Struktur prüft `::test_freigaben_struktur` |
 | AK14 | CLI = Seite | 7, 12 | `test_api_uebersicht.py::test_ak14_cli_json_gleich_seite` |
 | AK62 | Aufgaben Gleichlauf, 403 | 4, 11 | `test_api_aufgaben.py::test_ak62_*` |
 | AK63 | Reihenfolge, Erledigt, andere Gesellschaften, Beträge | 12, 17 | `test_api_uebersicht.py::test_ak63_*`, Browserprobe |
@@ -2354,7 +2358,7 @@ Wortlaute: Spec S:1446–1524; Zuordnung nach GS (grundlage-spec.md:306–318).
 | Anforderung | Spec | Prüfung in P2 |
 |---|---|---|
 | A102 WCAG 2.2 AA | S:1446 | AK2: axe 0 Verstöße hell/dunkel, 1440/390 px für `/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`, `/freigaben` (Schritt 17) |
-| A105 Tastatur, A106 Ziele | S:1454, S:1457 | Hauptaktion ≥ 44 px (A21), Klickziele ≥ 24 px (AK55 sinngemäß): Browserprobe; `test_api_p2_querschnitt.py::test_hauptaktion_44px_regel` |
+| A105 Tastatur, A106 Ziele | S:1454, S:1457 | Hauptaktion ≥ 44 px (A21), Klickziele ≥ 24 px (AK55 sinngemäß): Browserprobe; `test_api_p2_querschnitt.py::test_hauptaktion_44px_regel`, `::test_zielgroessen_der_p2_links` (Schritt 17, W94) |
 | A107 Umbruch/Zoom | S:1460 | AK1/AK56: `scrollWidth` ≤ Breite bei 320/390 px, auch mit aufgeklappter Zahlungsliste (Schritt 17) |
 | A108 Formulare/Fehler, A109 Code | S:1462 | AK53: `test_api_p2_querschnitt.py::test_formulare_mit_label_und_fehlerliste`; Codefeld `autocomplete="one-time-code"` (bestehender Makro-Test) |
 | A110 Dynamik | S:1472 | AK54: Ergebnis einer Aufgabenaktion per htmx in `role="status"`, `aria-busy` (`test_api_aufgaben.py::test_htmx_fragment_und_ohne_js_303`); Leerzustände je Seite |
@@ -2394,7 +2398,8 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
   eigene Zahl (D14). Gemessen in Schritt 16.
 - **`/freigaben`:** höchstens zwei Vorbereitungen mit Prüfregeln je GET, Grunddaten einmal
   (D8, D22); POST: Proben ohne Prüfregeln, die Prüfregeln einmal beim Schreiben (T2). Ziel
-  p95 ≤ 1 000 ms (Q25), mit Rückfall.
+  p95 ≤ 1 000 ms (Q25), mit Rückfall. Nach Prüfung D (D-1, W97): GET ohne Prüfregeln, jede
+  Karte lädt sie nach (`/freigaben/ustva/{zeitraum}/pruefregeln`).
 - **Messen:** Schritt 16; Ziel p95 ≤ 300 ms Serverzeit für `/`.
 - **Gemessen in Schritt 16** (50 000 Buchungen, SQLite, 20 Aufrufe nach einem zum
   Aufwärmen, `time.perf_counter` um den Aufruf):
@@ -2406,6 +2411,13 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
   | `abweichungen(pfad)` beim Aufbau von `/` | 4,5 ms | 4,9 ms | ≤ 30 ms, sonst 60-s-Puffer — nicht nötig ✓ |
   | `GET /freigaben` (zwei bereite Zeiträume, zwei Läufe) | 26,9 s | 27,3 s | ≤ 1 000 ms ✗ (W86, N2) |
   | `POST /freigaben/ustva` mit gültigem Code (ein Aufruf) | 20,0 s | — | genannt |
+  | nach D-1: `GET /freigaben` (Prüfregeln nachgeladen; drei Aufrufe, dann `xfail`) | 3,2 s | 3,3 s (max) | ≤ 1 000 ms ✗ (N2, Q34) |
+  | nach D-1: `GET /freigaben/ustva/2026-10/pruefregeln` (ein Aufruf, je Karte) | 12,4 s | — | genannt |
+  | nach D-1: `POST /freigaben/ustva` (ein Aufruf) | 19,8 s | — | genannt |
+
+  Lauf nach D-1 (`schwer`, 1 min 27 s statt 11 min 35 s, D-6): `/` p95 109 ms, Zähler p95
+  25 ms, `abweichungen` p95 5,1 ms. Die 3,2 s von `GET /freigaben` sind fast ganz
+  `lade_buchungen` aller Buchungen in `_Daten` (Baustein 6, W86).
 
   Erster Lauf (2 000 Buchungen zur Prüfung über alle Monate verteilt): `/` p95 105 ms,
   Zähler p95 32 ms, `/freigaben` p95 27,5 s, `abweichungen` p95 7,8 ms.
@@ -2414,7 +2426,7 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
 
 | Element | Recht |
 |---|---|
-| Seite `/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`, `/freigaben` | `LESEN` |
+| Seite `/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`, `/freigaben`, `/freigaben/ustva/{zeitraum}/pruefregeln` (D-1) | `LESEN` |
 | Karte Prüfen; Knopf „Prüfen starten“ | `LESEN`; Knopf `BUCHEN` oder `BUCHUNG_FREIGEBEN` |
 | Karte „Wartet auf Freigabe“; Knopf „Freigaben ansehen“ | `ZAHLUNG_FREIGEBEN` (Läufe) bzw. `STEUER_FREIGEBEN` (USt-VA, Dauerfrist) |
 | Karte Fristen, Aufgaben, Bank, Prüfhinweise; Navigationslinks „Alle Fristen“, „Alle Aufgaben“ | `LESEN` (D2a) |
@@ -2480,6 +2492,11 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
     `lauf()` läuft unter `neuer_stand(web=True)` (D14, T5).
 - **Startseite bei unlesbaren Einstellungen:** Teilansicht ohne Ursache im HTML (D21a); alle
   anderen Seiten bleiben fail-closed.
+- **Prüfregeln nachgeladen (D-1):** `GET /freigaben/ustva/{zeitraum}/pruefregeln` liest nur
+  (Sitzung am Ende zurückgerollt), Recht `LESEN` wie die Seite, Zeitraum nur ASCII und
+  gültig (sonst 422), ungültige Fachkonfiguration ohne Ursache im HTML (Typname im
+  Protokoll). Die Freigabe hängt nicht an diesem Abruf: Werte-Hash und sperrende Befunde
+  stehen auf der Karte, der POST rechnet die Prüfregeln selbst (F21 unverändert).
 - **Anzeige von Bankkonten:** ohne IBAN.
 - **Gesperrte Benutzer:** auf der Übersicht nur eine Meldezeile mit Befehlshinweis, ohne Namen
   und ohne Zahl (D18, S:635). `Systemlage.gesperrte` ist ein `bool`, die Namen gelangen also
@@ -2535,6 +2552,10 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
 - **Zähler:** „Aufgaben“ zählt alle aktiven, nicht je Person (A128, P8).
 - **Freigaben unterwegs:** Höchstens zwei USt-VA-Karten mit Werten je Aufruf; weitere Zeiträume
   stehen als Zeilen mit Link (D22). Wer viele Zeiträume nachholt, öffnet sie einzeln.
+- **Dauer von `/freigaben` bei sehr vielen Buchungen** (N2, W86, D-1): Mit 50 000 Buchungen
+  öffnet die Seite in rund 3 s (Ziel 1 s verfehlt), die Befunde der Prüfregeln kommen je
+  Karte nach rund 12 s, das Freigeben dauert rund 20 s. Wer freigibt, bevor die Befunde
+  da sind, hat sie nicht gesehen; sie stehen trotzdem bei der Freigabe (wie F21).
 - **Startseite ohne lesbare Einstellungen** zeigt nur einen Teil (D21a); `/freigaben`,
   `/steuern/fristen` und `/aufgaben` bleiben dann 500.
 
@@ -2545,12 +2566,12 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
 | CSS-Budget reicht nach Schritt 1 nicht | Schritt 8 rot | Schritt 1 schafft ≥ 1 600 B; sonst Bausteine zusammenlegen (N3/N4 über eine Klasse), kein neuer Budgetwert ohne Orchestrator |
 | `zaehler_fuer` mit `mit_quelle` im Thread wird abgelehnt | Zähler ohne USt-VA, A17 weicht ab | Rückfall D14 (nur DB); AK10 dann mit Ausnahme im Nachtrag |
 | D8 bringt Prüfregeln in den Browser | Nutzer sehen mehr Warnungen und Hinweise; die Freigabe speichert sie in `hinweise`. Sperren tun sie nicht (B22; Fassung 1 behauptete das Gegenteil, T3) | so gewollt (Gleichlauf); im PR und CHANGELOG richtig beschrieben |
-| Kosten von `/freigaben` (T2) | langsame Seite unterwegs | höchstens zwei Vorbereitungen mit Prüfregeln, Grunddaten einmal, Messung in Schritt 16 mit Rückfall (Q25) |
+| Kosten von `/freigaben` (T2) | langsame Seite unterwegs | höchstens zwei Vorbereitungen mit Prüfregeln, Grunddaten einmal, Messung in Schritt 16 mit Rückfall (Q25). **Eingetreten** (W86): 27 s; nach D-1 (Prüfregeln nachgeladen) 3,2 s, weiter über 1 s — N2, Q34 |
 | Zähler hängt am Schnappschuss der Einstellungen (T5) | Gesellschaft fälschlich „nicht erreichbar“ | `zaehlquelle` mit 1 s, Teilergebnisse in `zaehle` (D14) |
 | Pflichtfeld `werte_hash` bricht Bestandstests | viele rote Tests in Schritt 13 | Hilfe `werte_hash()` in `tests/api_hilfe.py`; alle Fundstellen per grep (Liste in Schritt 13) |
 | Untergrenze „überfällig“ und Meldeweg (D6, D6b) verdecken echte Versäumnisse vor der ersten Meldung | eine alte Frist fehlt; ohne Geschichte gar kein „überfällig“ | Meldezeile auf `/steuern/fristen` sagt, ab wann Stand und „überfällig“ gelten; Hilfe erklärt die Regel; Alternative `elster.meldeweg` (Q24) |
 | Meldeart wird extern gemeldet, nachdem sie über accounti lief | Dauer-„vorbereitet“ und Einträge in „Wartet auf Freigabe“ | Grenze; P16 „Abgabe außerhalb vermerken“; die Zeilen auf `/freigaben` bleiben billig (D22) |
-| AK13 verfehlt | Abnahme offen | Profil in Schritt 16; Abfragen bündeln; keine Migration |
+| AK13 verfehlt | Abnahme offen | Profil in Schritt 16; Abfragen bündeln; keine Migration. Für `/` gehalten (p95 96–109 ms); für `/freigaben` (Q25) **verfehlt**, N2/Q34 zur Entscheidung |
 | P4c noch nicht auf `main` | erledigt: #46 ist gemergt (bcbad88) | Schritt 0 prüft nur noch den Stand |
 | Leinwand-Abweichungen werden als Fehler gelesen | Diskussion im PR | Tabelle LA1–LA31 mit „es gilt“ im PR |
 | Startseite fängt Einstellungsfehler (D21a) und verdeckt einen Fehler | Störung fällt später auf | Meldezeile `fehler` oben, Ursache im Log, alle anderen Seiten 500 |
@@ -2570,6 +2591,11 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
 - **P16:** Reiter unter „Steuern“ (A129); Dauerfrist-Freigabe im Browser (Q16); „Abgabe
   außerhalb von accounti vermerken“ für USt-VA und Sondervorauszahlung (D6b, F3); ggf.
   „keine Voranmeldung“ als Periodenwert; Dauerfrist-Antrag der Quartalszahler (F17).
+- **Baustein 6/7 (N2, Q34):** `/freigaben` p95 ≤ 1 000 ms braucht Grunddaten der
+  Voranmeldung je Zeitraum statt `lade_buchungen` aller Buchungen (`elster/ustva.py`
+  `_Daten`; Skonto-Zuordnung braucht ältere Buchungen, `ermittle`) und Prüfregeln über den
+  Zeitraum statt das Journal (`pruefung/regeln`); dazu der POST (20 s). Beides ändert die
+  Fachschicht und gehört nicht in P2.
 - **Betrieb (eigene kleine Änderung):** `TZ=Europe/Berlin` in Compose bzw. Uhr der Dienste mit
   Zeitzone (Q27, F24).
 - **Person (AK43 Teil 2):** NVDA + Firefox und VoiceOver iOS nach der Checkliste im PR (F8).
@@ -2597,6 +2623,7 @@ entschieden. Die folgenden Punkte kamen mit Fassung 2 hinzu.
 | Q30 | Wie viele USt-VA-Karten mit Werten zeigt `/freigaben`? | **Höchstens zwei**, Vorrang `?zeitraum=`, dann nach Frist. Die übrigen bereiten Zeiträume stehen als Zeilen mit Link und zählen als Einträge (D22). | Begrenzt die Rechenzeit (T2). Zähler und Übersicht bleiben gleich der Zahl der Einträge (AK10). | T2 |
 | Q31 | Darf die Startseite bei unlesbaren Einstellungen eine Teilansicht zeigen statt 500? | **Ja, nur `/`** (D21a), mit Meldezeile ohne Ursache. Alle anderen Seiten bleiben fail-closed. | Die Startseite ist der Einstieg und zeigt nichts, was mit falschen Einstellungen gefährlich wäre. Freigaben und Fristen fehlen in diesem Fall ganz, statt falsch zu erscheinen. | T9 |
 | Q32 | Begründen Prüf- und Testfall-Übermittlungen einen Meldeweg oder eine Untergrenze? | **Nein**, nur Freigaben und echte Übermittlungen (`Modus.ECHT`) (D6, D6b). | Ausprobieren heißt noch nicht, über accounti zu melden. | F3, T6 |
+| Q34 (N2, Prüfung D) | Q25 verfehlt: `GET /freigaben` braucht mit 50 000 Buchungen 27 s, der Rückfall aus Q25 (Prüfregeln nur für die erste Karte) brächte rund 24 s. Was gilt? | **Erweiterter Rückfall** (gebaut, D-1, W97): keine Karte rechnet die Prüfregeln beim Öffnen, jede lädt sie nach (htmx, ohne JS Link) — 3,2 s statt 27 s; das Ziel 1 s bleibt für P2 verfehlt und ist **ausdrückliche Abweichung von Q25** zur Entscheidung des Orchestrators. Die übrigen 3 s (alle Buchungen laden) gehören zu Baustein 6 (Übergabe). | Alternative: Ziel für `/freigaben` an eine Datenmenge binden (etwa ≤ 10 000 Buchungen) oder `_Daten` auf Zeitraum, Vorperiode und Vorjahr begrenzen — nicht in P2, denn `ermittle` braucht ältere Buchungen für die Skonto-Zuordnung (`steuer/kennziffern.py:739–755`), eine Begrenzung änderte Werte. | W86, D-1 |
 | Q33 | Was gilt als Berichtigung nach einer Abgabe? | **Unverbrauchte Freigaben mit Zeitpunkt nach der letzten erfolgreichen echten Übermittlung** (D7). | Der Prüfer schlug „anderer Hash“ vor. Eine alte Freigabe von vor der Abgabe hätte aber auch einen anderen Hash und erschiene fälschlich als Berichtigung. Der Zeitpunkt trennt sauber. | F15 |
 
 ---
@@ -3774,7 +3801,9 @@ Datei danach gleich, per SHA-256 geprüft).
     --period` hat dieselben Kosten. Eine Änderung dort ist mehr als „eine Änderung ohne
     Migration“ an der Übersicht und gehört nicht in P2. `::test_freigaben_get_p95` steht mit
     `xfail(strict=True)` und Verweis auf W86/N2: Wird die Seite schnell genug, meldet der
-    Test das.
+    Test das. *Nachtrag Prüfung D:* Der Rückfall ist in erweiterter Form gebaut (D-1, W97;
+    3,2 s), der Test bricht nach dem ersten Aufruf über 1 s mit `pytest.xfail` ab (D-6,
+    W98); N2 steht jetzt unter „Offene Punkte“ (Q34), „Übergabe“ und „Risiken“.
   - W87 Die Buchungen entstehen einzeln über die Sitzung (`speichere_buchung`, je 5 000 in
     einem Commit, mit Journal), nicht per `insert().execute(many)` wie im Plan:
     `buchungssaetze` ist gegen Massenwege gesperrt (`db.GESCHUETZT`,
@@ -3841,8 +3870,12 @@ Datei danach gleich, per SHA-256 geprüft).
   Handy-Aufgaben fehlten im Ordner `leinwand` und wurden mit `leinwand.mjs --nur
   Freigaben,Aufgaben,Handy-Aufgaben` erzeugt (ohne Netz). Abweichungen nur wie in LA1–LA31;
   `/steuern/fristen` ausgenommen (LA30). Gesehen: Main/Handy-Übersicht mit Karten nach
-  Stufe (LA20), Pillen ohne Zahl (LA5), „Alle Fristen“ als Hauptaktion (LA26);
-  Handy-Freigaben mit Codefeld und Knopf je Karte (LA14), Angaben als Paare.
+  Stufe (LA20), Pillen ohne Zahl (LA5), „Alle Fristen“ als Hauptaktion (LA26).
+  *Berichtigt nach Prüfung D (D-2, W100):* Die Bilder von `/freigaben` dieses Laufs zeigten
+  die Sicht von jan (nur lesbar, ohne Codefeld und Knopf) — die Aussage zu LA14 war damit
+  nicht belegt. Neu erzeugt als fritz (Freigaberecht) vor den Abläufen: Handy-Freigaben
+  mit Codefeld und Knopf je Karte (LA14), Angaben als Paare, Befunde der Prüfregeln
+  nachgeladen („Prüfregeln ohne Befund im Zeitraum“); 1440 hell und dunkel ebenso.
 - **AK43, Teil 1 — Protokoll** (Ablauf `ak43p2`, als „alle“, 1440 px; je Schritt Ziel per
   Tab erreicht, `:focus-visible`, Umschalt+Tab verlässt das Ziel und Tab kehrt zurück):
   1. `/`: „Beträge verbergen“ (37 Tabs) → Enter → Beträge verborgen; „Beträge zeigen“
@@ -3857,7 +3890,11 @@ Datei danach gleich, per SHA-256 geprüft).
   5. `/`: „1 zu prüfen“ in „In anderen Gesellschaften“, Zeile b (35) → Enter → Gesellschaft
      b, `/pruefen`.
 
-  Reihenfolge wie im Bild (Inhalt nach Kopf und Seitenleiste); keine Falle.
+  Reihenfolge wie im Bild (Inhalt nach Kopf und Seitenleiste); keine Falle. *Nach Prüfung
+  D (D-8, W99):* Diese Aussage war nicht geprüft. Jetzt prüft `tabBis` den Weg jedes
+  Schritts: Dokumentreihenfolge, kein positiver `tabindex`, in `main` nie „nach oben
+  links“ (Toleranz 4 px). Lauf nach D-1/D-8: alle 19 Schritte grün, Reihenfolge ohne
+  Verstoß (Tabs: 37, 37, 12, 14, 1, 13, 1, 1, 13, 1, 14, 1, 35).
 - **AK43, Teil 2 — Checkliste für die Handprüfung** (NVDA + Firefox, VoiceOver iOS; offen bis
   zur Prüfung durch die Person, wie P1):
   - [ ] Übersicht: h1 Begrüßung, Landmarke `main`, Abschnitt „Heute zu tun“ als Überschrift;
@@ -3877,6 +3914,7 @@ Datei danach gleich, per SHA-256 geprüft).
   - [ ] VoiceOver iOS: `/freigaben` bei 390 px, Codefeld mit Ziffernblock, Knopf im ersten
         Bild erreichbar (AK101).
 - **Abweichungen:**
+  - (W90 und W91 sind nicht vergeben; Prüfung D, D-7.)
   - W92 N1 durch Paare statt untereinander gelöst (oben). `.angaben-paare` gilt nur für
     `freigaben.html`; andere Seiten behalten die schmale Form aus P1.
   - W93 In `ak43p2` wartet ein Schritt nach Enter auf die Antwort des POST
@@ -3946,7 +3984,8 @@ Datei danach gleich, per SHA-256 geprüft).
   11. **A19/AK13 (neu aus Schritt 16, W86):** `/freigaben` erreicht mit 50 000 Buchungen
       das Ziel p95 ≤ 1 000 ms nicht (27 s); Engpass in Voranmeldung und Prüfregeln
       (Baustein 6/7). Vorschlag: Ziel für `/freigaben` an eine Datenmenge binden oder die
-      Verbesserung in Baustein 7 einplanen (N2).
+      Verbesserung in Baustein 7 einplanen (N2). *Nach Prüfung D (D-1):* Prüfregeln
+      nachgeladen, 3,2 s; ausdrückliche Abweichung von Q25, zur Entscheidung als Q34.
 - **Abweichungen:**
   - W95 Die Plan-Liste nennt „Doku-Tests (`test_doku_*`)“; solche Dateien gibt es nicht.
     Geprüft wurden `test_spec_rueckverfolgung.py` und alle Tests, die Handbuch, CHANGELOG,
@@ -3958,6 +3997,67 @@ Datei danach gleich, per SHA-256 geprüft).
     Buchungen (W86).
 - **Tests:** siehe W95; nach dem Eintrag in den Plan `test_spec_rueckverfolgung.py` und
   `test_einstellungen_inventar.py` noch einmal: 18 passed. Commit „Übersicht P2: Doku“.
+
+### Prüfung des Abschnitts D (Schritte 14–18)
+
+Eine unabhängige Prüfung des Abschnitts D (4dc090d..bd0966c) ergab acht Befunde (D-1 bis
+D-8; zwei „Mittel“, sechs „Niedrig“, keiner „Hoch“, kein Sicherheitsfehler). Jeder Befund
+wurde am Code nachgeprüft (Arbeitsordner `/opt/accounti/.claude/arbeit/p2/nach-pruef-d/`:
+`t.sh`, `mutiere.sh`, `reihenfolge-probe.mjs`, Läufe `last-d6.log`, `last-d1.log`,
+`probe.log`). Alle acht treffen zu; vom Vorschlag zu D-1 ist ein Teil abgelehnt (`_Daten`
+begrenzen, siehe W97). Code-Änderungen mit Test zuerst rot (im Verhalten), reine
+Testlücken mit Mutationsnachweis (Mutation zurückgenommen, Datei per SHA-256 gleich).
+
+| Nr | Schwere | Urteil | Befund | Umgang | Commit |
+|---|---|---|---|---|---|
+| D-1 | Mittel | bestätigt | `GET /freigaben` 27,3 s statt ≤ 1 000 ms (Q25); der Rückfall aus Q25 nicht gebaut, in P2 keine Abhilfe; N2 nur in W86 | **Erweiterter Rückfall gebaut** (W97): `GET /freigaben` bereitet ohne Prüfregeln vor (Werte, Hash, sperrende Befunde, Codefeld, Knopf sofort), jede Karte lädt die Befunde der Prüfregeln über `GET /freigaben/ustva/{zeitraum}/pruefregeln` nach (htmx `load` in `role="status"`; ohne JS Link auf dieselbe Adresse als ganze Seite mit Rückweg); `LESEN`, 422 bei unbekanntem Zeitraum, `KonfigurationError` fail-closed. Gemessen (50 000 Buchungen): 27 s → 3,2 s, Nachladen 12,4 s je Karte, POST 19,8 s. Ziel bleibt verfehlt → **Q34** (ausdrückliche Abweichung von Q25 zur Entscheidung), dazu „Offene Punkte“, „Übergabe“ (Baustein 6/7), „Risiken“, „Grenzen“, Spec-Nachtrag 11. Tests `test_api_freigaben_unterwegs.py::test_pruefregeln_nachgeladen_nicht_beim_oeffnen`, `::test_pruefregeln_nachgeladen_konfiguration_kaputt` (zuerst rot: `pruef_befunde` lief zweimal, Route 404); umgestellt `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_ustva_karte_werte_gleich_cli_json`, `::test_freigegebene_auf_der_seite_ohne_pruefregeln`; Lasttest `::test_freigaben_struktur` prüft das Nachladen, `::test_freigaben_pruefregeln_nachgeladen` misst | 3549c9d, ad4fbb9 (Doku) |
+| D-2 | Mittel | bestätigt | Bildvergleich meldete nur `benutzer[0]` (jan, nur lesbar) an — `/freigaben` ohne Codefeld und Knopf, Aussage „LA14 gesehen“ unbelegt | `VERGLEICH`-Einträge mit `benutzer` (`/freigaben` als fritz), `vergleich()` je Person, vor den Abläufen (sie geben Lauf und USt-VA frei), `networkidle` (W100). Bilder neu erzeugt (`ergebnisse/2026-12-22-vergleich/`, alte nach `nach-pruef-d/vergleich-alt-bd0966c`), Satz in Schritt 17 berichtigt | 8c32197 |
+| D-3 | Niedrig | bestätigt | Handbuch: Zähler „Aufgaben“ „an Sie“, Jahresabschluss „bis gebucht“, „Einstellungen nicht lesbar“ in „Einrichtung & Betrieb“, Meldestand „berichtigt“ | Alle vier an Code und Hilfe angeglichen (`11-weboberflaeche.md`, `08-steuern.md`, dazu `glossar.md` mit demselben „berichtigt“). Doku-lesende Tests (12 Dateien) 302 passed | ad4fbb9 |
+| D-4 | Niedrig | bestätigt | CHANGELOG: 409 „ohne den Code zu verbrauchen“ gilt nur vor der Code-Prüfung | CHANGELOG und Handbuch (Freigaben) ergänzt: nach der Code-Prüfung ist der Code verbraucht, keine Freigabe (D9/T15) | ad4fbb9 |
+| D-5 | Niedrig | bestätigt | Hilfe der Übersicht: „Freigaben öffnen in diesem Fall nicht“ — bei `KonfigurationError` öffnet `/freigaben` mit den Läufen (W76) | Satz unterscheidet ganz unlesbar / ein Wert ungültig; en.yaml nachgezogen. Test `test_api_hilfe.py::test_hilfe_uebersicht_einstellungen_unlesbar_oder_ungueltig` (deutsch und englisch; zuerst rot) | 2716175 |
+| D-6 | Niedrig | bestätigt | `xfail(strict)` deckte auch die Strukturprüfungen; 21 × 27 s; Marker-Test allein über die Knoten-ID leer (m5 grün) | Struktur in `::test_freigaben_struktur` ohne xfail; `::test_freigaben_get_p95` nach dem ersten Aufruf über 1 s drei Messungen und `pytest.xfail` (W98); Marker-Test ruft `pytest_collection_modifyitems` mit den Lasttests dieser Datei (per Name) auf. Mutationen m5 (`add_marker` → `pass`) und m5b (Schalter immer an) allein über die Knoten-ID rot (vorher m5 grün nachgestellt). Lastlauf 11 min 35 s → 4 min (vor D-1) bzw. 1 min 27 s | 78c709f |
+| D-7 | Niedrig | bestätigt | W90/W91 fehlen; AK13-Zeile ohne Verfehlen; A106 ohne `test_zielgroessen_der_p2_links`; Checkboxen 16/17 nur durch W86 bzw. „offen“ gedeckt | „W90 und W91 nicht vergeben“ vermerkt (Schritt 17); AK13 und A105/A106 nachgeführt; Checkbox Schritt 16 mit Nachtrag D-1; AK43 Teil 2 bleibt abgehakt als „Checkliste geliefert, Handprüfung offen“ (wie P1) | dieser Commit |
+| D-8 | Niedrig | bestätigt | „Reihenfolge wie im Bild“ ungeprüft; `goto` zwischen den Teilen | `tabBis` prüft den Fokusweg (Dokumentreihenfolge, kein positiver `tabindex`, Lesereihenfolge in `main`, W99). Gegenprobe `reihenfolge-probe.mjs`: sechs erfundene Wege, drei Verstöße erkannt, drei Wege ohne. `goto` zwischen den Teilen bleibt (W99) | 8c32197 |
+
+- **Abweichungen:**
+  - W97 (D-1) Gebaut ist der Rückfall aus Q25 in erweiterter Form: nicht „Prüfregeln nur
+    für die erste Karte“, sondern für keine beim Öffnen, für jede nachgeladen — die
+    erste Karte mit Prüfregeln kostete allein rund 12 s. Die Adresse ist
+    `/freigaben/ustva/{zeitraum}/pruefregeln` (Pfad statt `?zeitraum=` wie im Vorschlag):
+    so hat die Route ohne Zeitraum keine 422-Form, und Rechte-Matrix, htmx-Formen und
+    Probe-Welt setzen den Platzhalter wie `{nr}`. Abgelehnt ist der zweite Teil des
+    Vorschlags, `_Daten` auf Zeitraum, Vorperiode und Vorjahr zu begrenzen: `ermittle`
+    braucht ältere Buchungen für die Skonto-Zuordnung (`steuer/kennziffern.py:739–755`),
+    eine Begrenzung änderte Kennziffern und Hash — Baustein 6, nicht P2 (Übergabe, Q34).
+    Der POST bleibt bei 20 s (Prüfregeln beim Schreiben, D8/T3).
+  - W98 (D-6) `pytest.xfail(…)` im Test statt `xfail(strict=True)`: Wird die Seite schnell
+    genug, misst der Test voll und besteht — das „strict“ entfällt, das Ziel bleibt
+    überwacht (`assert p95 <= 1.000`).
+  - W99 (D-8) Die Teile des Ablaufs beginnen weiter mit `goto`: Der Weg zwischen den Seiten
+    per Tastatur (Navigation, Rückweg) prüfen `ak8`, `ak45` und `rueckweg`; AK43 Teil 1
+    prüft die Ziele je Seite ab dem Seitenanfang.
+  - W100 (D-2) Der Vergleich läuft vor den Abläufen und wartet wie Seiten und AK101 auf
+    `networkidle`; AK101 misst so den Endzustand nach dem Nachladen (ohne Lauf 693–737
+    statt 657–701: die Zeile „Prüfregeln ohne Befund im Zeitraum“ kam hinzu; Leiste 780).
+    Mit langen Befunden der Prüfregeln rutscht der Knopf tiefer — wie vor D-1, als die
+    Befunde serverseitig darüber standen.
+- **Probe nach D-1/D-2/D-8** (Chromium, `begrenzt`, frische Welt auf 127.0.0.1:8471, 22
+  GET-Seiten): `--seiten /,/steuern/fristen,/aufgaben,/aufgaben/1,/freigaben,
+  /freigaben/ustva/2026-09/pruefregeln --breiten 1440,390,320 --themen hell,dunkel
+  --bilder --ablaeufe --vergleich …/leinwand`: 198 Messungen, 0 Befunde (neue Seite 30
+  Messungen, alle Personen 200). AK7, AK8 (9), AK45, AK53, AK54, Rückweg, AK63 Handy,
+  AK43 (19 Schritte) und AK101 mit und ohne Lauf grün. Welt per PID beendet.
+- **Tests danach** (Endlauf, `schwer`; Dateiliste
+  `/opt/accounti/.claude/arbeit/p2/nach-pruef-d/testdateien.txt`): 35 Dateien — die
+  Testdateien der Schritte 14–18, die Freigaben- und Querschnittsnachbarn (Rechte-Matrix,
+  htmx-Formen, Bestand-Design, Navigation, Übersicht, Fristen, Aufgaben, Vorlagen,
+  Komponenten, i18n, Sprache, `test_elster_ustva`) und die zwölf Doku-lesenden Dateien —
+  846 passed, 8 skipped (Lasttests ohne Schalter), mit und ohne `GITHUB_ACTIONS=true`.
+  Lasttests mit `ACCOUNTI_TEST_LAST=1` nach D-1: 8 passed, 1 xfailed (1 min 27 s). Neue
+  bzw. geänderte Fälle: `test_api_freigaben_unterwegs` +2 (31 → 33), `test_api_hilfe` +1,
+  `test_uebersicht_last` +2 (`::test_freigaben_struktur`,
+  `::test_freigaben_pruefregeln_nachgeladen`).
+- `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 
