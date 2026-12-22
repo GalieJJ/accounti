@@ -853,3 +853,24 @@ def test_lauf_freigabe_mit_der_uhr_der_dienste(lwelt):
         assert r.status_code == 200, r.text  # derselbe Code gilt noch
     finally:
         engine.dispose()
+
+
+def test_freigegebene_auf_der_seite_ohne_pruefregeln(uwelt, monkeypatch):
+    """C-5 (D22, W68): Von den beiden Zeiträumen mit Werten läuft der freigegebene
+    ohne Prüfregeln — ein GET mit einer bereiten Karte und einer freigegebenen ruft
+    ``pruef_befunde`` genau einmal (für die bereite); über ``?zeitraum=`` gewählt
+    läuft auch der freigegebene mit Prüfregeln (er kann neu freigegeben werden)."""
+    from accounti.elster import ustva
+
+    uwelt.gemeldet("2026-07")
+    chef, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    aufrufe = _zaehle(monkeypatch, ustva, "pruef_befunde")
+    html = _main(chef.get("/freigaben").text)
+    assert _karten_ids(html) == ["ustva-2026-09"]
+    teil = _abschnitt(html, "freigegeben-titel")
+    assert '<code class="werte-hash">' in _karte(teil, "ustva-2026-08")
+    assert len(aufrufe) == 1
+    aufrufe.clear()
+    chef.get("/freigaben?zeitraum=2026-08")
+    assert len(aufrufe) == 2
