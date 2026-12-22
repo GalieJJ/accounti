@@ -302,7 +302,8 @@ abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
 Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Mit Vier-Augen-Prinzip zeigt
 die Karte den Stand „1 von 2 Freigaben“ und wer schon freigab. Ändern sich die Werte nach
 einer Freigabe, steht sie unter „Freigegeben, noch nicht übermittelt“ mit „Werte geändert —
-neu freigeben“. Die Dauerfristverlängerung zeigt die Seite nur an; freigegeben wird sie in
+neu freigeben“. Sperrt danach ein Fehler die Abgabe (etwa eine Buchung ohne
+Steuerschlüssel), nennt die Karte ihn mit „Abgabe gesperrt“ statt des Befehls. Die Dauerfristverlängerung zeigt die Seite nur an; freigegeben wird sie in
 der CLI (`accounti ustva dauerfrist`).
 
 ## Mein Konto: Sprache und Darstellung

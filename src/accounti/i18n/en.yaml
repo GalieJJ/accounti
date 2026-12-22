@@ -825,6 +825,7 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Freigegeben von": "Approved by"
 "Werte geändert — neu freigeben": "Figures changed — approve again"
 "Werte ansehen": "View figures"
+"Abgabe gesperrt — erst klären, dann übermitteln": "Submission blocked — resolve this first, then transmit"
 "Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich seit der Anzeige geändert — bitte neu laden und erneut prüfen": "USt-VA %(zeitraum)s has changed since it was displayed — please reload and check again"
 "Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich während der Freigabe geändert — keine Freigabe; bitte neu laden und mit neuem Code freigeben": "USt-VA %(zeitraum)s changed during the approval — no approval; please reload and approve with a new code"
 
@@ -861,6 +862,7 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Wird das Vier-Augen-Prinzip eingeschaltet, zählen nur Freigaben mit Vermerk: Eine ältere Freigabe von vorher reicht nicht mehr, der Zeitraum ist wieder freizugeben.": "Once the four-eyes principle is switched on, only approvals with a four-eyes note count: an older approval from before is no longer enough, and the period must be approved again."
 "Freigegebene Voranmeldungen stehen in diesem Abschnitt mit dem Befehl zum Übermitteln; übermittelt wird in der Kommandozeile.": "Approved returns appear in this section with the command to submit them; submission happens on the command line."
 "Haben sich die Werte seit der Freigabe geändert, steht dort „Werte geändert — neu freigeben“. Die Zahl in der Navigation zählt solche Voranmeldungen nicht mit; sie nennt nur, was noch nicht freigegeben ist.": "If the figures have changed since approval, “Figures changed — approve again” appears there. The number in the navigation does not count such returns; it only names what has not been approved yet."
+"Sperrt inzwischen ein Fehler die Abgabe, etwa eine Buchung ohne Steuerschlüssel, nennt die Karte ihn statt des Befehls. Steht auf der Karte nur „Werte ansehen“, zeigt sie das erst nach dem Öffnen.": "If an error now blocks the submission, for instance a booking without a tax key (Steuerschlüssel), the card names it instead of the command. If the card only shows “View figures”, it shows this only after opening."
 "Dauerfristverlängerung": "Permanent extension"
 "Den Antrag auf Dauerfristverlängerung mit Sondervorauszahlung zeigt die Seite als Hinweis; freigegeben und übermittelt wird er in der Kommandozeile mit accounti ustva dauerfrist.": "The page shows the application for a permanent extension with special prepayment as a note; it is approved and submitted on the command line with accounti ustva dauerfrist."
 "„Inzwischen geändert“": "“Changed in the meantime”"

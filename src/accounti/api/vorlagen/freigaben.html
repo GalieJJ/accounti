@@ -128,6 +128,10 @@
 {% elif m.veraltet %}
 {{ k.meldezeile("warn", _("Werte geändert — neu freigeben"), wort=_("Achtung:")) }}
 {{ mit_werten(m) }}
+{% elif m.v and m.v.gesperrt %}
+{#- Gesamtprüfung FA-3: gleiche Werte, aber ein sperrender Befund kam nach der Freigabe dazu (etwa eine Buchung ohne Steuerschlüssel) — uebermittle() lehnt ab, darum kein Befehl -#}
+{{ k.meldezeile("warn", _("Abgabe gesperrt — erst klären, dann übermitteln"), wort=_("Achtung:")) }}
+{{ mit_werten(m, freigabe=false) }}
 {% else %}
 {% if m.v %}{{ mit_werten(m, befunde=false, freigabe=false) }}{% else %}<p class="neben"><a class="karte-aktion" href="/freigaben?zeitraum={{ m.zeitraum }}#ustva-{{ m.zeitraum }}">{{ _("Werte ansehen") }}</a></p>{% endif %}
 <p class="neben">{{ _("übermitteln in der Befehlszeile:") }} <code>accounti ustva uebermitteln --period {{ m.zeitraum }}</code></p>

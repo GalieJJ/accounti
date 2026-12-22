@@ -336,6 +336,12 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "zählt solche Voranmeldungen nicht mit; sie nennt nur, was "
                         "noch nicht freigegeben ist."
                     ),
+                    N_(
+                        "Sperrt inzwischen ein Fehler die Abgabe, etwa eine Buchung "
+                        "ohne Steuerschlüssel, nennt die Karte ihn statt des Befehls. "
+                        "Steht auf der Karte nur „Werte ansehen“, zeigt sie das erst "
+                        "nach dem Öffnen."
+                    ),
                 ),
             ),
             Abschnitt(

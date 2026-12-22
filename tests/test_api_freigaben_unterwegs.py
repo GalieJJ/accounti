@@ -464,6 +464,32 @@ def test_freigegeben_nicht_uebermittelt_abschnitt(uwelt):
     assert _zaehler(seite) == 1
 
 
+def test_sperrender_befund_nach_der_freigabe_statt_des_befehls(uwelt):
+    """Gesamtprüfung FA-3: Nach der Freigabe kommt eine Erlösbuchung ohne
+    Steuerschlüssel hinzu. Die Werte bleiben gleich, die Abgabe ist gesperrt — die
+    Karte nennt den Befund statt des Befehls zum Übermitteln."""
+    uwelt.gemeldet("2026-07")
+    chef, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    befehl = "accounti ustva uebermitteln --period 2026-08"
+    karte = _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
+    assert befehl in karte and "Abgabe gesperrt" not in karte
+
+    uwelt.mit(lambda s: speichere_buchung(s, buchung("1200", "8199", "500.00")))
+    for adresse in ("/freigaben", "/freigaben?zeitraum=2026-08"):
+        teil = _abschnitt(_main(chef.get(adresse).text), "freigegeben-titel")
+        karte = _karte(teil, "ustva-2026-08")
+        assert "Werte geändert" not in karte, adresse
+        assert (
+            "<strong>Achtung:</strong> Abgabe gesperrt — erst klären, dann übermitteln"
+            in karte
+        ), adresse
+        assert re.search(
+            r'<strong>Fehler:</strong> <span lang="de">[^<]*ohne Steuerschlüssel', karte
+        ), adresse
+        assert befehl not in karte and "<form" not in karte, adresse
+
+
 def test_werte_geaendert_nach_freigabe_neu_freigeben(uwelt):
     """T4: nach der Freigabe eine Buchung — „Werte geändert — neu freigeben“ mit
     Formular; die neue Freigabe gilt."""
