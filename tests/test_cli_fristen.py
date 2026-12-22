@@ -198,6 +198,23 @@ def test_zm_option_ueberschreibt_feld(umgebung):
     assert "25.01.2027 ZM 2026-Q4 offen" in ausgabe
 
 
+def test_kalender_liest_zm_zeitraum(umgebung):
+    """D6 (Prüfung A, F5): Auch der Kalender eines Jahres nimmt ``elster.zm_zeitraum``;
+    ``--zm`` überschreibt das Feld wie in der Liste."""
+    url, konfig, _ = umgebung
+    konfig.write_text("elster:\n  zm_zeitraum: monat\n", encoding="utf-8")
+    r, ausgabe = _fristen(url, konfig, "--jahr", "2026")
+    assert r.exit_code == 0, r.output
+    assert "25.11.2026 ZM 2026-10" in ausgabe and "ZM 2026-Q3" not in ausgabe
+    r, ausgabe = _fristen(url, konfig, "--jahr", "2026", "--zm", "quartal")
+    assert r.exit_code == 0, r.output
+    assert "26.10.2026 ZM 2026-Q3" in ausgabe and "ZM 2026-10" not in ausgabe
+    konfig.write_text("elster:\n  voranmeldungszeitraum: monat\n", encoding="utf-8")
+    r, ausgabe = _fristen(url, konfig, "--jahr", "2026")
+    assert r.exit_code == 0, r.output
+    assert "ZM 2026-" not in ausgabe  # ohne Feld keine ZM
+
+
 def test_monate_mit_quartal_ueberschreibt_alle_jahre(umgebung):
     """F23: ``--quartal`` gilt für alle Jahre des Fensters — auch 2027, obwohl die
     Konfiguration für 2027 monatlich sagt."""

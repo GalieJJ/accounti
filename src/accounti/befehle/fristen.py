@@ -155,6 +155,8 @@ def _kalender(
         raise typer.Exit(2)
     # Periodenwerte (Baustein 10c P4): die Werte dieses Jahres
     art = einstellungen.voranmeldungszeitraum_fuer(jahr)
+    if zm is None:  # elster.zm_zeitraum wie in der Liste (Plan P2, Prüfung A, F5)
+        zm = einstellungen.zm_zeitraum
     if quartal is not None:
         art = "quartal" if quartal else "monat"
     kalender = fristenkalender(
