@@ -180,8 +180,11 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "nennt accounti einstellungen pruefen."
                     ),
                     N_(
-                        "Fristen, Aufgaben und Freigaben öffnen in diesem Fall nicht; "
-                        "sie zeigen lieber nichts als etwas Falsches."
+                        "Sind die Einstellungen ganz unlesbar, öffnen Fristen, "
+                        "Aufgaben und Freigaben nicht; sie zeigen lieber nichts als "
+                        "etwas Falsches. Ist nur ein Wert ungültig, fehlen dort nur "
+                        "die betroffenen Teile: Auf „Freigaben“ fehlen die "
+                        "Voranmeldungen, die Zahlungsläufe bleiben."
                     ),
                 ),
             ),

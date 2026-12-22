@@ -245,6 +245,25 @@ def test_hilfe_uebersicht_neu(welt):
     assert "accounti einstellungen pruefen" in teile["einstellungen"]
 
 
+def test_hilfe_uebersicht_einstellungen_unlesbar_oder_ungueltig(welt):
+    """Prüfung D, D-5: Die Übersicht zählt auch einen ungültigen Wert
+    (``KonfigurationError``) als „nicht lesbar“; ``/freigaben`` öffnet dann aber mit
+    den Zahlungsläufen und lässt nur die Voranmeldungen weg (W76). Die Hilfe
+    unterscheidet beides, statt absolut zu sagen, Freigaben öffneten nicht — auch auf
+    Englisch."""
+    teil = _abschnitte(welt.client().get("/hilfe/uebersicht").text)["einstellungen"]
+    assert "Sind die Einstellungen ganz unlesbar" in teil
+    assert "Ist nur ein Wert ungültig" in teil
+    assert "Zahlungsläufe bleiben" in teil
+    assert "Freigaben öffnen in diesem Fall nicht" not in teil
+    englisch = (
+        welt.client().get("/hilfe/uebersicht", headers={"Accept-Language": "en"}).text
+    )
+    teil_en = _abschnitte(englisch)["einstellungen"]
+    assert "If only one value is invalid" in teil_en
+    assert "payment runs remain" in teil_en
+
+
 def test_hilfe_steuern_und_aufgaben_abschnitte(welt):
     """Steuern: Fristenliste, Stand, Meldeweg (D6b), ZM/OSS im Portal, § 108 Abs. 3
     AO, Periodenwerte (F6), ZM-Zeitraum (F16), Dauerfrist-Antrag (F17), Sprache
