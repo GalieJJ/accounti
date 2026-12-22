@@ -397,3 +397,22 @@ def test_berichtigung_nach_der_frist_mit_stand(welt: Welt, tmp_path):
         "— → /freigaben#ustva-2026-08" in zeile
     )
     assert "in -" not in text(e)
+
+
+def test_fristen_text_nennt_den_zeitraum(welt: Welt, tmp_path):
+    """Gesamtprüfung FA-5, GA-8: Die Textausgabe nennt in „Fristen“ den Zeitraum wie die
+    Startseite — am Ende der Dauerfrist sind zwei Voranmeldungen am selben Tag fällig,
+    und eine überfällige OSS-Meldung stünde sonst ohne jede Angabe da."""
+    welt.konfiguration(
+        "elster:\n  dauerfristverlaengerung: {2026: true, 2027: false}\n"
+        "mandant:\n  oss: true\n"
+    )
+    welt.mit(lambda s: gemeldet(s, "2026-11", frei(s, "2026-11", "anna")))
+    e = uebersicht(url(tmp_path), welt.pfad, "--stichtag", "2027-02-05")
+    assert e.exit_code == 0, e.output
+    zeilen = "\n".join(_abschnitt(e.output, "Fristen"))
+    assert "• OSS-Steuererklärung 2026-Q4 — überfällig seit" in zeilen
+    for zeitraum in ("2026-12", "2027-01"):
+        assert (
+            f"• Umsatzsteuer-Voranmeldung {zeitraum} — fällig am 10.02.2027" in zeilen
+        )

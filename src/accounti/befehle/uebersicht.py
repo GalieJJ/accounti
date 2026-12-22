@@ -289,6 +289,8 @@ def _zahl(z: Zahl) -> str:
 
 
 def _karte_text(k: Karte) -> None:
+    from accounti.uebersicht import Kartenart
+
     kopf = f"[bold]{escape(k.titel)}[/bold]"
     if k.anzahl is not None:
         kopf += f" ({escape(_zahl(k.anzahl))})"
@@ -298,7 +300,10 @@ def _karte_text(k: Karte) -> None:
         kopf += f" [red]{escape(k.warnung)}[/red]"
     console.print(kopf)
     for e in k.eintraege:
-        teile = [_fuelle(e.titel, e.werte)]
+        titel = _fuelle(e.titel, e.werte)
+        if k.art is Kartenart.FRISTEN:  # wie die Startseite mit Zeitraum (FA-5, GA-8)
+            titel += f" {e.werte['zeitraum']}"
+        teile = [titel]
         if e.neben:
             teile.append(_fuelle(e.neben, e.werte))
         if e.stand:
