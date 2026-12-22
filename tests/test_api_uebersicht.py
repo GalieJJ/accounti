@@ -34,6 +34,7 @@ from accounti.uebersicht import lade_uebersicht as lade_fachlich
 from tests.api_hilfe import Uhr, Webwelt, csrf, webwelt
 from tests.auth_hilfe import billige_hashes
 from tests.meldestand_hilfe import T0, frei, gemeldet
+from tests.pg_hilfe import mit_postgresql, pg_datenbank  # noqa: F401
 from tests.test_api_bestand_design import Baum, text
 from tests.uebersicht_hilfe import (
     Welt,
@@ -48,9 +49,13 @@ HEUTE = date(2026, 11, 20)
 QUELLE = Path(__file__).resolve().parents[1] / "src" / "accounti"
 
 
-def _welt(pfad: Path, jetzt: datetime = datetime(2026, 11, 20, 9, 0)) -> Webwelt:
+def _welt(
+    pfad: Path,
+    jetzt: datetime = datetime(2026, 11, 20, 9, 0),
+    db: dict[str, str] | None = None,
+) -> Webwelt:
     pfad.mkdir()
-    return webwelt(pfad, Uhr(jetzt))
+    return webwelt(pfad, Uhr(jetzt), db=db)
 
 
 def _personen(w: Webwelt) -> Webwelt:
@@ -831,3 +836,34 @@ def test_ohne_offenes_und_ohne_kennzahlen_kein_schalter(welt, daten):
     lauf(daten)
     html = _main(welt.angemeldet("eva").get("/").text)
     assert "250,00" in html and "Beträge verbergen" in html
+
+
+@mit_postgresql
+def test_alle_karten_unter_postgresql(tmp_path, monkeypatch, pg_datenbank):  # noqa: F811
+    """Gesamtprüfung SI-5: Mit der Gesellschaft auf PostgreSQL zeigt ``/`` dieselben
+    Karten mit denselben Zahlen wie unter SQLite; ``/freigaben`` und
+    ``/steuern/fristen`` öffnen. Eine Laufnummer über 32 Bit ist 404 (SI-4)."""
+    from tests import uebersicht_hilfe
+
+    billige_hashes(monkeypatch)
+    karten = {}
+    for name, db in (("sqlite", None), ("pg", {"a": pg_datenbank()})):
+        w = _personen(_welt(tmp_path / name, db=db))
+        monkeypatch.setattr(uebersicht_hilfe, "_NR", itertools.count(100))
+        engine, fabrik = session_factory(w.umgebung.db["a"])
+        try:
+            _alle_karten_offen(Welt(fabrik, Path(w.umgebung.config["a"])))
+        finally:
+            engine.dispose()
+        client = w.angemeldet("alle")
+        html = client.get("/").text
+        karten[name] = (_karten(html), _zahllinks(html), _erledigt(html))
+        for pfad in ("/freigaben", "/steuern/fristen", "/aufgaben"):
+            assert client.get(pfad).status_code == 200, (name, pfad)
+        r = client.post(
+            "/freigaben/zahlungslauf/3000000000",
+            data={"csrf": csrf(client, "/freigaben"), "freigabe_hash": "0" * 64},
+        )
+        assert r.status_code == 404, name
+    assert len(karten["pg"][0]) >= 5
+    assert karten["pg"] == karten["sqlite"]

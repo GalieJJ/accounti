@@ -155,8 +155,15 @@ def werte_hash(client: TestClient, zeitraum: str) -> str | None:
     return treffer.group(1) if treffer else None
 
 
-def webwelt(tmp_path: Path, uhr: Uhr | None = None, **auth: object) -> Webwelt:
-    u = zwei_gesellschaften(tmp_path)
+def webwelt(
+    tmp_path: Path,
+    uhr: Uhr | None = None,
+    *,
+    db: dict[str, str] | None = None,
+    **auth: object,
+) -> Webwelt:
+    """Webwelt mit zwei Gesellschaften; ``db`` wie bei ``zwei_gesellschaften``."""
+    u = zwei_gesellschaften(tmp_path, db=db)
     registry = lade_gesellschaften(u.registry)
     uhr = uhr or Uhr(datetime(2026, 10, 20, 9, 0))
     dienste = Dienste(

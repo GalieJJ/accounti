@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from accounti.aufgaben.liste import Filter
 from accounti.models.auth import Rolle
 from tests.api_hilfe import Uhr, Webwelt, csrf, webwelt
 from tests.auth_hilfe import billige_hashes
+from tests.pg_hilfe import mit_postgresql, pg_datenbank  # noqa: F401
 from tests.test_api_bestand_design import Baum, Element, text
 from tests.test_aufgaben_liste import EINSTELLUNGEN, lege_an
 
@@ -60,9 +63,11 @@ def _mit_db(w: Webwelt, funktion) -> object:  # noqa: ANN001
         engine.dispose()
 
 
-def _welt(pfad: Path, *, aufgaben: bool = True) -> Webwelt:
+def _welt(
+    pfad: Path, *, aufgaben: bool = True, db: dict[str, str] | None = None
+) -> Webwelt:
     pfad.mkdir()
-    w = webwelt(pfad, Uhr(datetime(2026, 11, 20, 9, 0)))
+    w = webwelt(pfad, Uhr(datetime(2026, 11, 20, 9, 0)), db=db)
     with open(w.umgebung.config["a"], "a", encoding="utf-8") as datei:
         datei.write(ROLLEN)
     if aufgaben:
@@ -794,3 +799,83 @@ def test_englisch_ohne_deutsche_texte_der_oberflaeche(welt):
     detail = _main(_seite(jan, "/aufgaben/2", headers=en))
     for deutsch in ("Zuständig", "Erledigt …", "Mir zuweisen", "Kommentieren"):
         assert deutsch not in detail, deutsch
+
+
+# --- PostgreSQL (Gesamtprüfung SI-5) ------------------------------------------------
+
+
+@pytest.fixture
+def pg_welt(tmp_path, monkeypatch, pg_datenbank):  # noqa: F811
+    """Wie ``welt``, die Gesellschaft a liegt auf PostgreSQL."""
+    billige_hashes(monkeypatch)
+    return _personen(_welt(tmp_path / "pg", db={"a": pg_datenbank()}))
+
+
+@mit_postgresql
+def test_posts_unter_postgresql(pg_welt):
+    """D11b: Liste, Erledigen, Zuweisen und Kommentieren wie unter SQLite; eine
+    veraltete Version ist 409. Was die Spalten nicht fassen, scheitert vor der
+    Datenbank (SI-4): Nummern über 32 Bit 404, NUL im Formular 400 — nicht 500."""
+    jan = pg_welt.angemeldet("jan")
+    for filter_, nummern in ERWARTET.items():
+        assert _nrn(_seite(jan, f"/aufgaben?filter={filter_}")) == nummern, filter_
+    alt = str(_aufgabe(pg_welt, 3).version)
+    assert _post(pg_welt, jan, 3, "zuweisen").status_code == 303
+    assert _post(pg_welt, jan, 3, "kommentieren", text="Rückfrage").status_code == 303
+    r = _post(pg_welt, jan, 3, "erledigen", text="passt", version=alt)
+    assert r.status_code == 409
+    assert _zustand(pg_welt, 3)["status"] == "offen"
+    assert _post(pg_welt, jan, 3, "erledigen", text="passt").status_code == 303
+    danach = _zustand(pg_welt, 3)
+    assert (danach["status"], danach["zustaendig"]) == ("erledigt", "jan")
+    assert ("kommentar", "jan", "Rückfrage") in danach["verlauf"]
+
+    vorher = _zustand(pg_welt, 7)
+    for nr in ("2147483648", "3000000000", "99999999999999999999"):
+        assert jan.get(f"/aufgaben/{nr}").status_code == 404, nr
+        r = jan.post(
+            f"/aufgaben/{nr}/kommentieren",
+            data={"csrf": csrf(jan), "version": "1", "text": "x"},
+        )
+        assert r.status_code == 404, nr
+    for aktion in ("kommentieren", "erledigen"):
+        r = _post(pg_welt, jan, 7, aktion, text="a\x00b")
+        assert r.status_code == 400, aktion
+    assert _zustand(pg_welt, 7) == vorher
+
+
+@mit_postgresql
+@pytest.mark.parametrize("schreiben", ["zugleich", "nacheinander"])
+def test_gleichzeitige_zuweisung_unter_postgresql(pg_welt, monkeypatch, schreiben):
+    """SI-1: Zwei Personen weisen sich dieselbe Aufgabe zugleich zu — beide haben
+    denselben Stand geprüft, genau eine Zuweisung gelingt, die andere ist 409; auch
+    wenn die zweite erst schreibt, nachdem die erste fertig ist."""
+    from accounti.api.seiten import aufgaben as modul
+
+    original = modul._pruefe_aktiv
+    beide, fertig = threading.Barrier(2), threading.Event()
+
+    def geprueft(aufgabe) -> None:  # noqa: ANN001
+        original(aufgabe)
+        if beide.wait(10) and schreiben == "nacheinander":
+            fertig.wait(10)
+
+    clients = {name: pg_welt.angemeldet(name) for name in ("jan", "eva")}
+    version = str(_aufgabe(pg_welt, 3).version)
+    daten = {n: {"csrf": csrf(c), "version": version} for n, c in clients.items()}
+    monkeypatch.setattr(modul, "_pruefe_aktiv", geprueft)
+
+    def zuweisen(name: str) -> int:
+        r = clients[name].post(
+            "/aufgaben/3/zuweisen", data=daten[name], follow_redirects=False
+        )
+        fertig.set()
+        return r.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        stati = dict(zip(clients, pool.map(zuweisen, clients), strict=True))
+    assert sorted(stati.values()) == [303, 409], stati
+    (sieger,) = [n for n, status in stati.items() if status == 303]
+    danach = _zustand(pg_welt, 3)
+    assert danach["zustaendig"] == sieger
+    assert danach["version"] == int(version) + 1

@@ -7,13 +7,15 @@ Aufgaben über ``aufgaben/erzeugung.py``, Rollen über ``AufgabenEinstellungen.r
 from datetime import date, datetime
 
 import pytest
+from sqlalchemy import text
 
 from accounti.aufgaben.einstellungen import AufgabenEinstellungen
 from accounti.aufgaben.erzeugung import erledige, melde_aufgabe
 from accounti.aufgaben.liste import Filter, liste, zaehle_filter
 from accounti.db import init_db, session_factory
-from accounti.db.repo_aufgaben import lade_aufgaben
-from accounti.models.aufgaben import Objekt, Prioritaet
+from accounti.db.repo_aufgaben import anzahl_aufgaben, lade_aufgaben
+from accounti.models.aufgaben import AKTIVE_STATUS, Objekt, Prioritaet
+from tests.pg_hilfe import mit_postgresql, pg_datenbank  # noqa: F401
 
 HEUTE = date(2026, 11, 20)
 EINSTELLUNGEN = AufgabenEinstellungen(
@@ -164,3 +166,48 @@ def test_zaehle_filter_gleich_laenge_der_listen(aufgaben):
         Filter.ALLE: 6,
         Filter.UEBERFAELLIG: 2,
     }
+
+
+@mit_postgresql
+def test_filter_und_anzahl_unter_postgresql(aufgaben, pg_datenbank):  # noqa: F811
+    """SI-5 (D11): Filter, Reihenfolge, Zahlen und der ``COUNT`` der Navigation sind
+    unter PostgreSQL dieselben wie unter SQLite — auch mit einer Aufgabe ohne
+    Fälligkeit (NULL), die am Ende steht."""
+    engine, make_session = session_factory(pg_datenbank())
+    init_db(engine)
+    try:
+        with make_session() as s:
+            lege_an(s)
+            gelesen = lade_aufgaben(s)
+            for person in ("jan", "eva", "bert"):
+                for f in Filter:
+                    pg, sqlite = (
+                        nrn(liste(a, f, person, EINSTELLUNGEN, HEUTE))
+                        for a in (gelesen, aufgaben)
+                    )
+                    assert pg == sqlite, (person, f)
+                assert zaehle_filter(
+                    gelesen, person, EINSTELLUNGEN, HEUTE
+                ) == zaehle_filter(aufgaben, person, EINSTELLUNGEN, HEUTE)
+            assert anzahl_aufgaben(s) == 7
+            assert anzahl_aufgaben(s, status=AKTIVE_STATUS) == 6
+            melde_aufgabe(
+                s,
+                "beleg_fehlt",
+                Objekt("beleg", "h"),
+                "Aufgabe h",
+                zustaendig="jan",
+                einstellungen=EINSTELLUNGEN,
+                jetzt=datetime(2026, 11, 1, 9, 0),
+            )
+            # neue Aufgaben bekommen immer eine Fälligkeit; die Spalte erlaubt NULL
+            s.execute(text("UPDATE aufgaben SET faellig_am = NULL WHERE nr = 8"))
+            s.commit()
+            s.expire_all()
+            ohne_frist = lade_aufgaben(s, status=AKTIVE_STATUS)
+            assert {a.nr for a in ohne_frist if a.faellig_am is None} == {8}
+            treffer = liste(ohne_frist, Filter.AN_MICH, "jan", EINSTELLUNGEN, HEUTE)
+            assert nrn(treffer) == [7, 1, 8]
+            assert anzahl_aufgaben(s, status=AKTIVE_STATUS) == 7
+    finally:
+        engine.dispose()

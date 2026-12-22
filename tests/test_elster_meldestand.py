@@ -28,6 +28,7 @@ from accounti.elster.meldestand import (
 )
 from accounti.models.elster import Freigabe, Meldeart, Modus
 from tests.meldestand_hilfe import T0, daten, frei, gemeldet
+from tests.pg_hilfe import mit_postgresql, pg_datenbank  # noqa: F401
 
 ZR = "2026-09"
 
@@ -303,3 +304,68 @@ def test_dauerfrist_zeitraum_ist_das_jahr(db):
     info = meldestand(g, "2027", vier_augen=False)
     assert info.stand is Meldestand.FREIGEGEBEN and info.freigabe_hash == f.inhalt_hash
     assert meldestand(g, "2026", vier_augen=False).stand is Meldestand.VORBEREITET
+
+
+def _verlauf(s) -> list[tuple]:
+    """Eine Geschichte in Schritten: vorbereitet, „1 von 2“, freigegeben, geprüft,
+    übermittelt, Berichtigung „1 von 2“ und freigegeben — je Schritt der Stand und ob
+    ``offene_freigabe`` die Werte trägt."""
+    ergebnis = []
+
+    def schritt(zahllast: str = "1200.00") -> None:
+        s.commit()
+        info = _stand(s, vier_augen=True)
+        try:
+            offene_freigabe(s, Meldeart.USTVA, ZR, daten(ZR, zahllast), vier_augen=True)
+            traegt = True
+        except FreigabeError:
+            traegt = False
+        ergebnis.append(
+            (
+                info.stand.value,
+                info.berichtigung.value if info.berichtigung else None,
+                info.personen,
+                info.zahllast,
+                info.freigabe_am,
+                traegt,
+            )
+        )
+
+    schritt()
+    frei(s, ZR, "anna", vermerk=True)
+    schritt()
+    zweite = frei(s, ZR, "bert", 1, vermerk=True)
+    schritt()
+    gemeldet(s, ZR, zweite, 20, modus=Modus.PRUEFUNG)
+    schritt()
+    gemeldet(s, ZR, zweite, 30)
+    schritt()
+    frei(s, ZR, "anna", 60, vermerk=True, zahllast="1500.00")
+    schritt("1500.00")
+    frei(s, ZR, "bert", 61, vermerk=True, zahllast="1500.00")
+    schritt("1500.00")
+    return ergebnis
+
+
+@mit_postgresql
+def test_geschichte_und_stand_unter_postgresql(db, pg_datenbank):  # noqa: F811
+    """SI-5 (D7): Dieselbe Geschichte ergibt unter PostgreSQL denselben Stand wie unter
+    SQLite, und „freigegeben“ heißt in beiden: ``offene_freigabe`` trägt."""
+    unter_sqlite = _verlauf(db[0])
+    engine, make_session = session_factory(pg_datenbank())
+    init_db(engine)
+    try:
+        with make_session() as s:
+            unter_postgresql = _verlauf(s)
+    finally:
+        engine.dispose()
+    assert unter_postgresql == unter_sqlite
+    assert [(stand, b, traegt) for stand, b, _, _, _, traegt in unter_postgresql] == [
+        ("vorbereitet", None, False),
+        ("eine_von_zwei", None, False),
+        ("freigegeben", None, True),
+        ("freigegeben", None, True),
+        ("uebermittelt", None, False),
+        ("uebermittelt", "eine_von_zwei", False),
+        ("uebermittelt", "freigegeben", True),
+    ]

@@ -8,6 +8,7 @@ import asyncio
 import sqlite3
 import threading
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -337,3 +338,66 @@ def test_postgresql_zaehlquelle_mit_zeitlimit(pg_datenbank):  # noqa: F811
     finally:
         quelle.schliesse()
         engine.dispose()
+
+
+@mit_postgresql
+def test_zaehler_fuer_unter_postgresql(lz, pg_datenbank, caplog):  # noqa: F811
+    """SI-5 (D14): Der Freigaben-Zähler mit Kontext zählt je Gesellschaft nach ihren
+    eigenen Einstellungen. Zwei Datenbanken mit derselben Geschichte: monatlich sind
+    08 und 09/2026 vorbereitet, vierteljährlich nichts. Sperrt eine fremde Verbindung
+    ``einstellungen``, fehlt nur die Freigaben-Zahl (SI-7)."""
+    from accounti.api.dienste import neue_zaehlquelle
+    from accounti.api.registry import Zaehlkontext
+    from accounti.api.seiten.freigaben import freigaben_zaehler
+    from accounti.aufgaben.erzeugung import melde_aufgabe
+    from accounti.db.repo_aufgaben import anzahl_aufgaben
+    from accounti.db.repo_einstellungen import fuege_version_an
+    from accounti.models.aufgaben import Objekt
+    from tests.meldestand_hilfe import frei, gemeldet
+
+    urls, quellen = {}, {}
+    erwartet = {"monat": 2, "quartal": 0}
+    for periode in erwartet:
+        url = urls[periode] = pg_datenbank()
+        engine, fabrik = session_factory(url)
+        init_db(engine)
+        with fabrik() as s:
+            gemeldet(s, "2026-07", frei(s, "2026-07", "anna"))
+            gemeldet(s, "2026-Q3", frei(s, "2026-Q3", "anna"))
+            melde_aufgabe(s, "beleg_fehlt", Objekt("beleg", "a"), "Beleg fehlt")
+            fuege_version_an(
+                s,
+                "elster",
+                {"voranmeldungszeitraum": periode},
+                person="erika",
+                grund="Probe",
+                quelle="cli",
+            )
+            s.commit()
+        engine.dispose()
+        quellen[periode] = neue_zaehlquelle(url, behalten=True)
+
+    def zahlen(periode: str) -> dict[str, int] | None:
+        kontext = Zaehlkontext(
+            "gibt-es-nicht.yaml", quellen[periode], date(2026, 10, 20)
+        )
+        funktionen = {
+            "aufgaben": anzahl_aufgaben,
+            "freigaben": freigaben_zaehler(kontext),
+        }
+        return asyncio.run(zaehle(lz, urls[periode], funktionen))
+
+    engine, _ = session_factory(urls["monat"])
+    try:
+        with engine.connect() as sperre, sperre.begin():
+            sperre.execute(text("LOCK TABLE einstellungen IN ACCESS EXCLUSIVE MODE"))
+            assert zahlen("monat") == {"aufgaben": 1}
+        # das Zeitlimit der Anweisung beendet den Zähler, nicht erst die Frist der Seite
+        assert "Zähler freigaben nicht verfügbar" in caplog.text
+        assert "Zeitüberschreitung" not in caplog.text
+        for periode, anzahl in erwartet.items():
+            assert zahlen(periode) == {"aufgaben": 1, "freigaben": anzahl}, periode
+    finally:
+        engine.dispose()
+        for quelle in quellen.values():
+            quelle.schliesse()
