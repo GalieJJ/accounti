@@ -18,7 +18,7 @@ from tests.pruefung_hilfe import anlegen, buchung, db_url, kurz, umsatz
 runner = CliRunner()
 
 
-@pytest.fixture(params=["fehlt", "kaputt"])
+@pytest.fixture(params=["fehlt", "kaputt", "latin1"])
 def welt(request, tmp_path, monkeypatch):
     for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_EINMALCODE"):
         monkeypatch.delenv(name, raising=False)
@@ -26,6 +26,8 @@ def welt(request, tmp_path, monkeypatch):
     datei = tmp_path / "kontenrahmen.yaml"
     if request.param == "kaputt":
         datei.write_text("konten: [1, 2\n", encoding="utf-8")
+    elif request.param == "latin1":  # Gesamtprüfung P2, FA-2: UnicodeDecodeError
+        datei.write_bytes("konten: {'4930': {name: Bürobedarf}}\n".encode("latin-1"))
     konfig = tmp_path / "accounti.yaml"
     konfig.write_text(
         "buchhaltung:\n  kontenrahmen: SKR03\n"
@@ -83,3 +85,15 @@ def test_korrigiere_meldet_die_datei(welt):
     _ohne_traceback(r)
     with fabrik() as s:
         assert [x.soll_konto for x in lade_buchungen(s)] == ["4900"]
+
+
+def test_pruefen_meldet_die_datei(welt):
+    url, fabrik, konfig = welt
+    tx = umsatz("-119.00", date(2026, 10, 5))
+    anlegen(fabrik, tx, buchung(tx))
+    r = runner.invoke(
+        app,
+        ["pruefen", "--period", "2026-10", "--db", url, "--config", konfig],
+        env={"COLUMNS": "250"},
+    )
+    _ohne_traceback(r)

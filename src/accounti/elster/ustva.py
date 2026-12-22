@@ -8,6 +8,7 @@ und plausibilisieren (``steuer.plausibilitaet``) — mit den Daten aus der Daten
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -16,6 +17,7 @@ from pathlib import Path
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from accounti import __version__
@@ -33,6 +35,10 @@ from accounti.db.repository import (
     lade_buchungen,
     lade_kontakte,
     lade_posten,
+)
+from accounti.einstellungen.leser import (
+    EinstellungenNichtLesbar,
+    EinstellungsquelleFehlt,
 )
 from accounti.elster.datensatz import (
     TEST_HERSTELLER_ID,
@@ -75,6 +81,8 @@ from accounti.steuer.zusammenfassende_meldung import (
     ZusammenfassendeMeldung,
     erstelle_zm,
 )
+
+LOG = logging.getLogger("accounti.elster")
 
 
 def kontenplan(
@@ -254,7 +262,12 @@ def pruef_befunde(
     """Prüfregeln aus Baustein 7 über den Zeitraum: ihre Fehler als Warnung (gesehen
     haben, nicht sperren — die Voranmeldung sperrt nur, was ihre Werte betrifft), der
     Rest als ein Hinweis mit der Zahl. Stichtag der Regeln ist ``heute`` (die Uhr des
-    Aufrufers, P2 T10), sonst das Tagesdatum."""
+    Aufrufers, P2 T10), sonst das Tagesdatum.
+
+    Auch eine Regel, die abbricht, sperrt nicht (B22; Gesamtprüfung P2, FA-2, SI-3):
+    Jede Ausnahme wird eine Warnung mit ihrem Typnamen, ohne Meldung. Weiter fliegen
+    nur Fehler der Datenbank (die Sitzung kann unbrauchbar sein; gesperrt: 503) und
+    nicht lesbare Einstellungen (fail-closed)."""
     from accounti.konfiguration import lade_eigene_firma
     from accounti.models.pruefung import Schwere
     from accounti.pruefung.einstellungen import lade_pruefung
@@ -277,6 +290,12 @@ def pruef_befunde(
         bericht = fuehre_regeln_aus(k)
     except (KonfigurationError, PruefungError) as fehler:
         text = f"Prüfregeln (Baustein 7) nicht gelaufen: {fehler}"
+        return [Befund("pruefung", Schweregrad.WARNUNG, text)]
+    except (SQLAlchemyError, EinstellungenNichtLesbar, EinstellungsquelleFehlt):
+        raise
+    except Exception as fehler:  # noqa: BLE001 - die Prüfregeln sperren nie (B22)
+        LOG.warning("Prüfregeln nicht gelaufen (%s)", type(fehler).__name__)
+        text = f"Prüfregeln (Baustein 7) nicht gelaufen ({type(fehler).__name__})"
         return [Befund("pruefung", Schweregrad.WARNUNG, text)]
     befunde = [
         Befund("pruefung", Schweregrad.WARNUNG, f"Prüfbefund {b.regel}: {b.text}")

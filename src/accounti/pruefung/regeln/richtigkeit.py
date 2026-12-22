@@ -490,9 +490,16 @@ def _lade_konten(
     if einstellungen.kontenrahmen_datei:
         pfad = Path(einstellungen.kontenrahmen_datei)
         name = str(pfad)
-        if not pfad.is_file():
-            raise KonfigurationError(f"Kontenrahmen-Datei {name} fehlt")
-        text = pfad.read_text(encoding="utf-8")
+        try:
+            if not pfad.is_file():
+                raise KonfigurationError(f"Kontenrahmen-Datei {name} fehlt")
+            text = pfad.read_text(encoding="utf-8")
+        except UnicodeDecodeError as fehler:
+            msg = f"Kontenrahmen-Datei {name} ist nicht in UTF-8 gespeichert"
+            raise KonfigurationError(msg) from fehler
+        except OSError as fehler:
+            msg = f"Kontenrahmen-Datei {name} ist nicht lesbar: {fehler.strerror}"
+            raise KonfigurationError(msg) from fehler
     elif kontenrahmen.upper() == "SKR03":
         name = "accounti/pruefung/skr03.yaml"
         text = (

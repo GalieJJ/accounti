@@ -965,6 +965,59 @@ def test_pruefregeln_nachgeladen_konfiguration_kaputt(uwelt, monkeypatch, caplog
     assert "KonfigurationError" in caplog.text
 
 
+def _nachladen(client, zeitraum: str = "2026-08"):  # noqa: ANN001, ANN202
+    return client.get(
+        f"/freigaben/ustva/{zeitraum}/pruefregeln", headers={"HX-Request": "true"}
+    )
+
+
+def test_pruefregel_wirft_sperrt_nicht(uwelt, monkeypatch, caplog):
+    """Gesamtprüfung FA-2, SI-3 (B22, D8): Wirft eine Prüfregel irgendeine Ausnahme,
+    bleibt die Voranmeldung freigebbar — eine Warnung mit dem Typnamen auf der Karte
+    und in den Hinweisen der Freigabe, die Meldung der Ausnahme nirgends. Vorher 500
+    beim Nachladen und beim POST, mit verbrauchtem Code."""
+    from accounti.pruefung import regeln
+
+    def wirft(_k: object) -> object:
+        raise PermissionError("geheim /pfad/zum/archiv")
+
+    monkeypatch.setattr(regeln, "fuehre_regeln_aus", wirft)
+    uwelt.gemeldet("2026-07")
+    satz = "Prüfregeln (Baustein 7) nicht gelaufen (PermissionError)"
+    r = _nachladen(uwelt.angemeldet("bea"))
+    assert r.status_code == 200, r.text
+    assert satz in r.text and "geheim" not in r.text
+    _, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    (f,) = uwelt.freigaben("2026-08")
+    assert f"warnung: {satz}" in "\n".join(json.loads(f.hinweise))
+    assert "geheim" not in f.hinweise
+    assert "PermissionError" in caplog.text and "geheim" not in caplog.text
+
+
+@pytest.mark.parametrize("art", ["datenbank", "einstellungen"])
+def test_pruefregeln_datenbankfehler_bleibt_ein_fehler(uwelt, monkeypatch, art):
+    """FA-2, SI-3: Ein Fehler der Datenbank (Sitzung unbrauchbar, gesperrt: 503) oder
+    nicht lesbare Einstellungen (fail-closed) werden nicht zur Warnung."""
+    from sqlalchemy.exc import OperationalError
+
+    from accounti.einstellungen.leser import EinstellungenNichtLesbar
+    from accounti.pruefung import regeln
+
+    fehler = {
+        "datenbank": OperationalError("SELECT", {}, Exception("database is locked")),
+        "einstellungen": EinstellungenNichtLesbar("nicht lesbar"),
+    }[art]
+
+    def wirft(_k: object) -> object:
+        raise fehler
+
+    monkeypatch.setattr(regeln, "fuehre_regeln_aus", wirft)
+    r = _nachladen(uwelt.angemeldet("bea"))
+    assert r.status_code == {"datenbank": 503, "einstellungen": 500}[art]
+    assert "nicht gelaufen" not in r.text
+
+
 def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):
     """C-6 (W79): Der Lauf mit einer Zahlung heißt auf ``/`` „1 Zahlung“ bzw.
     „1 payment“, nicht „1 Zahlungen“."""
