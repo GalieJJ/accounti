@@ -2217,6 +2217,9 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 - [x] **Testliste abgleichen** (AK49): `--collect-only` erneut ausführen und mit
   `$A/p2/testliste-main.txt` vergleichen. *Ergebnis:* 6 914 Zeilen von `main`; es fehlt nur
   `tests/test_api_app.py::test_uebersicht_im_design` — umgestellt (Plan P2, Schritt 12).
+  Nach der Gegenprüfung (7 381 Tests) tragen dazu die zwei Fälle von
+  `tests/test_api_navigation.py::test_zaehler_fehler_laesst_nur_den_zaehler_weg` neue
+  Kennungen — umgestellt mit SI-7, jetzt drei Fälle.
   - Jeder Test von `main` ist noch da oder steht mit „umgestellt (Plan P2, Schritt N)“ in der
     Liste im PR.
   - Kein Test fehlt still.
@@ -4192,3 +4195,22 @@ Alle sind behoben. Tests zuerst rot im Verhalten, wo nicht anders vermerkt. Date
   320 px (AK1 mit und ohne Lauf ohne Befund) liegt der Knopf unter dem ersten Bild
   (320 × 568); AK101 gilt nur für 390 × 844. Nach GA-7 (nur 390 × 844, mit Lauf)
   „Anderer Zeitraum …“ geprüft: Der Abschnitt steht direkt unter der Kopfleiste.
+
+**Gegenprüfung der Nachbesserung:** Ein frischer Prüfer hielt von den 21 Behebungen 20 für
+vollständig (GA-7 teilweise) und fand sechs weitere Punkte (1 „Mittel“, 5 „Niedrig“). Alle
+sind am Code nachgeprüft, bestätigt und behoben; abgelehnt ist keiner.
+
+| Nr | Schwere | Urteil | Befund | Behebung | Commit | Test |
+|---|---|---|---|---|---|---|
+| GA-7 (Rest), N-4 | Niedrig | bestätigt | „nach „Zurück“ stehen die neuen Werte da“ stimmt nicht für einen über „Anderer Zeitraum …“ gewählten Zeitraum: „Zurück“ führte auf `/freigaben` ohne ihn | Die Route gibt den Rückweg vor (`request.state.zurueck`, gelesen von `zurueck_pfad`): jede Fehlerseite der USt-VA-Freigabe führt auf `/freigaben?zeitraum=…#ustva-…`, auch nach falschem Code (403); unverständlicher Zeitraum weiter `/freigaben`. Hilfetext unverändert, jetzt richtig; Handbuch 11 ergänzt | d383806 | `unterwegs::test_zurueck_fuehrt_auf_die_karte_des_zeitraums` |
+| N-1 | Niedrig | bestätigt (Rückfall durch b1f1473) | Seit `hx-sync` blendet der Abruf der zweiten Karte die Fehlermeldung der ersten sofort aus | Die Karte sagt es selbst: „Befunde der Prüfregeln nicht geladen“ mit Link (`[data-nicht-geladen]`, vom Server gerendert, von `accounti.js` gezeigt); ein nachgeladener Abruf räumt `#netzhinweis` auch sonst nicht weg | 11a42f4 | `unterwegs::test_pruefregeln_nicht_geladen_steht_auf_der_karte`; im Browser `--ablaeufe` „Prüfregeln nicht geladen“ (neu; 500, 503, Netzabbruch): vorher 6 von 12 Punkten rot, jetzt alle grün |
+| N-2 | Mittel | bestätigt | `test_kein_web_eintrag_ohne_angemeldeten_benutzer` ist seit 28527bd rot: Er zählt die Aufgabe Nr. 1 des Aufbaus („system“) mit | Nur Zeilen nach dem Aufbau zählen; beide Tabellen müssen neue Zeilen haben. „system“ bleibt verboten: Mit „system“ als Autor bzw. Ersteller im Code ist der Test rot | 3531d2d | der Test selbst, umgestellt |
+| N-3 | Niedrig | bestätigt | Bei fehlender oder defekter Kontenrahmen-Datei verweist der feste Text auf `accounti einstellungen pruefen`, das „0 Fehler“ meldet | Text ohne Pfad: „… einstellungen pruefen, sonst accounti pruefen“; CHANGELOG und Grenze angepasst. `einstellungen pruefen` prüft die Datei weiter nicht (Befunde nennen Abschnitte und Felder, nie Werte, A116) | 6c53648 | `test_cli_kontenrahmen_datei.py::test_ustva_json_mit_warnung_ohne_pfad` (führt den zweiten Befehl aus), `unterwegs::test_pruefregeln_abschnitt_pruefung_ungueltig_ohne_ursache` |
+| N-5 | Niedrig | bestätigt | Handbuch 11 („Sperrt danach …“ am falschen Bezug) und CHANGELOG („fehlt nur seine Zahl“, seit SI-7 unvollständig) | Beide Stellen angeglichen | 7d2c7e2 | `doku::test_doku_nennt_was_die_seiten_zeigen` (2 Fälle) |
+| N-6 | Niedrig | bestätigt | Sechs Mutationen an den Behebungen überleben | Sechs Fälle ergänzt; jede Mutation ist jetzt rot (Verhalten unverändert, darum sofort grün) | 626c56e | `unterwegs::test_betrag_im_kartenkopf_ist_beschriftet` (0,00 €), `::test_pruefregeln_datenbankfehler_bleibt_ein_fehler[quelle]`, `test_cli_kontenrahmen_datei.py` (`gesperrt`), `test_belege_erkennung.py::test_pdf_mit_kennwort_nennt_das_kennwort`, `test_api_lesezugriff.py::test_antwortet_nicht_erkennt_sperre_zeitlimit_und_verbindung` (verworfene Verbindung, 08006) |
+
+- **Läufe danach** (`begrenzt`, `GITHUB_ACTIONS=true`, ohne PostgreSQL): `test_api_*`
+  688 passed, 7 skipped; `test_cli_*` 576 passed, 1 skipped; ELSTER, Übersicht, Belege, i18n,
+  Doku und Browserprobe-Welt 638 passed, 9 skipped; Prüfregeln und Abhängigkeiten 318 passed, 5 skipped. Kein
+  Fehler; `ruff` und `mypy` ×3 grün. Browserprobe `/freigaben` (fritz, 1440, 390, 320 px, hell
+  und dunkel) mit AK101 und dem neuen Ablauf: 8 Messungen, 0 Befunde.
