@@ -383,7 +383,8 @@ Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
   Dauerfristverlängerung freigeben und Meldungen übermitteln geht nur in der CLI.
 - Mit sehr vielen Buchungen (Zehntausende) braucht `/freigaben` einige Sekunden (bei
   50 000 Buchungen rund 3 s), denn die Voranmeldung rechnet über alle Buchungen; die
-  Befunde der Prüfregeln kommen je Karte noch einmal später (rund 12 s), und das Freigeben
+  Befunde der Prüfregeln kommen später — die Karten laden sie nacheinander, die der ersten
+  sind nach rund 12 s da, die der zweiten nach rund 24 s —, und das Freigeben
   selbst dauert rund 20 s, weil die Prüfregeln dabei laufen.
 - Der Browser prüft nicht, zu welcher Systemdatenbank eine Gesellschaft gehört; das legt
   der Betreiber beim Start von `accounti serve` fest ([Betrieb](../betrieb.md#benutzer-rollen-anmeldung)).

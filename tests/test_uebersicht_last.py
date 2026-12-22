@@ -475,11 +475,18 @@ def test_freigaben_struktur(lastwelt):
 
 @LAST
 def test_freigaben_pruefregeln_nachgeladen(lastwelt):
-    """Prüfung D, D-1: Die Befunde der Prüfregeln einer Karte (ein Abruf, htmx) —
-    gemessen und im Plan genannt; ohne Ziel (Baustein 7 über das ganze Journal)."""
+    """Prüfung D, D-1: Die Befunde der Prüfregeln beider Karten der Seite —
+    gemessen und im Plan genannt; ohne Ziel (Baustein 7 über das ganze Journal).
+    Der Browser ruft sie nacheinander ab (``hx-sync``, Gesamtprüfung GA-3): Die
+    zweite Karte steht erst nach der Summe beider Abrufe da."""
     client = lastwelt.web.angemeldet("alle")
-    tun = _get(client, "/freigaben/ustva/2026-10/pruefregeln")
-    _bericht("GET /freigaben/ustva/…/pruefregeln", [_dauer(tun)])
+    zeiten = [
+        _dauer(_get(client, f"/freigaben/ustva/{zeitraum}/pruefregeln"))
+        for zeitraum in ("2026-09", "2026-10")
+    ]
+    _bericht("GET /freigaben/ustva/…/pruefregeln, erste Karte", zeiten[:1])
+    _bericht("GET /freigaben/ustva/…/pruefregeln, zweite Karte", zeiten[1:])
+    _bericht("Prüfregeln beider Karten nacheinander", [sum(zeiten)])
 
 
 @LAST

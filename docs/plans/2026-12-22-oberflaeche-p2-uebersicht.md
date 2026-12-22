@@ -2414,6 +2414,10 @@ A103/A104 nennt die Grundlage für P2 nicht gesondert; die bestehenden Fokus- un
   | nach D-1: `GET /freigaben` (Prüfregeln nachgeladen; drei Aufrufe, dann `xfail`) | 3,2 s | 3,3 s (max) | ≤ 1 000 ms ✗ (N2, Q34) |
   | nach D-1: `GET /freigaben/ustva/2026-10/pruefregeln` (ein Aufruf, je Karte) | 12,4 s | — | genannt |
   | nach D-1: `POST /freigaben/ustva` (ein Aufruf) | 19,8 s | — | genannt |
+  | Gesamtprüfung GA-3: Prüfregeln beider Karten nacheinander (`hx-sync`; je ein Aufruf) | 12,0 s und 11,8 s — zweite Karte nach 23,9 s | — | genannt |
+
+  Zugleich geladen, wie vor GA-3, dauerten beide Karten je rund 29 s (Messung der
+  Gesamtprüfung). Lauf zu GA-3 (`begrenzt`): `GET /freigaben` 3,0 s (max 3,2 s).
 
   Lauf nach D-1 (`schwer`, 1 min 27 s statt 11 min 35 s, D-6): `/` p95 109 ms, Zähler p95
   25 ms, `abweichungen` p95 5,1 ms. Die 3,2 s von `GET /freigaben` sind fast ganz
@@ -2553,8 +2557,10 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
 - **Freigaben unterwegs:** Höchstens zwei USt-VA-Karten mit Werten je Aufruf; weitere Zeiträume
   stehen als Zeilen mit Link (D22). Wer viele Zeiträume nachholt, öffnet sie einzeln.
 - **Dauer von `/freigaben` bei sehr vielen Buchungen** (N2, W86, D-1): Mit 50 000 Buchungen
-  öffnet die Seite in rund 3 s (Ziel 1 s verfehlt), die Befunde der Prüfregeln kommen je
-  Karte nach rund 12 s, das Freigeben dauert rund 20 s. Wer freigibt, bevor die Befunde
+  öffnet die Seite in rund 3 s (Ziel 1 s verfehlt). Die Befunde der Prüfregeln laden die
+  Karten nacheinander (GA-3): die erste nach rund 12 s, die zweite nach rund 24 s. Das
+  Freigeben dauert rund 20 s. Je App laufen höchstens zwei Prüfläufe zugleich (SI-2);
+  öffnen mehrere Personen die Seite gleichzeitig, warten die übrigen entsprechend länger. Wer freigibt, bevor die Befunde
   da sind, hat sie nicht gesehen; sie stehen trotzdem bei der Freigabe (wie F21).
 - **Startseite ohne lesbare Einstellungen** zeigt nur einen Teil (D21a); `/freigaben`,
   `/steuern/fristen` und `/aufgaben` bleiben dann 500.
@@ -2623,7 +2629,7 @@ entschieden. Die folgenden Punkte kamen mit Fassung 2 hinzu.
 | Q30 | Wie viele USt-VA-Karten mit Werten zeigt `/freigaben`? | **Höchstens zwei**, Vorrang `?zeitraum=`, dann nach Frist. Die übrigen bereiten Zeiträume stehen als Zeilen mit Link und zählen als Einträge (D22). | Begrenzt die Rechenzeit (T2). Zähler und Übersicht bleiben gleich der Zahl der Einträge (AK10). | T2 |
 | Q31 | Darf die Startseite bei unlesbaren Einstellungen eine Teilansicht zeigen statt 500? | **Ja, nur `/`** (D21a), mit Meldezeile ohne Ursache. Alle anderen Seiten bleiben fail-closed. | Die Startseite ist der Einstieg und zeigt nichts, was mit falschen Einstellungen gefährlich wäre. Freigaben und Fristen fehlen in diesem Fall ganz, statt falsch zu erscheinen. | T9 |
 | Q32 | Begründen Prüf- und Testfall-Übermittlungen einen Meldeweg oder eine Untergrenze? | **Nein**, nur Freigaben und echte Übermittlungen (`Modus.ECHT`) (D6, D6b). | Ausprobieren heißt noch nicht, über accounti zu melden. | F3, T6 |
-| Q34 (N2, Prüfung D) | Q25 verfehlt: `GET /freigaben` braucht mit 50 000 Buchungen 27 s, der Rückfall aus Q25 (Prüfregeln nur für die erste Karte) brächte rund 24 s. Was gilt? | **Erweiterter Rückfall** (gebaut, D-1, W97): keine Karte rechnet die Prüfregeln beim Öffnen, jede lädt sie nach (htmx, ohne JS Link) — 3,2 s statt 27 s; das Ziel 1 s bleibt für P2 verfehlt und ist **ausdrückliche Abweichung von Q25** zur Entscheidung des Orchestrators. Die übrigen 3 s (alle Buchungen laden) gehören zu Baustein 6 (Übergabe). | Alternative: Ziel für `/freigaben` an eine Datenmenge binden (etwa ≤ 10 000 Buchungen) oder `_Daten` auf Zeitraum, Vorperiode und Vorjahr begrenzen — nicht in P2, denn `ermittle` braucht ältere Buchungen für die Skonto-Zuordnung (`steuer/kennziffern.py:739–755`), eine Begrenzung änderte Werte. | W86, D-1 |
+| Q34 (N2, Prüfung D) | Q25 verfehlt: `GET /freigaben` braucht mit 50 000 Buchungen 27 s, der Rückfall aus Q25 (Prüfregeln nur für die erste Karte) brächte rund 24 s. Was gilt? | **Erweiterter Rückfall** (gebaut, D-1, W97): keine Karte rechnet die Prüfregeln beim Öffnen, jede lädt sie nach (htmx, ohne JS Link) — die Seite steht nach 3,2 s statt 27 s; die Befunde folgen nacheinander, die der ersten Karte nach rund 12 s, die der zweiten nach rund 24 s (GA-3, nachgemessen); das Ziel 1 s bleibt für P2 verfehlt und ist **ausdrückliche Abweichung von Q25** zur Entscheidung des Orchestrators. Die übrigen 3 s (alle Buchungen laden) gehören zu Baustein 6 (Übergabe). | Alternative: Ziel für `/freigaben` an eine Datenmenge binden (etwa ≤ 10 000 Buchungen) oder `_Daten` auf Zeitraum, Vorperiode und Vorjahr begrenzen — nicht in P2, denn `ermittle` braucht ältere Buchungen für die Skonto-Zuordnung (`steuer/kennziffern.py:739–755`), eine Begrenzung änderte Werte. | W86, D-1 |
 | Q33 | Was gilt als Berichtigung nach einer Abgabe? | **Unverbrauchte Freigaben mit Zeitpunkt nach der letzten erfolgreichen echten Übermittlung** (D7). | Der Prüfer schlug „anderer Hash“ vor. Eine alte Freigabe von vor der Abgabe hätte aber auch einen anderen Hash und erschiene fälschlich als Berichtigung. Der Zeitpunkt trennt sauber. | F15 |
 
 ---
