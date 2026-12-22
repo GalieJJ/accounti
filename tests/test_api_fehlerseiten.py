@@ -213,6 +213,42 @@ def test_htmx_fehler_als_fragment(welt, monkeypatch):
         assert "hinweis-fehler" in r.text, status
 
 
+def test_htmx_fehler_der_p2_routen_als_fragment(welt):
+    """AK48 (Plan P2, Schritt 15): 403, 404, 409 und 422 der neuen Routen — Aufgaben
+    und die Auswahl des Voranmeldungszeitraums — kommen mit htmx als Fragment mit
+    ``role="alert"`` und dem Fehlerhinweis, ohne htmx als ganze Seite."""
+    from pathlib import Path
+
+    from accounti.db import session_factory
+    from tests.uebersicht_hilfe import Welt, aufgabe
+
+    engine, fabrik = session_factory(welt.umgebung.db["a"])
+    try:
+        nr = aufgabe(Welt(fabrik, Path(welt.umgebung.config["a"])), "Rückfrage")
+    finally:
+        engine.dispose()
+    leo, jan = welt.angemeldet("leo"), welt.angemeldet("jan")
+    faelle = {
+        "403": (leo, f"/aufgaben/{nr}/kommentieren", {"version": "0", "text": "x"}),
+        "404": (jan, "/aufgaben/999/kommentieren", {"version": "0", "text": "x"}),
+        "404 GET": (jan, "/aufgaben/abc", None),
+        "409": (jan, f"/aufgaben/{nr}/zuweisen", {"version": "999"}),
+        "422": (jan, f"/aufgaben/{nr}/kommentieren", {"version": "0", "text": " "}),
+        "422 GET": (jan, "/freigaben?zeitraum=quatsch", None),
+    }
+    for fall, (client, pfad, daten) in faelle.items():
+        status = int(fall.split()[0])
+        for kopf in (HX, None):
+            if daten is None:
+                r = client.get(pfad, headers=kopf)
+            else:
+                daten_ = {"csrf": csrf(client), **daten}
+                r = client.post(pfad, data=daten_, headers=kopf, follow_redirects=False)
+            assert r.status_code == status, (fall, kopf, r.status_code, r.text[:200])
+            assert 'role="alert"' in r.text and "hinweis-fehler" in r.text, fall
+            assert ("<html" in r.text) is (kopf is None), (fall, kopf)
+
+
 def _beschaeftigt(*_a, **_k):  # noqa: ANN002, ANN003, ANN202
     raise OperationalError("SELECT …", {}, Exception("database is locked"))
 

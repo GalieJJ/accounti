@@ -2042,7 +2042,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 15 — Querschnitt A102–A119 als Tests
 
-- [ ] Für jede neue oder umgebaute Seite (`/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`,
+- [x] Für jede neue oder umgebaute Seite (`/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`,
   `/freigaben`) laufen die vorhandenen Querschnittstests ohne Sonderfall. Wo eine Liste fehlt, wird
   sie ergänzt:
   - `tests/test_api_bestand_design.py` (`UMGESTELLT`, `LEERE_LISTEN`, `HAUPTAKTION`, `CODESEITEN`
@@ -2054,7 +2054,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `tests/test_api_vollstaendigkeit.py` (A113/A115: `::test_htmx_formen_wirken`);
   - `tests/test_api_fehlerseiten.py` (AK48: 403/404/409/422 der neuen Routen als Fragment mit
     htmx).
-- [ ] Neu `tests/test_api_p2_querschnitt.py`:
+- [x] Neu `tests/test_api_p2_querschnitt.py`:
   - `::test_formulare_mit_label_und_fehlerliste` (A108): Kommentarfeld, Begründung,
     Zeitraumauswahl mit `<label for>`; 422 mit `role="alert"`-Fehlerliste.
   - `::test_tabellen_mit_caption_und_rollen` (A111): Fristen, Aufgaben, Kennziffern,
@@ -2069,7 +2069,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_keine_migration` (A118): Alembic-Kopf wie in Schritt 0.
   - `::test_protokoll_ohne_personenbezug_p2` (A116, AK59): Marker in IBAN, Empfängername,
     Aufgabentitel, Kommentar. Nach allen P2-Routen ist kein Marker im Log.
-- [ ] Prüfblock mit den genannten Dateien. Commit „Oberfläche P2: Querschnittstests“.
+- [x] Prüfblock mit den genannten Dateien. Commit „Oberfläche P2: Querschnittstests“.
 
 ### Schritt 16 — Leistung AK13 (A19)
 
@@ -3678,6 +3678,61 @@ Datei danach gleich, per SHA-256 geprüft).
     W80); dazu `test_api_freigaben_unterwegs`, `test_api_web_nachpruefung`,
     `test_api_einstellungsstand`, `test_api_fehlerseiten`, `test_api_htmx`: 102 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 15
+
+- **Gebaut:**
+  - Die Listen der vorhandenen Querschnittstests führten die P2-Seiten schon (Schritte 9–13):
+    `UMGESTELLT` mit `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`; `LEERE_LISTEN` mit
+    `/` und `/aufgaben`; `HAUPTAKTION` `/freigaben` mit beiden Knöpfen; `CODESEITEN`
+    unverändert; `test_api_rechte_matrix.SEITEN` mit allen sechs neuen Routen und
+    `MIT_EINMALCODE` unverändert; `HTMX_FORMEN`/`GLEICHLAUF` in
+    `test_api_vollstaendigkeit` mit allen neuen Routen. Der Vorlagen-Scan in
+    `test_api_vorlagen` liest alle Vorlagen ohne Liste. Keine Ergänzung nötig.
+  - Neu `test_api_fehlerseiten.py::test_htmx_fehler_der_p2_routen_als_fragment` (AK48):
+    403, 404 (POST und GET), 409, 422 der Aufgaben-Routen und 422 der Zeitraumauswahl auf
+    `/freigaben`, je mit htmx als Fragment und ohne als ganze Seite.
+  - Neu `tests/test_api_p2_querschnitt.py` mit den sieben Tests des Plans.
+- **Abweichungen:**
+  - W83 `::test_keine_neue_abhaengigkeit` vergleicht nicht per `git show main:…`: CI holt
+    nur den Commit des PR (`actions/checkout` ohne `fetch-depth`), `main` fehlt dort. Der
+    Test hält den Stand von `main` (bcbad88) fest: Paketlisten in `dependencies` und
+    `optional-dependencies` samt Versionsgrenzen, `build-system`, SHA-256 von
+    `package.json` und `package-lock.json` der Browserprobe. Die Marker in
+    `[tool.pytest.ini_options]` (Schritt 16) zählen nicht. Strenger als
+    `test_abhaengigkeiten.py::test_pyproject_ohne_neue_abhaengigkeit` (nur Paketnamen).
+  - W84 `::test_formulare_mit_label_und_fehlerliste` und
+    `::test_tabellen_mit_caption_und_rollen` laufen in der Welt aus
+    `test_api_sprache._p2_welt` (jede Karte offen, Lauf, USt-VA mit einer von zwei
+    Freigaben, Rückfrage). Der Querschnitt in `test_api_bestand_design` nutzt die Welt der
+    Browserprobe; so sind die Tabellen „Kennziffern“ und „Zahlungen“ und das Formular
+    „Erledigen“ einer Rückfrage sicher auf der Seite. Die 422 der Zeitraumauswahl ist ein
+    GET (`/freigaben?zeitraum=quatsch`), keine POST-Antwort.
+  - W85 `::test_fehlerwege_aufgaben_ohne_500` prüft 14 Fehlerwege (404 Nummer bei GET und
+    POST, 403 Rolle, 403 „Beleg fehlt“ für den Verwalter, 409 Version alt/leer, 409 schon
+    erledigt, 422 ohne Begründung, 422 leerer Kommentar) je mit und ohne htmx, dazu 403
+    ohne CSRF-Token; danach ist der Stand der Aufgaben 1, 3 und 6 unverändert.
+- **Tests:**
+  - `test_api_p2_querschnitt.py`: 7 passed. Alle sieben waren gleich grün (Testlücken,
+    der Code stammt aus den Schritten 9–13). Mutationsnachweise, je zurückgenommen und die
+    Datei per Prüfsumme gleich:
+    - `role="alert"` der Fehlerliste entfernt → `::test_formulare_…` rot;
+    - `role="row"` im Tabellenkopf entfernt → `::test_tabellen_…` rot;
+    - `.karte-fuss .karte-aktion` `min-height:2.5rem` und `.karte-fuss .knopf` ohne
+      `width:100%` → `::test_hauptaktion_44px_regel` je rot;
+    - `_pruefe_version` übersprungen → `::test_fehlerwege_…` rot (303 statt 409). Die
+      Mutation „`_pruefe_aktiv` beim Zuweisen weg“ blieb grün: die Fachschicht
+      (`weise_zu`) lehnt die erledigte Aufgabe selbst mit 409 ab (gleichwertig);
+    - Paket `tabulate` ergänzt → `::test_keine_neue_abhaengigkeit` rot;
+    - `SCHEMA_STAND` geändert → `::test_keine_migration` rot;
+    - `protokollpfad` schreibt den Pfad statt der Vorlage → `::test_protokoll_…` rot
+      (`/aufgaben/Aufgaben-Marke` im Protokoll).
+  - `test_api_fehlerseiten.py::test_htmx_fehler_der_p2_routen_als_fragment`: grün;
+    Mutation „Fehler nie als Fragment“ (`app.py`) → rot.
+  - Prüfblock (`test_api_p2_querschnitt`, `test_api_fehlerseiten`,
+    `test_api_bestand_design`, `test_api_vorlagen`, `test_api_rechte_matrix`,
+    `test_api_vollstaendigkeit`, `test_abhaengigkeiten`, `test_betrieb_protokoll`):
+    333 passed. `ruff`, `mypy` ×3 grün (keine Änderung unter `src/`).
 
 ---
 
