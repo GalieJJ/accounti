@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Aufgaben auf dem Handy – accounti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.a{--grund:#f5f4f1;--flaeche:#ffffff;--flaeche-2:#efede8;--text:#1b1f24;--text-2:#555d66;--linie:#d6d3cc;--linie-stark:#7a8088;--akzent:#1a5a73;--akzent-text:#ffffff;--akzent-flaeche:#e3eef2;--fokus:#b35c00;--ok:#1d6b3a;--ok-flaeche:#e5f2e9;--warn:#8a5a00;--warn-flaeche:#fbf0d9;--fehler:#a8241f;--fehler-flaeche:#fbe7e5;--fehler-text:#ffffff;--info:#1f5fa8;--info-flaeche:#e6eef9;--marke-gd:#7b3fa0;--schatten:0 1px 2px rgba(27,31,36,.05),0 4px 12px rgba(27,31,36,.04)}
+.a.dunkel{--grund:#121417;--flaeche:#1a1d21;--flaeche-2:#22262b;--text:#e8eaed;--text-2:#a7aeb6;--linie:#33383f;--linie-stark:#6f7781;--akzent:#7dc3db;--akzent-text:#0e1a1f;--akzent-flaeche:#183039;--fokus:#ffb366;--ok:#7fd19b;--ok-flaeche:#16291d;--warn:#f0c46a;--warn-flaeche:#2e2614;--fehler:#ff9a92;--fehler-flaeche:#341a19;--fehler-text:#2a0d0b;--info:#8db8f0;--info-flaeche:#172436;--marke-gd:#c79ae6;--schatten:none}
+.a{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-size:16px;line-height:1.5;color:var(--text);background:var(--grund);font-variant-numeric:tabular-nums}
+.a a{color:var(--akzent);text-underline-offset:3px}
+.a button{font:inherit;cursor:pointer}
+.a button:disabled{cursor:not-allowed}
+.a input,.a select,.a textarea{font:inherit;color:var(--text)}
+.a :focus-visible{outline:3px solid var(--fokus);outline-offset:2px}
+.a .nw{white-space:nowrap}
+.a td{padding:11px 12px;vertical-align:top}
+.a th{padding:10px 12px;text-align:left;font-weight:600}
+.a summary{cursor:pointer}
+.a code{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:14px}
+</style>
+</helmet>
+<div class="a {{theme}}" style="width: 390px; height: 844px; display: flex; flex-direction: column; overflow: hidden">
+
+<header style="flex: none; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 8px 0 12px; background: var(--flaeche); border-bottom: 1px solid var(--linie)">
+<a href="Handy-Mehr.dc.html" aria-label="Zurück zu Mehr" style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -8px; color: var(--text-2)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></a>
+<h1 style="margin: 0; flex: 1 1 auto; font-size: 18px; font-weight: 600">Meine Aufgaben <span style="color: var(--text-2); font-weight: 400">3</span></h1>
+<a href="Handy-Mehr.dc.html" aria-label="Mein Konto" style="display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; text-decoration: none"><span style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--akzent-flaeche); color: var(--akzent); font-size: 13px; font-weight: 600">JH</span></a>
+</header>
+
+<main style="flex: 1 1 auto; overflow: hidden; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+<div role="group" aria-label="Filter" style="display: flex; gap: 6px; overflow: hidden">
+<a href="#mich" aria-current="true" class="nw" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 999px; background: var(--akzent); color: var(--akzent-text); font-weight: 600; text-decoration: none">Meine 3</a>
+<a href="#ueber" class="nw" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--linie-stark); border-radius: 999px; color: var(--text); text-decoration: none">Überfällig 1</a>
+<a href="#alle" class="nw" style="display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border: 1px solid var(--linie-stark); border-radius: 999px; color: var(--text); text-decoration: none">Alle 4</a>
+</div>
+
+<article aria-labelledby="t1" style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; border-left: 4px solid var(--fehler)">
+<div style="display: flex; justify-content: space-between; gap: 8px; align-items: center"><span class="nw" style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--fehler-flaeche); color: var(--fehler); font-size: 13px; font-weight: 600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4M12 17h.01"></path></svg>überfällig</span><span style="font-size: 14px; color: var(--text-2)">fällig 25.10.</span></div>
+<h2 id="t1" style="margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3">Beleg fehlt – Amazon, 89,00 €</h2>
+<div style="font-size: 14px; color: var(--text-2)">Umsatz 23.10. · Geschäftskonto · an mich</div>
+<div style="padding: 8px 10px; border-radius: 8px; background: var(--info-flaeche); font-size: 14px"><strong style="font-weight: 600">Erika Muster:</strong> Bitte die Rechnung aus dem Amazon-Konto laden und in paperless ablegen.</div>
+<a href="Handy-Belege.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600; text-decoration: none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>Beleg fotografieren</a>
+</article>
+
+<article aria-labelledby="t2" style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px">
+<div style="display: flex; justify-content: space-between; gap: 8px; align-items: center"><span class="nw" style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--warn-flaeche); color: var(--warn); font-size: 13px; font-weight: 600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4M12 17h.01"></path></svg>Rückfrage · neu</span><span style="font-size: 14px; color: var(--text-2)">fällig 28.10.</span></div>
+<h2 id="t2" style="margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3">Staples 412,37 € – privat?</h2>
+<div style="padding: 8px 10px; border-radius: 8px; background: var(--info-flaeche); font-size: 14px"><strong style="font-weight: 600">Erika Muster, 08:31:</strong> War die Kaffeemaschine auf der Quittung privat?</div>
+<a href="#antworten" style="display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 6px; border: 1px solid var(--linie-stark); background: var(--flaeche); color: var(--text); font-weight: 600; text-decoration: none">Antworten</a>
+</article>
+
+<article aria-labelledby="t3" style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px">
+<div style="display: flex; justify-content: space-between; gap: 8px; align-items: center"><span class="nw" style="display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: var(--flaeche-2); color: var(--text); font-size: 13px; font-weight: 600"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle></svg>an Buchhaltung</span><span style="font-size: 14px; color: var(--text-2)">fällig 30.10.</span></div>
+<h2 id="t3" style="margin: 0; font-size: 17px; font-weight: 600; line-height: 1.3">Hotel Adler: Steuersätze aufteilen</h2>
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px"><span style="font-size: 14px; color: var(--text-2)">236,00 € · 7 % und 19 %</span><a href="#zuweisen" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Mir zuweisen</a></div>
+</article>
+</main>
+
+<nav aria-label="Bereiche" style="flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 64px; background: var(--flaeche); border-top: 1px solid var(--linie)">
+<a href="Handy-Uebersicht.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text-2); font-size: 12px; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h14V9.5"></path></svg>Übersicht</a>
+<a href="Handy-Pruefen.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text-2); font-size: 12px; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11 3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>Prüfen 12</a>
+<a href="Handy-Belege.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text-2); font-size: 12px; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>Belege 3</a>
+<a href="Handy-Freigaben.dc.html" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--text-2); font-size: 12px; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>Freigaben 2</a>
+<a href="Handy-Mehr.dc.html" aria-current="page" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--akzent); font-size: 12px; font-weight: 600; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"></path></svg>Mehr</a>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dunkel":{"editor":"boolean","default":false,"section":"Darstellung"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.dunkel ? 'dunkel' : '' };
+  }
+}
+</script>
+</body>
+</html>

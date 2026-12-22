@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Freigaben – accounti</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.a{--grund:#f5f4f1;--flaeche:#ffffff;--flaeche-2:#efede8;--text:#1b1f24;--text-2:#555d66;--linie:#d6d3cc;--linie-stark:#7a8088;--akzent:#1a5a73;--akzent-text:#ffffff;--akzent-flaeche:#e3eef2;--fokus:#b35c00;--ok:#1d6b3a;--ok-flaeche:#e5f2e9;--warn:#8a5a00;--warn-flaeche:#fbf0d9;--fehler:#a8241f;--fehler-flaeche:#fbe7e5;--fehler-text:#ffffff;--info:#1f5fa8;--info-flaeche:#e6eef9;--marke-gd:#7b3fa0;--schatten:0 1px 2px rgba(27,31,36,.05),0 4px 12px rgba(27,31,36,.04)}
+.a.dunkel{--grund:#121417;--flaeche:#1a1d21;--flaeche-2:#22262b;--text:#e8eaed;--text-2:#a7aeb6;--linie:#33383f;--linie-stark:#6f7781;--akzent:#7dc3db;--akzent-text:#0e1a1f;--akzent-flaeche:#183039;--fokus:#ffb366;--ok:#7fd19b;--ok-flaeche:#16291d;--warn:#f0c46a;--warn-flaeche:#2e2614;--fehler:#ff9a92;--fehler-flaeche:#341a19;--fehler-text:#2a0d0b;--info:#8db8f0;--info-flaeche:#172436;--marke-gd:#c79ae6;--schatten:none}
+.a{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;font-size:16px;line-height:1.5;color:var(--text);background:var(--grund);font-variant-numeric:tabular-nums}
+.a a{color:var(--akzent);text-underline-offset:3px}
+.a button{font:inherit;cursor:pointer}
+.a button:disabled{cursor:not-allowed}
+.a input,.a select,.a textarea{font:inherit;color:var(--text)}
+.a :focus-visible{outline:3px solid var(--fokus);outline-offset:2px}
+.a .nw{white-space:nowrap}
+.a td{padding:11px 12px;vertical-align:top}
+.a th{padding:10px 12px;text-align:left;font-weight:600}
+.a summary{cursor:pointer}
+.a code{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:14px}
+</style>
+</helmet>
+<div class="a {{theme}}" style="position: relative; min-height: 100vh; display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 0 24px; background: var(--flaeche); border-bottom: 1px solid var(--linie); flex-wrap: wrap">
+<a href="Main.dc.html" style="font-size: 19px; font-weight: 600; color: var(--text); text-decoration: none">accounti</a>
+<button type="button" style="display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px 0 6px; border: 1px solid var(--linie); border-radius: 8px; background: var(--flaeche); color: var(--text)"><span style="display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: var(--marke-gd); color: var(--flaeche); font-size: 11px; font-weight: 600">GD</span><span style="font-weight: 600">Galerie Demo GmbH</span></button>
+<div style="flex: 1 1 auto"></div>
+<a href="#hilfe" style="color: var(--text-2); text-decoration: none">Hilfe</a>
+<span style="display: inline-flex; align-items: center; gap: 8px"><span style="display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--akzent-flaeche); color: var(--akzent); font-size: 13px; font-weight: 600">JH</span>Jan Hansen</span>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1 1 auto">
+<nav aria-label="Bereiche" style="flex: 1 1 232px; padding: 20px 12px; border-right: 1px solid var(--linie); display: flex; flex-direction: column; gap: 2px">
+<a href="Main.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Übersicht</a>
+<a href="Pruefen-Liste.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Prüfen<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--akzent); color: var(--akzent-text); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">12</span></a>
+<a href="Belege-paperless.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Belege<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">3</span></a>
+<a href="Bank-Umsaetze.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Bank &amp; Zahlungen<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">1</span></a>
+<a href="Rechnungen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Rechnungen &amp; Kontakte</a>
+<a href="Buchungen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Buchungen</a>
+<a href="Anlagen.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Anlagen</a>
+<a href="Steuern-UStVA.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Steuern<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">1</span></a>
+<a href="Auswertungen-BWA.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Auswertungen</a>
+<div aria-hidden="true" style="height: 1px; margin: 12px 12px; background: var(--linie)"></div>
+<a href="Aufgaben.dc.html" aria-current="page" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; background: var(--akzent-flaeche); color: var(--akzent); font-weight: 600; text-decoration: none">Aufgaben<span style="margin-left: auto; min-width: 28px; padding: 0 8px; border-radius: 11px; background: var(--flaeche); color: var(--akzent); font-size: 13px; font-weight: 600; line-height: 22px; text-align: center">4</span></a>
+<a href="Einstellungen-Firma.dc.html" style="display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none">Einstellungen</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 28px 40px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 600; line-height: 1.25">Aufgaben</h1>
+<p style="margin: 0; color: var(--text-2)">Was auf eine Entscheidung wartet. Erst ansehen, dann freigeben; freigegeben wird genau der angezeigte Stand.</p>
+</div>
+<span style="font-size: 14px; color: var(--text-2)">Jan Hansen · Rollen Verwaltung, Buchhaltung, Freigabe</span>
+</div>
+<nav aria-label="Ansicht" style="display: flex; gap: 4px; border-bottom: 1px solid var(--linie); flex-wrap: wrap">
+<a href="Aufgaben.dc.html" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; color: var(--text-2); text-decoration: none">Aufgaben &amp; Rückfragen <span style="padding: 0 8px; border-radius: 11px; background: var(--flaeche-2); color: var(--text-2); font-size: 13px; font-weight: 600; line-height: 22px">4</span></a>
+<a href="Freigaben.dc.html" aria-current="page" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; margin-bottom: -1px; border-bottom: 3px solid var(--akzent); color: var(--text); font-weight: 600; text-decoration: none">Freigaben <span style="padding: 0 8px; border-radius: 11px; background: var(--akzent); color: var(--akzent-text); font-size: 13px; font-weight: 600; line-height: 22px">{{offenZahl}}</span></a>
+</nav>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr)); gap: 24px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="sl-h" style="display: flex; flex-direction: column; gap: 10px">
+<h2 id="sl-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">Zahlungsläufe <span style="color: var(--text-2); font-weight: 400">1</span></h2>
+<article aria-labelledby="lauf-h" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; box-shadow: var(--schatten)">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div><h3 id="lauf-h" style="margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3">Zahlungslauf 2026-14</h3>
+<div style="color: var(--text-2)">4 Zahlungen · Ausführung Mi., 28.10.2026 · angelegt von Erika Muster am 26.10., 09:12</div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><div class="nw" style="font-size: 24px; font-weight: 600">3.212,40 €</div><span class="nw" style="display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: {{lauf.flaeche}}; color: {{lauf.farbe}}; font-size: 13px; font-weight: 600">{{lauf.zeichen}} {{lauf.stand}}</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 15px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg><span>Prüfung: keine Befunde · 1 IBAN-Abweichung geklärt (Rahmenbau Peters KG)</span></div>
+<details style="border-top: 1px solid var(--linie); padding-top: 4px">
+<summary style="display: flex; align-items: center; min-height: 44px; font-weight: 600">Zahlungen ansehen (4)</summary>
+<div style="position: relative; overflow-x: auto; padding-bottom: 6px">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px">
+<caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Zahlungen im Zahlungslauf 2026-14</caption>
+<thead><tr style="font-size: 14px; color: var(--text-2)"><th scope="col" style="padding-left: 0">Empfänger</th><th scope="col">IBAN</th><th scope="col">Zweck</th><th scope="col" style="text-align: right; padding-right: 0">Betrag</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid var(--linie)"><td style="padding-left: 0">Hahnemühle FineArt GmbH</td><td class="nw">DE84 2605 0001 0004 4718 20</td><td>RE 2026-5102 abzgl. 2 % Skonto 24,59 €</td><td class="nw" style="text-align: right; padding-right: 0">1.204,90 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td style="padding-left: 0">Rahmenbau Peters KG</td><td class="nw">DE08 2005 0550 1238 8770 01</td><td>RE 4471-26</td><td class="nw" style="text-align: right; padding-right: 0">952,00 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td style="padding-left: 0">Kunstspedition Nord GmbH</td><td class="nw">DE37 3005 0110 0007 7190 02</td><td>RE KS-20931</td><td class="nw" style="text-align: right; padding-right: 0">642,60 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td style="padding-left: 0">Atelier Sommer</td><td class="nw">DE90 4306 0967 1122 3344 00</td><td>Rechnung 2026-031</td><td class="nw" style="text-align: right; padding-right: 0">412,90 €</td></tr>
+</tbody>
+</table>
+</div>
+</details>
+<div style="display: {{lauf.knopf}}; flex-wrap: wrap; gap: 10px; align-items: center"><button type="button" onClick="{{oeffneLauf}}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Freigeben …</button><a href="Zahlungslauf.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Zum Zahlungslauf</a></div><div style="display: {{lauf.fertig}}"><div style="display: flex; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--ok-flaeche)"><strong style="font-weight: 600; color: var(--ok)">Freigegeben:</strong><span>Jan Hansen, 26.10.2026, 10:41. Nächster Schritt: SEPA-Datei im Zahlungslauf erzeugen.</span></div></div>
+</article>
+</section>
+<section aria-labelledby="sb-h" style="display: flex; flex-direction: column; gap: 10px">
+<h2 id="sb-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">Buchungen von Hand <span style="color: var(--text-2); font-weight: 400">1 · steht auch in Prüfen</span></h2>
+<article aria-labelledby="b1-h" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; box-shadow: var(--schatten)">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div><h3 id="b1-h" style="margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3">Abgrenzung Kfz-Versicherung 2026/27</h3>
+<div style="color: var(--text-2)">26.10.2026 · von Hand erfasst von Erika Muster · Grund: Beitrag 01.10.2026–30.09.2027, 9 von 12 Monaten betreffen 2027</div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><div class="nw" style="font-size: 24px; font-weight: 600">918,00 €</div><span class="nw" style="display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: {{b1.flaeche}}; color: {{b1.farbe}}; font-size: 13px; font-weight: 600">{{b1.zeichen}} {{b1.stand}}</span></div>
+</div>
+<dl style="margin: 0; display: grid; grid-template-columns: 9rem 1fr; gap: 4px 12px; font-size: 15px">
+<dt style="color: var(--text-2)">Soll</dt><dd style="margin: 0">Aktive Rechnungsabgrenzung (0980)</dd>
+<dt style="color: var(--text-2)">Haben</dt><dd style="margin: 0">Kfz-Versicherungen (4520)</dd>
+<dt style="color: var(--text-2)">Steuer</dt><dd style="margin: 0">keine (Versicherungsbeitrag)</dd>
+<dt style="color: var(--text-2)">Beleg</dt><dd style="margin: 0"><a href="Belege-paperless.dc.html">Beitragsrechnung Kfz-Versicherung, 1.224,00 €</a></dd>
+</dl>
+<div style="display: {{b1.knopf}}; flex-wrap: wrap; gap: 10px; align-items: center"><button type="button" onClick="{{oeffneB1}}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Freigeben …</button><a href="Pruefen-Liste.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">In Prüfen öffnen</a></div><div style="display: {{b1.fertig}}"><div style="display: flex; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--ok-flaeche)"><strong style="font-weight: 600; color: var(--ok)">Freigegeben:</strong><span>Jan Hansen, 26.10.2026. Die Buchung hat jetzt die Nummer B-0984; ändern geht nur noch per Storno.</span></div></div>
+</article>
+<p style="margin: 0; font-size: 14px; color: var(--text-2)">Vorschläge der KI gibt man in <a href="Pruefen-Liste.dc.html">Prüfen</a> frei, auch gruppenweise (12 offen).</p>
+</section>
+</div>
+<div style="display: flex; flex-direction: column; gap: 24px">
+<section aria-labelledby="su-h" style="display: flex; flex-direction: column; gap: 10px">
+<h2 id="su-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">Steuermeldungen <span style="color: var(--text-2); font-weight: 400">1</span></h2>
+<article aria-labelledby="ust-h" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; box-shadow: var(--schatten)">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div><h3 id="ust-h" style="margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3">Umsatzsteuer-Voranmeldung September 2026</h3>
+<div style="color: var(--text-2)">Frist 10.11.2026, in 15 Tagen (Dauerfristverlängerung) · vorbereitet von Erika Muster am 23.10., 16:42</div></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px"><div class="nw" style="font-size: 24px; font-weight: 600">1.284,10 € <span style="font-size: 15px; font-weight: 400; color: var(--text-2)">Zahllast (Kz 83)</span></div><span class="nw" style="display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; background: {{ust.flaeche}}; color: {{ust.farbe}}; font-size: 13px; font-weight: 600">{{ust.zeichen}} {{ust.stand}}</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; font-size: 15px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg><span>Plausibilitätsprüfung: keine Befunde (9 Regeln)</span></div>
+<details style="border-top: 1px solid var(--linie); padding-top: 4px">
+<summary style="display: flex; align-items: center; min-height: 44px; font-weight: 600">Kennziffern ansehen</summary>
+<div style="position: relative; overflow-x: auto; padding-bottom: 6px">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px">
+<caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Kennziffern der Voranmeldung September 2026</caption>
+<thead><tr style="font-size: 14px; color: var(--text-2)"><th scope="col" style="padding-left: 0">Kz</th><th scope="col">Bezeichnung</th><th scope="col" style="text-align: right">Bemessungsgrundlage</th><th scope="col" style="text-align: right; padding-right: 0">Steuer</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 81</td><td>Steuerpflichtige Umsätze 19 %</td><td class="nw" style="text-align: right">14.820 €</td><td class="nw" style="text-align: right; padding-right: 0">2.815,80 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 86</td><td>Steuerpflichtige Umsätze 7 %</td><td class="nw" style="text-align: right">1.240 €</td><td class="nw" style="text-align: right; padding-right: 0">86,80 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 41</td><td>Innergemeinschaftliche Lieferungen</td><td class="nw" style="text-align: right">3.450 €</td><td class="nw" style="text-align: right; padding-right: 0">–</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 21</td><td>Nicht steuerbare sonstige Leistungen (§ 18b)</td><td class="nw" style="text-align: right">1.800 €</td><td class="nw" style="text-align: right; padding-right: 0">–</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 45</td><td>Übrige nicht steuerbare Umsätze (OSS)</td><td class="nw" style="text-align: right">2.220 €</td><td class="nw" style="text-align: right; padding-right: 0">–</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 46/47</td><td>Sonstige Leistungen nach § 13b Abs. 1</td><td class="nw" style="text-align: right">412 €</td><td class="nw" style="text-align: right; padding-right: 0">78,28 €</td></tr>
+<tr style="border-top: 1px solid var(--linie); font-weight: 600"><td class="nw" style="padding-left: 0"></td><td>Umsatzsteuer</td><td class="nw" style="text-align: right">–</td><td class="nw" style="text-align: right; padding-right: 0">2.980,88 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 66</td><td>Vorsteuer aus Rechnungen</td><td class="nw" style="text-align: right">–</td><td class="nw" style="text-align: right; padding-right: 0">1.618,50 €</td></tr>
+<tr style="border-top: 1px solid var(--linie)"><td class="nw" style="padding-left: 0">Kz 67</td><td>Vorsteuer nach § 13b</td><td class="nw" style="text-align: right">–</td><td class="nw" style="text-align: right; padding-right: 0">78,28 €</td></tr>
+<tr style="border-top: 1px solid var(--linie); font-weight: 600"><td class="nw" style="padding-left: 0">Kz 83</td><td>Verbleibende Vorauszahlung</td><td class="nw" style="text-align: right">–</td><td class="nw" style="text-align: right; padding-right: 0">1.284,10 €</td></tr>
+</tbody>
+</table>
+</div>
+</details>
+<div style="display: {{ust.knopf}}; flex-wrap: wrap; gap: 10px; align-items: center"><button type="button" onClick="{{oeffneUst}}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600">Freigeben …</button><a href="#zeitraum" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Anderer Zeitraum …</a><a href="Steuern-UStVA.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">Zur Voranmeldung</a></div><div style="display: {{ust.fertig}}"><div style="display: flex; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--ok-flaeche)"><strong style="font-weight: 600; color: var(--ok)">Freigegeben:</strong><span>Jan Hansen, 26.10.2026, 10:52. Übermittelt wird in der Befehlszeile: <code>accounti ustva uebermitteln --period 2026-09</code></span></div></div>
+<p style="margin: 0; font-size: 14px; color: var(--text-2)">Die Übermittlung an ELSTER bleibt in der Befehlszeile. Im Browser wird nur freigegeben.</p>
+</article>
+</section>
+<section aria-labelledby="sw-h" style="display: flex; flex-direction: column; gap: 10px">
+<h2 id="sw-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">Wartet auf eine zweite Person <span style="color: var(--text-2); font-weight: 400">0</span></h2>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 24px; border: 1px dashed var(--linie-stark); border-radius: 10px; text-align: center">
+<div style="font-weight: 600">Nichts wartet auf andere.</div>
+<div style="font-size: 14px; color: var(--text-2)">Was man selbst angelegt oder schon freigegeben hat, steht hier, bis eine andere Person mit Freigaberecht entscheidet.</div>
+</div>
+</section>
+</div>
+</div>
+</main>
+</div>
+<sc-if value="{{dialogOffen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; display: flex; justify-content: center; align-items: flex-start; padding: 140px 24px 24px">
+<div aria-hidden="true" style="position: absolute; inset: 0; background: var(--linie-stark); opacity: 0.55"></div>
+<div role="dialog" aria-modal="true" aria-labelledby="dlg-h" style="position: relative; width: 100%; max-width: 34rem; display: flex; flex-direction: column; gap: 16px; padding: 24px; background: var(--flaeche); border: 1px solid var(--linie-stark); border-radius: 12px; box-shadow: var(--schatten)">
+<h2 id="dlg-h" style="margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25">{{dlg.titel}}</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: 10rem 1fr; gap: 6px 12px">
+<sc-for list="{{dlgZeilen}}" as="z" hint-placeholder-count="4">
+<dt style="color: var(--text-2)">{{z.k}}</dt><dd style="margin: 0; font-weight: 600">{{z.v}}</dd>
+</sc-for>
+</dl>
+<p style="margin: 0; font-size: 15px">{{dlg.hinweis}}</p>
+<sc-if value="{{dlgGesehen}}" hint-placeholder-val="{{ false }}">
+<label style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px"><input type="checkbox" checked style="width: 20px; height: 20px">Kennziffern und Prüfergebnis gesehen</label>
+</sc-if>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="dlg-code" style="font-weight: 600">Einmalcode aus der Authenticator-App</label><input id="dlg-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="min-height: 48px; max-width: 12rem; padding: 0 14px; border: 1px solid var(--linie-stark); border-radius: 6px; background: var(--flaeche); font-size: 20px; letter-spacing: 0.2em"><span style="font-size: 14px; color: var(--text-2)">6 Ziffern. Jeder Vorgang braucht einen frischen Code.</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button type="button" onClick="{{bestaetigen}}" style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 6px; background: var(--akzent); color: var(--akzent-text); font-weight: 600; min-height: 48px">{{dlg.knopf}}</button>
+<button type="button" onClick="{{schliessen}}" style="min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--akzent); font-weight: 600">Abbrechen</button>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"dunkel":{"editor":"boolean","default":false,"section":"Darstellung"},"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { dialog: '', frei: {} };
+  }
+  renderVals() {
+    const s = this.state;
+    const f = s.frei;
+    const karte = (key, offenText) => ({
+      knopf: f[key] ? 'none' : 'flex',
+      fertig: f[key] ? 'block' : 'none',
+      stand: f[key] ? 'freigegeben' : offenText,
+      zeichen: f[key] ? '✓' : '!',
+      farbe: f[key] ? 'var(--ok)' : 'var(--warn)',
+      flaeche: f[key] ? 'var(--ok-flaeche)' : 'var(--warn-flaeche)'
+    });
+    const dialoge = {
+      lauf: { titel: 'Zahlungslauf 2026-14 freigeben', knopf: 'Zahlungslauf freigeben',
+        hinweis: 'Freigegeben wird genau dieser Stand (Prüfsumme 7c2e … 41a0). Hat sich seit dem Öffnen eine Zahlung geändert, kommt eine Meldung und es entsteht keine Freigabe.',
+        zeilen: [{ k: 'Zahlungen', v: '4' }, { k: 'Summe', v: '3.212,40 €' }, { k: 'Ausführung', v: '28.10.2026' }, { k: 'Angelegt von', v: 'Erika Muster' }, { k: 'Prüfung', v: 'keine Befunde' }] },
+      ust: { titel: 'Voranmeldung September 2026 freigeben', knopf: 'Voranmeldung freigeben',
+        hinweis: 'Prüfsumme 3f9c 81d2 … a71e. Ändert sich danach eine Buchung im September, passt sie nicht mehr und die Freigabe verfällt. Übermittelt wird anschließend in der Befehlszeile.',
+        zeilen: [{ k: 'Zahllast (Kz 83)', v: '1.284,10 €' }, { k: 'Frist', v: '10.11.2026' }, { k: 'Vorbereitet von', v: 'Erika Muster' }, { k: 'Prüfung', v: 'keine Befunde' }] },
+      b1: { titel: 'Buchung freigeben', knopf: 'Buchung freigeben',
+        hinweis: 'Erst mit der Freigabe bekommt die Buchung ihre Nummer. Danach lässt sie sich nur per Storno ändern.',
+        zeilen: [{ k: 'Buchung', v: 'Aktive Rechnungsabgrenzung (0980) an Kfz-Versicherungen (4520)' }, { k: 'Betrag', v: '918,00 €' }, { k: 'Erfasst von', v: 'Erika Muster' }, { k: 'Beleg', v: 'Beitragsrechnung, 1.224,00 €' }] }
+    };
+    const d = dialoge[s.dialog] || dialoge.lauf;
+    const offen = ['lauf', 'ust'].filter((k) => !f[k]).length;
+    return {
+      theme: this.props.dunkel ? 'dunkel' : '',
+      lauf: karte('lauf', 'wartet auf Freigabe'),
+      ust: karte('ust', 'wartet auf Freigabe'),
+      b1: karte('b1', 'zur Prüfung'),
+      offenZahl: String(offen),
+      dialogOffen: s.dialog !== '',
+      dlg: { titel: d.titel, knopf: d.knopf, hinweis: d.hinweis },
+      dlgZeilen: d.zeilen,
+      dlgGesehen: s.dialog === 'ust',
+      oeffneLauf: () => this.setState({ dialog: 'lauf' }),
+      oeffneUst: () => this.setState({ dialog: 'ust' }),
+      oeffneB1: () => this.setState({ dialog: 'b1' }),
+      schliessen: () => this.setState({ dialog: '' }),
+      bestaetigen: () => this.setState({ dialog: '', frei: { ...f, [s.dialog]: true } })
+    };
+  }
+}
+</script>
+</body>
+</html>
