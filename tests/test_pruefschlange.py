@@ -1064,3 +1064,38 @@ def test_anzahl_offen_zaehlt_ohne_die_rueckfragen_zu_laden(make_session, monkeyp
     monkeypatch.setattr(pruefschlange, "lade_aufgaben", verboten)
     with make_session() as s:
         assert anzahl_offen(s) == erwartet == 2
+
+
+# --- P2 Schritt 6: älteste offene Buchung (D2, Karte „Buchungen prüfen“) -------------
+
+
+def test_aelteste_offen_ohne_zurueckgestellte(make_session):
+    """Gleiche Bedingungen wie ``anzahl_offen``: zur Prüfung, ohne die
+    zurückgestellten (offene Rückfrage); geprüfte zählen nicht."""
+    from accounti.buchung.pruefschlange import aelteste_offen, anzahl_offen
+
+    (a, c), b = _drei(make_session)
+    with make_session() as s:
+        assert aelteste_offen(s) == date(2026, 8, 1)
+        zurueckstellen(s, b.id, "Wofür war das?", "jan")
+        s.commit()
+    with make_session() as s:
+        # die geprüfte Buchung vom 02.08. zählt nicht
+        assert aelteste_offen(s) == date(2026, 8, 3)
+        assert anzahl_offen(s) == 2
+
+
+def test_aelteste_offen_leer_none(make_session):
+    from accounti.buchung.pruefschlange import aelteste_offen
+
+    with make_session() as s:
+        assert aelteste_offen(s) is None
+    a = buchung(tag=date(2026, 8, 3))
+    anlegen(
+        make_session, a, buchung(tag=date(2026, 8, 1), status=BuchungStatus.GEPRUEFT)
+    )
+    with make_session() as s:
+        zurueckstellen(s, a.id, "Beleg?", "jan")
+        s.commit()
+    with make_session() as s:
+        assert aelteste_offen(s) is None

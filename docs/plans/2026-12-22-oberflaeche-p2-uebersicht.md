@@ -1585,22 +1585,22 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 6 — Stand eines Zahlungslaufs, älteste Buchung zur Prüfung
 
-- [ ] *Tests* `tests/test_zahlung_freigabe.py` (erweitert):
+- [x] *Tests* `tests/test_zahlung_freigabe.py` (erweitert):
   - `::test_stand_der_freigabe_ohne_freigabe`
   - `::test_stand_der_freigabe_erste_person_wartet_auf_zweite`
   - `::test_stand_der_freigabe_neuer_inhalt_zaehlt_neu`
   - `::test_stand_der_freigabe_nennt_ersteller`
   - `::test_stand_der_freigaben_fuer_eine_protokollabfrage` (T12) — drei Läufe, das Protokoll
     in einer Abfrage, Ergebnis gleich `stand_der_freigabe` je Lauf
-- [ ] *Tests* `tests/test_pruefschlange.py` (erweitert):
+- [x] *Tests* `tests/test_pruefschlange.py` (erweitert):
   - `::test_aelteste_offen_ohne_zurueckgestellte` — gleiche Bedingungen wie `anzahl_offen`
   - `::test_aelteste_offen_leer_none`
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `zahlung/freigabe.py`: `LaufStand`, `stand_der_freigabe`, `stand_der_freigaben_fuer`
     (D10); `db/repo_zahlung.py`: `lade_protokolle(lauf_ids)`.
   - `buchung/pruefschlange.py`: `aelteste_offen` neben `anzahl_offen` (:307), die Bedingungen
     als gemeinsame Hilfsfunktion.
-- [ ] Prüfblock; `mypy src/`. Commit „Oberfläche P2: Stand eines Zahlungslaufs, älteste offene
+- [x] Prüfblock; `mypy src/`. Commit „Oberfläche P2: Stand eines Zahlungslaufs, älteste offene
   Buchung“.
 
 ### Schritt 7 — Fachmodul `uebersicht` und CLI `accounti uebersicht` (A12–A20, AK9–AK14)
@@ -2877,6 +2877,41 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
     `test_cli_zm`, `test_cli_rechte_freigaben`, `test_cli_elster`): 172 passed;
     `test_api_web_nachpruefung`, `test_api_einstellungsstand`, `test_integrationen_lauf`:
     94 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 6
+
+- **Gebaut:**
+  - `zahlung/freigabe.py`: `LaufStand`, `stand_der_freigabe`, `stand_der_freigaben_fuer`
+    (D10). Gemeinsam mit `_freigaben_fuer` nutzen sie die reine Hilfe `_personen`
+    (Freigaben genau dieses Inhalts, in der Reihenfolge des Protokolls, jede Person
+    einmal). `fehlt_zweite` = `vier_augen` und Lauf im Entwurf und mindestens eine
+    Person.
+  - `db/repo_zahlung.py`: `lade_protokolle` (eine Abfrage mit `IN`, je Lauf nach `nr`
+    sortiert); `lade_protokoll` und `lade_protokolle` teilen `_protokolleintrag`.
+  - `buchung/pruefschlange.py`: `aelteste_offen` (`MIN(datum)`); die Bedingungen von
+    `anzahl_offen` stehen in `_offen()` und gelten für beide.
+- **Abweichungen:**
+  - W16: Die Schnittstelle nannte `lade_protokolle(session, lauf_ids: Collection[int]) ->
+    dict[int, list[Protokolleintrag]]`. Im Code heißt das Modell `LaufProtokoll`, und das
+    Protokoll verweist über `lauf_id` (UUID) auf den Lauf. Deshalb
+    `lade_protokolle(session, lauf_ids: Collection[UUID]) -> dict[UUID,
+    list[LaufProtokoll]]`; `stand_der_freigaben_fuer` gibt wie geplant `dict[int,
+    LaufStand]` je Laufnummer zurück. Ohne Läufe wird nichts abgefragt (`{}`).
+  - W17: `fehlt_zweite` nur im Entwurf: Ein freigegebener Lauf (auch einer, der vor dem
+    Einschalten von `vier_augen` mit einer Person freigegeben wurde) wartet auf niemanden.
+- **Tests:**
+  - `test_zahlung_freigabe.py`: 16 passed, davon 5 neu. Rot zuerst mit `ImportError`,
+    dann gegen ein Gerüst (leerer `LaufStand`, `{}`) im Verhalten: 3 von 5 rot (die beiden
+    ohne Freigabe sind beim Gerüst zufällig richtig). Der Protokoll-Test zählt die
+    Abfragen auf `zahlungslauf_protokoll` (genau eine für drei Läufe).
+  - `test_pruefschlange.py`: 50 passed, 1 übersprungen (PostgreSQL), davon 2 neu. Rot
+    gegen das Gerüst `return None`: 1 von 2 (der leere Fall ist beim Gerüst richtig).
+  - Mutanten rot: ohne Entwurfs-Bedingung (2), ohne Inhaltsvergleich (1), ohne Ausschluss
+    der zurückgestellten (2), Protokoll absteigend sortiert (1).
+  - Prüfblock (`test_zahlung_freigabe`, `test_pruefschlange`, `test_cli_zahlung`,
+    `test_opos_zahlungslauf`, `test_zahlung_pruefung`, `_sepa`, `_datei`,
+    `test_api_pruefen`, `test_api_navigation`): 194 passed, 1 übersprungen.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

@@ -21,6 +21,8 @@ import hashlib
 import json
 import os
 import sys
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 
 from sqlalchemy.orm import Session
@@ -36,6 +38,7 @@ from accounti.db.repo_zahlung import (
     lade_laeufe,
     lade_lauf,
     lade_protokoll,
+    lade_protokolle,
     naechste_laufnummer,
     protokolliere,
     setze_zahlungssperre,
@@ -325,11 +328,66 @@ def pruefe(
     return pruefe_lauf(session, lade_lauf(session, lauf_nr), einstellungen, heute)
 
 
+def _personen(protokoll: Iterable[LaufProtokoll], inhalt: str) -> tuple[str, ...]:
+    """Wer genau diesen Inhalt (Freigabe-Hash) freigegeben hat — in der Reihenfolge
+    des Protokolls, jede Person einmal."""
+    personen: dict[str, None] = {}
+    for e in protokoll:
+        if e.aktion == "freigabe" and inhalt in e.text:
+            personen.setdefault(e.person)
+    return tuple(personen)
+
+
 def _freigaben_fuer(session: Session, lauf: Zahlungslauf, inhalt: str) -> set[str]:
+    return set(_personen(lade_protokoll(session, lauf.id), inhalt))
+
+
+@dataclass(frozen=True)
+class LaufStand:
+    """Stand der Freigabe eines Laufs (P2 D10): wer den **aktuellen** Inhalt
+    freigegeben hat, ob mit ``vier_augen`` die zweite Person fehlt, wer ihn angelegt
+    hat (``ersteller_ausgeschlossen``)."""
+
+    personen: tuple[str, ...]
+    fehlt_zweite: bool
+    ersteller: str
+
+
+def _lauf_stand(
+    lauf: Zahlungslauf,
+    protokoll: Iterable[LaufProtokoll],
+    einstellungen: ZahlungEinstellungen,
+) -> LaufStand:
+    personen = _personen(protokoll, freigabe_hash(lauf))
+    fehlt_zweite = (
+        einstellungen.vier_augen
+        and lauf.status is LaufStatus.ENTWURF
+        and bool(personen)
+    )
+    return LaufStand(personen, fehlt_zweite, lauf.erstellt_von)
+
+
+def stand_der_freigabe(
+    session: Session, lauf: Zahlungslauf, einstellungen: ZahlungEinstellungen
+) -> LaufStand:
+    """Stand der Freigabe eines Laufs — eine Freigabe zählt nur für den Inhalt, den
+    sie gesehen hat (``freigabe_hash``)."""
+    return _lauf_stand(lauf, lade_protokoll(session, lauf.id), einstellungen)
+
+
+def stand_der_freigaben_fuer(
+    session: Session,
+    laeufe: Sequence[Zahlungslauf],
+    einstellungen: ZahlungEinstellungen,
+) -> dict[int, LaufStand]:
+    """``stand_der_freigabe`` für mehrere Läufe (Übersicht, ``/freigaben``), je
+    Laufnummer — das Protokoll aller Läufe in **einer** Abfrage (P2 T12)."""
+    if not laeufe:
+        return {}
+    protokolle = lade_protokolle(session, [lauf.id for lauf in laeufe])
     return {
-        e.person
-        for e in lade_protokoll(session, lauf.id)
-        if e.aktion == "freigabe" and inhalt in e.text
+        lauf.nr: _lauf_stand(lauf, protokolle.get(lauf.id, []), einstellungen)
+        for lauf in laeufe
     }
 
 
