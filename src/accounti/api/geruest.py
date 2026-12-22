@@ -264,13 +264,18 @@ def brotkrumen(
     punkte: Sequence[Navigationspunkt], rechte: Collection[Recht], pfad: str
 ) -> tuple[tuple[str, str | None], ...]:
     """Unterhalb eines Bereichs (Pfad beginnt mit dem Pfad des Bereichs und „/“) der
-    Bereich als erster Eintrag; den Seitentitel hängt ``basis.html`` an (A7)."""
+    Bereich als erster Eintrag; den Seitentitel hängt ``basis.html`` an (A7). Liegt
+    schon die erste Seite eines Bereichs unter seinem Wurzelpfad (``/steuern/fristen``,
+    Plan P2, D13), trägt auch sie die Kette „Steuern › Fristen“."""
     gewaehlt = bereichspunkte(punkte, rechte)
     treffer = aktiver_punkt([p for p in punkte if p.erlaubt(rechte)], pfad)
     if treffer is None or treffer.bereich not in gewaehlt:
         return ()
     bereich = gewaehlt[treffer.bereich]
-    if bereich.pfad == "/" or not pfad.startswith(bereich.pfad.rstrip("/") + "/"):
+    erste_seite_darunter = pfad == bereich.pfad and bereich.pfad.strip("/").count("/")
+    if bereich.pfad == "/" or not (
+        erste_seite_darunter or pfad.startswith(bereich.pfad.rstrip("/") + "/")
+    ):
         return ()
     return ((bereich.titel, bereich.pfad),)
 

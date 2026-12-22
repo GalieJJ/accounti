@@ -233,6 +233,7 @@ a.kennzahl-wert{color:inherit}
 .tabelle:not(.tabelle-kompakt) tr{padding:var(--a-3) var(--a-4)}
 .tabelle:not(.tabelle-kompakt) td{display:grid;grid-template-columns:minmax(6rem, 40%) minmax(0, 1fr);gap:var(--a-3);padding:var(--a-1) 0;text-align:left;overflow-wrap:anywhere}
 .tabelle:not(.tabelle-kompakt) td::before{content:attr(data-label);content:attr(data-label) / "";color:var(--text-2)}
+.tabelle:not(.tabelle-kompakt) tbody th{display:block;padding:var(--a-1) 0}
 .tabelle-sortierbar:not(.tabelle-kompakt) thead{position:static;width:auto;height:auto;clip-path:none}
 .tabelle-sortierbar:not(.tabelle-kompakt) thead tr{display:flex;flex-wrap:wrap;gap:0 var(--a-4);padding:var(--a-1) var(--a-4)}
 }

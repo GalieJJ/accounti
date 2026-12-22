@@ -1785,7 +1785,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 10 — Seite `/steuern/fristen` (A120, AK64, AK46, AK54)
 
-- [ ] *Tests* `tests/test_api_fristen.py` (neu; `webwelt` mit Uhr 01.12.2026, Elster-Abschnitt
+- [x] *Tests* `tests/test_api_fristen.py` (neu; `webwelt` mit Uhr 01.12.2026, Elster-Abschnitt
   mit Dauerfrist 2026 und Periodenwert 2027 „quartal“ in der Einstellungen-Datenbank):
   - `::test_ak64_seite_gleich_cli`: Art, Zeitraum, Datum, Stand aus dem HTML (`th scope="row"`
     und Zellen mit `data-label`) gleich `accounti fristen --monate 12 --ab 2026-12-01 --json`;
@@ -1800,7 +1800,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_betrachter_liest_ohne_knopf`
   - `::test_ein_h1_und_brotkrumen` (AK46)
   - `::test_fragment_mit_hx_request` (A115)
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `api/seiten/steuern.py`: `GET /steuern/fristen` mit `erfordert(Recht.LESEN)`.
     `fristwerte` und `fristenliste` laufen über `run_in_threadpool` (der Stand ist gebunden,
     `api/einstellungsstand.py:1–16`); `heute = dienste.uhr().date()`.
@@ -1808,7 +1808,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     Monate“), Kartenform unter 64rem, `status(…)`, Filter `zeitraum` (D28), `FRISTART_TEXT`
     (D28), Meldezeile ohne Meldeweg (D6b) und Fußtext.
   - Listen nachtragen: `LEERE_LISTEN["/steuern/fristen"]`.
-- [ ] Prüfblock mit `tests/test_api_fristen.py tests/test_api_bestand_design.py
+- [x] Prüfblock mit `tests/test_api_fristen.py tests/test_api_bestand_design.py
   tests/test_api_vollstaendigkeit.py`. Commit „Oberfläche P2: Fristenliste /steuern/fristen“.
 
 ### Schritt 11 — `/aufgaben` mit Filtern, Detail und Aktionen (A10, AK62)
@@ -3177,6 +3177,67 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
   `test_cli_ustva` +3, `test_elster_vier_augen` +1, `test_uebersicht` +2 (1 erweitert),
   `test_elster_ustva` +1.
 - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 10
+
+- **Gebaut:**
+  - `api/seiten/steuern.py`: `GET /steuern/fristen` mit `erfordert(Recht.LESEN)` und
+    `gesellschaft_db`; `lade_fristen(s, pfad, heute)` (Geschichte, `fristwerte` über
+    `jahre_im_fenster`, `fristenliste` mit `uebersicht.karten.MONATE`) im Threadpool,
+    `heute = dienste.uhr().date()`. `ohne_meldeweg(eintraege)` nach W13 (Meldearten, bei
+    denen kein Eintrag `meldeweg` hat). Dazu `FRISTART_TEXT`, `GRUND_TEXT` (Samstag,
+    Sonntag), `STAND_TEXT` (Pille und Wort je Meldestand) und `MELDEZEILE` (USt-VA nach
+    D6b, Sondervorauszahlung entsprechend).
+  - Vorlage `steuern_fristen.html`: Seitenkopf mit Satz (GD 3.8), Meldezeilen (D6b), Tabelle
+    „Steuerfristen der nächsten 12 Monate“ mit Zeilenkopf (`th scope="row"`: Art und
+    Zeitraum), Datum (`<time>`, Nebenzeile „gesetzlich 10.04. · Samstag“), Resttage
+    (überfällig = Pille `fehler` + „seit n Tagen“, heute = Pille `warn`, sonst „in n
+    Tagen“, D3), Stand (Pille; mit Ziel als Link auf `/freigaben#ustva-…`; Berichtigung als
+    zweite Pille; „freigegeben von …“ bei „1 von 2“), Fußtext; leer: Satz und Link
+    `/hilfe/steuern#fristen`.
+  - Filter `zeitraum` (`api/vorlagen.py`, über `i18n.monat`, „%(quartal)s. Quartal
+    %(jahr)s“) und `datum_kurz` (`i18n.datum_kurz`: DE „10.04.“, EN ISO).
+  - `geruest.brotkrumen`: auch die erste Seite eines Bereichs, die unter seinem Wurzelpfad
+    liegt, trägt die Kette (W37).
+  - CSS: Zeilenkopf in der Kartenform (`tbody th` als Block), 76 Byte; `accounti.css`
+    38 249 Byte (Budget 40 960).
+  - `i18n/en.yaml`: 28 Einträge; der Platzhaltertext aus Schritt 9 entfällt.
+- **Abweichungen:**
+  - W37 (D13, AK46) `brotkrumen()` lieferte für `/steuern/fristen` nichts: Der Pfad des
+    Bereichs ist die Seite selbst, „unterhalb“ hieß bisher „Pfad beginnt mit Bereich + /“.
+    Liegt der Pfad des Bereichs selbst unter einem Wurzelpfad (mehr als ein Abschnitt), trägt
+    nun auch diese erste Seite die Kette „Steuern › Fristen“ (Steuern verlinkt auf
+    `/steuern/fristen`, bis P16 weitere Steuerseiten bringt). Andere Bereiche (`/pruefen`,
+    `/freigaben`, `/aufgaben`, `/`) bleiben ohne Kette (Test
+    `test_api_geruest.py::test_brotkrumen_unterhalb_eines_bereichs` grün).
+  - W38 (AK54) `LEERE_LISTEN["/steuern/fristen"]` bleibt leer: Mit leerer Datenbank ist die
+    Fristenliste **nicht** leer (Voranmeldung standardmäßig monatlich, die künftigen
+    Fristen stehen immer da). Der leere Zustand kommt nur ohne USt-Pflicht vor, die es als
+    Wert noch nicht gibt (P5/P16). `::test_leer_ein_satz_und_ein_link` prüft ihn mit einer
+    leeren Fristenliste (Satz, ein Link, ohne `role`, Sprungziel `#fristen` in der Hilfe).
+  - W39 (D28) Die Zuordnungen stehen in `api/seiten/steuern.py` (dem Modul der Route aus
+    Schritt 9), nicht in einem neuen `api/seiten/fristen.py`. Die Kurzformen (`USt-VA`,
+    `ZM`, `OSS`, `Sondervorauszahlung`) stehen mit im Katalog, für die Karten in Schritt 12.
+    Die Tabelle nennt in jeder Zeile die Langform (GD 3.8: Spalte Art); „USt-VA“ statt
+    „Umsatzsteuer-Voranmeldung“ ab der zweiten Zeile wäre in der Kartenform je Karte
+    missverständlich.
+  - W40 (AK52) Der Zeilenkopf trägt `role="rowheader"`. Der Querschnitt
+    `test_api_bestand_design.py::test_jede_tabelle_mit_caption_und_rollen` verlangte für jedes
+    `th` `columnheader`; er prüft jetzt `th scope="row"` auf `rowheader` (umgestellt, nicht
+    gelockert: jedes `th` braucht weiter seine Rolle).
+  - W41 Resttage ohne Stufe in der Vergangenheit (übermittelt, mit laufender Berichtigung)
+    zeigen „vor n Tagen“ ohne Pille — ohne Meldeweg und nach der Abgabe ist das nicht
+    „überfällig“ (D6b, W3).
+- **Tests:**
+  - `test_api_fristen.py` (11, neu): die zehn aus dem Plan und `::test_heute_faellig_warn`
+    (D3). Rot vor der Umsetzung: 11 failed, im Verhalten (keine Tabelle, keine Kette,
+    Platzhalter statt Satz).
+  - Umgestellt: `test_api_bestand_design.py::test_jede_tabelle_mit_caption_und_rollen` (W40).
+  - Prüfblock (`test_api_fristen`, `test_api_bestand_design`, `test_api_vollstaendigkeit`)
+    mit `test_api_geruest`, `test_i18n_katalog`, `test_design_token`, `test_cli_fristen`:
+    211 passed. Nachbarn `test_api_navigation`, `test_komponenten`, `test_api_rechte_matrix`,
+    `test_i18n`: 103 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 

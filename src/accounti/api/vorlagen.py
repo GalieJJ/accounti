@@ -7,7 +7,8 @@ Zählern, ``api.geruest``), ``navigation`` (nur die Punkte, die die Rolle darf),
 Browser → ``server.sprache``); sie gilt während des Renderns als
 ``i18n.aktive_sprache`` und wird danach zurückgesetzt. Übersetzt wird mit
 ``{{ _("…") }}`` (``jinja2.ext.i18n``, Newstyle: Platzhalter werden escaped); Filter
-``betrag``, ``datum``, ``euro``, ``prozent``, ``monat`` formatieren je Sprache,
+``betrag``, ``datum``, ``datum_kurz``, ``euro``, ``prozent``, ``monat`` und ``zeitraum``
+formatieren je Sprache,
 ``uebersetzt`` übersetzt eine ``i18n.Text``-Meldung, ``bezeichnung`` zeigt einen
 Statuswert (Enum) lesbar.
 """
@@ -165,6 +166,25 @@ def _uebersetzt(wert: object, sprache: str | None = None) -> str:
     return i18n.uebersetze(wert, sprache)
 
 
+def zeitraum(wert: object, sprache: str | None = None) -> str:
+    """Meldezeitraum lesbar (Plan P2, D28; GD O9): ``2026-09`` → „September 2026“,
+    ``2026-Q3`` → „3. Quartal 2026“, ``2026`` → „2026“; Unverständliches bleibt."""
+    from accounti.steuer.zeitraum import Zeitraum, ZeitraumError
+
+    try:
+        z = Zeitraum.lies(str(wert))
+    except ZeitraumError:
+        return str(wert)
+    if z.monat is not None:
+        return f"{i18n.monat(z.monat, sprache)} {z.jahr}"
+    if z.quartal is not None:
+        vorlage = i18n.gettext(N_("%(quartal)s. Quartal %(jahr)s"), sprache)
+        return vorlage % {"quartal": z.quartal, "jahr": z.jahr}
+    return str(z.jahr)
+
+
+UMGEBUNG.filters["zeitraum"] = _filter(zeitraum)
+UMGEBUNG.filters["datum_kurz"] = _filter(i18n.datum_kurz)
 UMGEBUNG.filters["uebersetzt"] = _filter(_uebersetzt)
 UMGEBUNG.filters["bezeichnung"] = _filter(bezeichnung)
 UMGEBUNG.filters["prozent_ganz"] = _filter(

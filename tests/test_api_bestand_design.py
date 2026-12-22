@@ -255,7 +255,9 @@ def test_jede_tabelle_mit_caption_und_rollen(probe, alle, vorlage):
         assert t.attrs.get("role") == "table", (vorlage, t.attrs)
     for e in baum.elemente:
         if e.tag in rollen and e.in_tag("table") is not None:
-            assert e.attrs.get("role") == rollen[e.tag], (vorlage, e.tag, e.attrs)
+            # Zeilenkopf (``th scope="row"``, Plan P2, Schritt 10: Fristenliste)
+            soll = "rowheader" if e.attrs.get("scope") == "row" else rollen[e.tag]
+            assert e.attrs.get("role") == soll, (vorlage, e.tag, e.attrs)
         if e.tag in ("thead", "tbody", "tfoot"):
             assert e.attrs.get("role") == "rowgroup", (vorlage, e.tag)
 

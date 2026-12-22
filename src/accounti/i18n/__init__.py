@@ -198,6 +198,13 @@ def datum(wert: date | None, sprache: str | None = None) -> str:
     return wert.isoformat()[:10] if _sprache(sprache) == "en" else f"{wert:%d.%m.%Y}"
 
 
+def datum_kurz(wert: date | None, sprache: str | None = None) -> str:
+    """Ohne Jahr, wenn es daneben steht: DE ``10.04.``, EN wie ``datum`` (ISO)."""
+    if wert is None:
+        return LEER
+    return datum(wert, sprache) if _sprache(sprache) == "en" else f"{wert:%d.%m.}"
+
+
 def prozent(
     wert: Decimal | float | None, sprache: str | None = None, stellen: int = 1
 ) -> str:
