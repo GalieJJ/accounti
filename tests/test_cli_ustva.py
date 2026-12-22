@@ -4,6 +4,7 @@ import json
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
 from typer.testing import CliRunner
 
 from accounti.cli import app
@@ -622,3 +623,64 @@ def test_freigeben_mit_gesehen_abweichend_exit_1_ohne_code(tmp_path, monkeypatch
     r = runner.invoke(app, ["ustva", "freigeben", "--gesehen", werte_hash, *basis])
     assert r.exit_code == 0, r.output
     assert [f.freigegeben_von for f in _freigaben(url)] == ["chef"]
+
+
+@pytest.mark.parametrize("gesehen", ["0" * 64, ""])
+def test_freigeben_ohne_benutzer_mit_gesehen_abweichend(tmp_path, gesehen):
+    """Prüfung B, B3: Ohne eingerichtete Benutzer läuft keine Probe (``vorab``) — das
+    Versprechen von ``--gesehen`` hält dann nur die Freigabe selbst: weichen die Werte
+    ab (oder ist der Hash leer), Exit 1, nichts geschrieben."""
+    url, konfig = umgebung(tmp_path)
+    r = runner.invoke(
+        app,
+        ["ustva", "freigeben", "--von", "Erika", "--gesehen", gesehen]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert r.exit_code == 1, r.output
+    assert "geändert" in text(r)
+    assert _freigaben(url) == []
+
+
+def test_freigeben_werte_aendern_sich_nach_der_probe(tmp_path, monkeypatch):
+    """Prüfung B, B3: Mit Benutzern prüft die Probe vor dem Einmalcode — ändern sich
+    die Werte danach (Spätbuchung zwischen Probe und Freigabe), gibt die Freigabe sie
+    trotzdem nicht frei: Exit 1, nichts geschrieben."""
+    import accounti.auth.cli as auth_cli
+    from accounti.models.auth import Rolle
+    from tests.auth_hilfe import billige_hashes, lege_person_an, setze_schluessel
+
+    billige_hashes(monkeypatch)
+    setze_schluessel(monkeypatch)
+    monkeypatch.setenv("ACCOUNTI_KONFIG", str(tmp_path / "fehlt.yaml"))
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_EINMALCODE"):
+        monkeypatch.delenv(name, raising=False)
+    url, konfig = umgebung(tmp_path)
+    werte_hash = _werte_hash(url, konfig)
+    engine, make_session = session_factory(url)
+    with make_session() as s:
+        chef = lege_person_an(s, "chef", Rolle.FREIGEBER, jetzt=datetime.now())
+    engine.dispose()
+    monkeypatch.setenv("ACCOUNTI_EINMALCODE", chef.codes.pop())
+    echt = auth_cli.befehlsrecht_oder_ende
+    geprueft: list[bool] = []
+
+    def mit_spaetbuchung(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        benutzer = echt(*args, **kwargs)  # Probe und Einmalcode
+        geprueft.append(True)
+        engine, make_session = session_factory(url)
+        with make_session() as s:
+            speichere_buchung(s, buchung("4930", "70001", "10.00", 9, "1.90"))
+            s.commit()
+        engine.dispose()
+        return benutzer
+
+    monkeypatch.setattr(auth_cli, "befehlsrecht_oder_ende", mit_spaetbuchung)
+    r = runner.invoke(
+        app,
+        ["ustva", "freigeben", "--von", "chef", "--gesehen", werte_hash]
+        + ["--period", "2026-08", "--db", url, "--config", konfig],
+    )
+    assert geprueft == [True]
+    assert r.exit_code == 1, r.output
+    assert "geändert" in text(r)
+    assert _freigaben(url) == []

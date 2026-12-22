@@ -824,6 +824,21 @@ def test_gib_frei_mit_gesehen_abweichend_schreibt_nichts(db, vier_augen):
         assert len(lade_freigaben(s)) == 1
 
 
+def test_gib_frei_mit_leerem_gesehen_schreibt_nichts(db):
+    """Prüfung B, B3: Ein leerer Hash (``--gesehen ""``, etwa aus einem leeren
+    jq-Ergebnis) ist kein „nicht geprüft“ — er passt zu keinen Werten, nichts wird
+    geschrieben."""
+    from accounti.elster.freigabe import InhaltGeaendertError
+
+    make_session, einstellungen, _ = db
+    with make_session() as s:
+        v = vorbereiten(s, einstellungen)
+        with pytest.raises(InhaltGeaendertError, match="geändert"):
+            gib_frei(s, v, "anna", jetzt=JETZT, vier_augen=False, gesehen="")
+        s.commit()
+        assert lade_freigaben(s) == []
+
+
 def test_speichere_hinweise_unveraendert(db, tmp_path):
     """Die Umbenennung der Hinweisliste (``hinweise_gesehen``) ändert die
     gespeicherten ``hinweise`` nicht: alle Befunde außer Fehlern als
