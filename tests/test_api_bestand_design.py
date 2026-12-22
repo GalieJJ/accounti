@@ -51,7 +51,7 @@ UMGESTELLT: list[str] = [
 CODESEITEN = {"/anmelden", "/freigaben", "/buchungen/{buchung_id:uuid}"}
 HAUPTAKTION = {
     "/anmelden": ["Anmelden"],
-    "/freigaben": ["Freigeben", "Werte freigeben"],
+    "/freigaben": ["Zahlungslauf freigeben", "Voranmeldung freigeben"],  # P2 S. 13
     "/pruefen/{buchung_id:uuid}": ["Freigeben"],
     "/buchungen/{buchung_id:uuid}": ["Korrigieren"],
 }

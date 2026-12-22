@@ -1,42 +1,124 @@
-{#- Freigaben (Plan P1, Schritt 12, Optik von „Handy-Freigaben“): je Zahlungslauf eine
-    Karte mit Summe, Angaben, Zahlungstabelle und Formular mit Codefeld; die USt-VA mit
-    Zeitraum und Codefeld. Aufklapper und Werte der USt-VA bringt P2 (A126). -#}
+{#- Freigaben für unterwegs (Plan P2, Schritt 13, D22; A126, AK101, A125; Leinwand
+    „Handy-Freigaben“): je Zahlungslauf eine Karte mit Angaben, zugeklappten Zahlungen,
+    Prüfsumme, Codefeld und Knopf; je bereiter USt-VA eine Karte — die ersten zwei mit
+    Werten (Kennziffern zugeklappt, Befunde, Werte-Hash), weitere als Zeilen mit Link
+    ``?zeitraum=``; die Dauerfrist als Hinweis mit Befehl; „Freigegeben, noch nicht
+    übermittelt“ (nicht gezählt); „Anderer Zeitraum …“ zum Wählen statt Tippen. -#}
 {% extends "basis.html" %}
 {% block titel %}{{ _("Freigaben") }}{% endblock %}
 {% block inhalt %}
 {% import "_komponenten.html" as k with context %}
+{%- set d = seite_daten -%}
+{%- macro frist(e) -%}
+<time datetime="{{ e.frist.faellig_am.isoformat() }}">{{ e.frist.faellig_am | datum }}</time> · {% if e.stufe.name == "UEBERFAELLIG" %}{{ k.status("fehler", _("überfällig")) }} {{ ngettext("seit %(num)s Tag", "seit %(num)s Tagen", -e.resttage) }}{% elif e.stufe.name == "HEUTE" %}{{ k.status("warn", _("heute fällig")) }}{% elif e.resttage < 0 %}{{ ngettext("vor %(num)s Tag", "vor %(num)s Tagen", -e.resttage) }}{% else %}{{ ngettext("in %(num)s Tag", "in %(num)s Tagen", e.resttage) }}{% endif %}
+{%- endmacro -%}
+{%- macro stand(m) -%}
+{%- if m.wartet -%}{{ _("wartet auf eine zweite Person (freigegeben von %(personen)s)", personen=m.wartet) }}
+{%- else -%}{%- set art, wort = stand_text[(m.eintrag.stand if m.eintrag else m.info.stand).value] -%}{{ k.status(art, _(wort)) }}{% if m.info.berichtigung %} {% set b_art, b_wort = stand_text[m.info.berichtigung.value] %}{{ k.status(b_art, _("Berichtigung: %(stand)s", stand=_(b_wort))) }}{% endif %}
+{%- endif -%}
+{%- endmacro -%}
+{%- macro ustva_titel(m) -%}{{ _("Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=m.zeitraum | zeitraum) }}{%- endmacro -%}
+{#- Werte, Befunde und Formular einer Karte mit Werten (bereit, gewählt, „Werte geändert“) -#}
+{%- macro mit_werten(m, befunde=true, freigabe=true) -%}
+{% if befunde %}{% for art, wort, text in m.befunde %}{{ k.meldezeile(art, text, wort=_(wort)) }}{% endfor %}{% endif %}
+{% call k.aufklapper(_("Kennziffern ansehen"), art="karte") %}
+{% call k.tabelle(_("Kennziffern %(zeitraum)s", zeitraum=m.zeitraum | zeitraum), [Spalte(_("Kz")), Spalte(_("Bezeichnung")), Spalte(_("Wert"), zahl=true)], in_karte=true) %}
+{% for kz, bezeichnung, wert in m.kennziffern %}{% call k.zeile() %}{% call k.zelle(_("Kz")) %}{{ kz }}{% endcall %}{% call k.zelle(_("Bezeichnung")) %}<span lang="de">{{ bezeichnung }}</span>{% endcall %}{% call k.zelle(_("Wert"), zahl=true) %}{{ wert | betrag }}{% endcall %}{% endcall %}{% endfor %}
+{% endcall %}
+<p class="neben">{{ _("Prüfsumme der Werte:") }} <code class="werte-hash">{{ m.werte_hash }}</code></p>
+{% endcall %}
+{% if m.formular %}
+<p class="neben">{{ _("Freigegeben werden genau diese Werte (Prüfsumme %(kurz)s). Ändert sich bis zum Absenden eine Buchung, kommt eine Meldung und es entsteht keine Freigabe. Übermittelt wird danach in der Befehlszeile.", kurz=kurz(m.werte_hash)) }}</p>
+<form method="post" action="/freigaben/ustva" class="formular freigabe">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="zeitraum" value="{{ m.zeitraum }}">
+  <input type="hidden" name="werte_hash" value="{{ m.werte_hash }}">
+  {% if mit_einmalcode %}{{ k.codefeld(code_variante, wechsel_href=code_wechsel, id="einmalcode-ustva-" ~ m.zeitraum, attribute={"required": true}) }}{% endif %}
+  <div class="knopfreihe">{{ k.knopf(_("Voranmeldung freigeben")) }}</div>
+</form>
+{% elif freigabe and not darf_steuer %}
+{% call k.hinweis("info") %}{{ _("Nur lesbar — freigeben dürfen Personen mit dem Recht „%(recht)s“.", recht=_(recht_steuer)) }}{% endcall %}
+{% endif %}
+{%- endmacro -%}
 <div class="seite">
 <div class="seitenkopf"><h1>{{ _("Freigaben") }}</h1></div>
+{% if d.zeitraum_fehler %}{{ k.fehlerliste([("zeitraum", d.zeitraum_fehler)]) }}{% endif %}
 <section class="abschnitt" aria-labelledby="laeufe-titel">
-<h2 class="etikett" id="laeufe-titel">{{ _("Zahlungsläufe im Entwurf") }}</h2>
-{% for lauf in laeufe %}
-{% call k.karte(_("Zahlungslauf %(nr)s", nr=lauf.nr), summe=lauf.summe, ebene=3) %}
-{% call k.angaben() %}{% call k.angabe(_("Ausführung")) %}{{ lauf.ausfuehrung | datum }}{% endcall %}{% call k.angabe(_("Zahlungen")) %}{{ lauf.zahlungen | length }}{% endcall %}{% call k.angabe(_("Angelegt von")) %}{{ lauf.erstellt_von }}{% endcall %}{% endcall %}
+<h2 class="etikett" id="laeufe-titel">{{ _("Zahlungsläufe") }}</h2>
+{% for l in d.laeufe %}{% set lauf = l.lauf %}
+{% call k.karte(_("Zahlungslauf %(nr)s", nr=lauf.nr), summe=lauf.summe, ebene=3, id="lauf-" ~ lauf.nr) %}
+{% call k.angaben() %}{% call k.angabe(_("Ausführung")) %}{{ lauf.ausfuehrung | datum }}{% endcall %}{% call k.angabe(_("Zahlungen")) %}{{ lauf.zahlungen | length }}{% endcall %}{% call k.angabe(_("Angelegt von")) %}{{ lauf.erstellt_von }}{% endcall %}{% call k.angabe(_("Stand")) %}{% if l.ersteller_ich %}{{ _("angelegt von Ihnen – freigeben muss eine andere Person") }}{% elif l.stand and l.stand.fehlt_zweite and l.stand.personen %}{{ _("wartet auf eine zweite Person (freigegeben von %(personen)s)", personen=l.stand.personen[0]) }}{% else %}{{ k.status("neutral", _("offen")) }}{% endif %}{% endcall %}{% endcall %}
+{% call k.aufklapper(_("Zahlungen ansehen"), art="karte") %}
 {% call k.tabelle(_("Zahlungen in Lauf %(nr)s — freigegeben wird genau dieser Inhalt", nr=lauf.nr), [Spalte(_("Empfänger")), Spalte("IBAN"), Spalte(_("Betrag"), zahl=true), Spalte(_("Verwendungszweck"))], in_karte=true) %}
 {% for z in lauf.zahlungen %}{% call k.zeile() %}{% call k.zelle(_("Empfänger")) %}{{ z.empfaenger }}{% endcall %}{% call k.zelle("IBAN") %}<span class="iban">{{ z.iban | iban }}</span>{% endcall %}{% call k.zelle(_("Betrag"), zahl=true) %}{{ k.betrag(z.betrag) }}{% endcall %}{% call k.zelle(_("Verwendungszweck")) %}{{ z.verwendungszweck }}{% endcall %}{% endcall %}{% endfor %}
 {% endcall %}
-{% if darf_zahlung %}
+{% endcall %}
+{% if l.formular %}
+<p class="neben">{{ _("Freigegeben wird genau dieser Stand (Prüfsumme %(kurz)s). Hat sich seit dem Öffnen eine Zahlung geändert, kommt eine Meldung und es entsteht keine Freigabe.", kurz=kurz(l.inhalt)) }}</p>
 <form method="post" action="/freigaben/zahlungslauf/{{ lauf.nr }}" class="formular freigabe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="freigabe_hash" value="{{ inhalt[lauf.nr] }}">
+  <input type="hidden" name="freigabe_hash" value="{{ l.inhalt }}">
   {% if mit_einmalcode %}{{ k.codefeld(code_variante, wechsel_href=code_wechsel, id="einmalcode-lauf-" ~ lauf.nr, attribute={"required": true}) }}{% endif %}
-  <div class="knopfreihe">{{ k.knopf(_("Freigeben")) }}</div>
+  <div class="knopfreihe">{{ k.knopf(_("Zahlungslauf freigeben")) }}</div>
 </form>
+{% elif not darf_zahlung %}
+{% call k.hinweis("info") %}{{ _("Nur lesbar — freigeben dürfen Personen mit dem Recht „%(recht)s“.", recht=_(recht_zahlung)) }}{% endcall %}
 {% endif %}
 {% endcall %}
 {% else %}
 {{ k.leer(_("Kein Zahlungslauf wartet auf Freigabe."), aktion_text=_("So entsteht ein Zahlungslauf"), aktion_href="/hilfe/freigaben#zahlungslauf") }}
 {% endfor %}
 </section>
-{% if darf_steuer %}
 <section class="abschnitt" aria-labelledby="ustva-titel">
 <h2 class="etikett" id="ustva-titel">{{ _("Umsatzsteuer-Voranmeldung") }}</h2>
-<form method="post" action="/freigaben/ustva" class="formular freigabe">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  {{ k.feld("zeitraum", _("Zeitraum"), hilfe=_("Monat (2026-09) oder Quartal (2026-Q3)"), breite="mittel", attribute={"required": true}) }}
-  {% if mit_einmalcode %}{{ k.codefeld(code_variante, wechsel_href=code_wechsel, id="einmalcode-ustva", attribute={"required": true}) }}{% endif %}
-  <div class="knopfreihe">{{ k.knopf(_("Werte freigeben")) }}</div>
+{% for m in d.karten %}
+{% call k.karte(ustva_titel(m), summe=m.v.voranmeldung.kz83, ebene=3, id="ustva-" ~ m.zeitraum) %}
+{% call k.angaben() %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% call k.angabe(_("Stand")) %}{{ stand(m) }}{% endcall %}{% endcall %}
+{% if m.erste_abweichend %}<p class="neben">{{ _("laut Freigabe vom %(datum)s von %(person)s: Zahllast %(betrag)s", datum=m.info.freigabe_am.date() | datum, person=m.wartet, betrag=m.info.zahllast | betrag_anzeige) }}</p>{% endif %}
+{{ mit_werten(m) }}
+{% endcall %}
+{% endfor %}
+{% if d.zeilen %}
+<ul class="karte-liste">
+{% for m in d.zeilen %}<li id="ustva-{{ m.zeitraum }}"><span>{{ ustva_titel(m) }}{% if m.eintrag %} · {{ frist(m.eintrag) }}{% endif %} · {{ stand(m) }}<br><a class="karte-aktion" href="/freigaben?zeitraum={{ m.zeitraum }}#ustva-{{ m.zeitraum }}">{{ _("Ansehen und freigeben") if darf_steuer else _("Ansehen") }}</a></span></li>{% endfor %}
+</ul>
+{% endif %}
+{% if not d.karten and not d.zeilen %}
+{{ k.leer(_("Keine Voranmeldung wartet auf Freigabe."), aktion_text=_("Fristen ansehen"), aktion_href="/steuern/fristen") }}
+{% endif %}
+{% call k.aufklapper(_("Anderer Zeitraum …"), offen=d.zeitraum_fehler is not none) %}
+<form method="get" action="/freigaben" class="formular">
+  {{ k.auswahl("zeitraum", _("Voranmeldungszeitraum"), d.zur_wahl, gewaehlt=d.gewaehlt, hilfe=_("die letzten 24 Monate; die Werte stehen danach als erste Karte da"), fehler=d.zeitraum_fehler) }}
+  <div class="knopfreihe">{{ k.knopf(_("Anzeigen"), art="sekundaer") }}</div>
 </form>
+{% endcall %}
+</section>
+{% if d.dauerfrist %}
+<section class="abschnitt" aria-labelledby="hinweise-titel">
+<h2 class="etikett" id="hinweise-titel">{{ _("Hinweise") }}</h2>
+<ul class="karte-liste">
+{% for m in d.dauerfrist %}<li id="dauerfrist-{{ m.zeitraum }}"><span>{{ _("Dauerfristverlängerung %(zeitraum)s", zeitraum=m.zeitraum) }}{% if m.eintrag %} · {{ frist(m.eintrag) }}{% endif %} · {{ stand(m) }}<br><span class="neben">{{ _("freigeben in der Befehlszeile:") }} <code>accounti ustva dauerfrist --jahr {{ m.zeitraum }} --freigeben</code></span></span></li>{% endfor %}
+</ul>
+</section>
+{% endif %}
+{% if d.freigegeben %}
+<section class="abschnitt" aria-labelledby="freigegeben-titel">
+<h2 class="etikett" id="freigegeben-titel">{{ _("Freigegeben, noch nicht übermittelt") }}</h2>
+{% for m in d.freigegeben %}
+{%- set dauer = m.eintrag is not none and m.eintrag.frist.art == "Sondervorauszahlung" -%}
+{% call k.karte(_("Dauerfristverlängerung %(zeitraum)s", zeitraum=m.zeitraum) if dauer else ustva_titel(m), ebene=3, id=("dauerfrist-" if dauer else "ustva-") ~ m.zeitraum) %}
+{% call k.angaben() %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% if m.info.freigabe_am and not dauer %}{% call k.angabe(_("Zahllast laut Freigabe vom %(datum)s", datum=m.info.freigabe_am.date() | datum)) %}{{ m.info.zahllast | betrag_anzeige }}{% endcall %}{% endif %}{% call k.angabe(_("Freigegeben von")) %}{{ m.info.personen | join(", ") }}{% endcall %}{% endcall %}
+{% if dauer %}
+<p class="neben">{{ _("übermitteln in der Befehlszeile:") }} <code>accounti ustva dauerfrist --jahr {{ m.zeitraum }} --uebermitteln</code></p>
+{% elif m.veraltet %}
+{{ k.meldezeile("warn", _("Werte geändert — neu freigeben"), wort=_("Achtung:")) }}
+{{ mit_werten(m) }}
+{% else %}
+{% if m.v %}{{ mit_werten(m, befunde=false, freigabe=false) }}{% else %}<p class="neben"><a class="karte-aktion" href="/freigaben?zeitraum={{ m.zeitraum }}#ustva-{{ m.zeitraum }}">{{ _("Werte ansehen") }}</a></p>{% endif %}
+<p class="neben">{{ _("übermitteln in der Befehlszeile:") }} <code>accounti ustva uebermitteln --period {{ m.zeitraum }}</code></p>
+{% endif %}
+{% endcall %}
+{% endfor %}
 </section>
 {% endif %}
 </div>

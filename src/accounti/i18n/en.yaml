@@ -82,7 +82,6 @@ Buchungen zur Prüfung: Bookings to review
 "%(num)s Buchung":
   one: "%(num)s booking"
   other: "%(num)s bookings"
-Zahlungsläufe im Entwurf: Payment runs in draft
 Kennzahlen: Key figures
 Woher die Vorschläge kommen: Where the suggestions come from
 "accounti kontiert neue Umsätze und Belege selbst. Wo es nicht sicher genug ist, bucht es nicht, sondern legt hier einen Vorschlag ab.": "accounti assigns accounts to new transactions and documents itself. Where it is not certain enough, it does not book but leaves a suggestion here."
@@ -102,7 +101,6 @@ Freigeben: Approve
 Nr.: No.
 Ausführung: Execution
 Zahlungslauf %(nr)s: Payment run %(nr)s
-Monat (2026-09) oder Quartal (2026-Q3): Month (2026-09) or quarter (2026-Q3)
 Ergebnis der Freigabe: Approval result
 Zahlungen: Payments
 Summe: Total
@@ -114,8 +112,6 @@ Betrag: Amount
 Verwendungszweck: Payment reference
 Kein Zahlungslauf wartet auf Freigabe.: No payment run is waiting for approval.
 Umsatzsteuer-Voranmeldung: VAT return (USt-VA)
-Zeitraum: Period
-Werte freigeben: Approve figures
 Zahlungslauf %(nr)s hat sich seit der Anzeige geändert — bitte neu laden und erneut prüfen: Payment run %(nr)s has changed since it was displayed — please reload and review again
 "Zahlungslauf %(nr)s freigegeben von %(person)s: %(anzahl)s Zahlungen über %(summe)s €.": "Payment run %(nr)s approved by %(person)s: %(anzahl)s payments totalling %(summe)s €."
 Erste Freigabe von %(person)s — das Vier-Augen-Prinzip verlangt eine zweite Person.: First approval by %(person)s — the four-eyes principle requires a second person.
@@ -798,3 +794,37 @@ Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Mittwoch": "Wednesday"
 "Donnerstag": "Thursday"
 "Freitag": "Friday"
+
+# Plan P2, Schritt 13: Freigaben für unterwegs /freigaben (D9, D10, D22)
+"Zahlungsläufe": "Payment runs"
+"Zahlungen ansehen": "View payments"
+"Zahlungslauf freigeben": "Approve payment run"
+"Voranmeldung freigeben": "Approve advance return"
+"Freigegeben wird genau dieser Stand (Prüfsumme %(kurz)s). Hat sich seit dem Öffnen eine Zahlung geändert, kommt eine Meldung und es entsteht keine Freigabe.": "Exactly this state is approved (checksum %(kurz)s). If a payment has changed since you opened the page, you get a message and no approval is made."
+"Freigegeben werden genau diese Werte (Prüfsumme %(kurz)s). Ändert sich bis zum Absenden eine Buchung, kommt eine Meldung und es entsteht keine Freigabe. Übermittelt wird danach in der Befehlszeile.": "Exactly these figures are approved (checksum %(kurz)s). If a booking changes before you submit, you get a message and no approval is made. Transmission then happens in the command line."
+"Nur lesbar — freigeben dürfen Personen mit dem Recht „%(recht)s“.": "Read only — approving requires the right “%(recht)s”."
+"Frist": "Deadline"
+"laut Freigabe vom %(datum)s von %(person)s: Zahllast %(betrag)s": "according to the approval of %(datum)s by %(person)s: amount payable %(betrag)s"
+"Kennziffern ansehen": "View boxes"
+"Kennziffern %(zeitraum)s": "Boxes %(zeitraum)s"
+"Kz": "Box"
+"Wert": "Value"
+"Prüfsumme der Werte:": "Checksum of the figures:"
+"Ansehen und freigeben": "View and approve"
+"Ansehen": "View"
+"Keine Voranmeldung wartet auf Freigabe.": "No advance return is waiting for approval."
+"Fristen ansehen": "View deadlines"
+"Anderer Zeitraum …": "Other period …"
+"Voranmeldungszeitraum": "Advance return period"
+"die letzten 24 Monate; die Werte stehen danach als erste Karte da": "the last 24 months; the figures then appear as the first card"
+"Anzeigen": "Show"
+"Diesen Zeitraum gibt es hier nicht — bitte einen aus der Liste wählen": "This period is not available here — please choose one from the list"
+"freigeben in der Befehlszeile:": "approve in the command line:"
+"übermitteln in der Befehlszeile:": "transmit in the command line:"
+"Freigegeben, noch nicht übermittelt": "Approved, not yet transmitted"
+"Zahllast laut Freigabe vom %(datum)s": "Amount payable according to the approval of %(datum)s"
+"Freigegeben von": "Approved by"
+"Werte geändert — neu freigeben": "Figures changed — approve again"
+"Werte ansehen": "View figures"
+"Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich seit der Anzeige geändert — bitte neu laden und erneut prüfen": "USt-VA %(zeitraum)s has changed since it was displayed — please reload and check again"
+"Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich während der Freigabe geändert — keine Freigabe; bitte neu laden und mit neuem Code freigeben": "USt-VA %(zeitraum)s changed during the approval — no approval; please reload and approve with a new code"

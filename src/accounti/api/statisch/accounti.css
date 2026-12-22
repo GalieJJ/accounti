@@ -421,6 +421,7 @@ body.geruest{padding-bottom:0}
 .formular, .arbeitsflaeche, .arbeitsflaeche .layout-zweispaltig > section, .aktionen{display:flex;flex-direction:column;gap:var(--a-4)}
 @media not all and (min-width: 40rem) { .freigabe .knopf { width: 100%; } }
 .neben{font-size:var(--gr-3);color:var(--text-2)}
+.werte-hash{overflow-wrap:anywhere}
 .hauptzeile{font-weight:600}
 .liste-kopf{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--a-3)}
 .quelle{font-weight:600}

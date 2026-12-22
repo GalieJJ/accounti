@@ -367,7 +367,14 @@ async function bewegung(seite) {
 async function ariaTabelle(seite) {
   const t = seite.locator('main table').first();
   if ((await t.count()) === 0) return { ok: true, tabelle: false };
+  // eine zugeklappte Tabelle (Aufklapper, P2 Schritt 13) für die Messung aufklappen
+  const zu = await t.evaluate((e) => {
+    const d = e.closest('details:not([open])');
+    if (d) d.open = true;
+    return Boolean(d);
+  });
   const schnapp = await t.ariaSnapshot();
+  if (zu) await t.evaluate((e) => { e.closest('details').open = false; });
   return { ok: /- row/.test(schnapp) && /- cell/.test(schnapp), auszug: schnapp.slice(0, 160) };
 }
 

@@ -52,7 +52,11 @@ GLEICHLAUF: dict[tuple[str, str], str | Bestand | Ausnahme] = {
     ("POST", "/einstellungen/sprache"): Ausnahme("308 auf /konto/vorlieben (A87)"),
     ("POST", "/konto/vorlieben"): Ausnahme("Anzeige-Vorliebe (A87, A113)"),
     ("POST", "/freigaben/zahlungslauf/{nr}"): Bestand(PLAN_10A),
-    ("POST", "/freigaben/ustva"): Bestand(PLAN_10A),
+    # umgestellt (Plan P2, Schritt 13): eigener Gleichlauftest mit Werte-Hash
+    ("POST", "/freigaben/ustva"): (
+        "tests/test_api_freigaben_unterwegs.py::"
+        "test_gleichlauf_ustva_freigabe_browser_und_cli"
+    ),
     ("POST", "/pruefen/{buchung_id:uuid}/freigeben"): (
         "tests/test_akzeptanz_web.py::"
         "test_akzeptanz_1_unsichere_buchung_pruefen_korrigieren_freigeben"
@@ -97,7 +101,7 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/gesellschaft"): ("weiterleitung", "303 auf weiter (Standard /)"),
     ("POST", "/einstellungen/sprache"): ("weiterleitung", "308 auf /konto/vorlieben"),
     ("GET", "/"): ("fragment", "neue Seite (P2, Schritt 12): Block inhalt"),
-    ("GET", "/freigaben"): ("ganze_seite", BESTAND),
+    ("GET", "/freigaben"): ("fragment", "neue Seite (P2, Schritt 13): Block inhalt"),
     # Ergebnis als Seite (meldung.html); Fehler als Seite, mit htmx als Fragment
     ("POST", "/freigaben/zahlungslauf/{nr}"): ("ganze_seite", "Ergebnis als Seite"),
     ("POST", "/freigaben/ustva"): ("ganze_seite", "Ergebnis als Seite"),

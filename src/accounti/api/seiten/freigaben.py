@@ -7,15 +7,21 @@ wer den Lauf angelegt hat, gibt ihn nicht frei (``zahlung.ersteller_darf_freigeb
 Der Einmalcode (``auth.einmalcode_bestaetigung``) bindet jede einzelne Freigabe an
 den zweiten Faktor — eine offene Sitzung allein genügt nicht.
 
-Die Seite zeigt jede Zahlung (Empfänger, IBAN, Betrag, Verwendungszweck) und schickt
-den Freigabe-Hash des angezeigten Inhalts mit; hat sich der Entwurf bis zum Klick
-geändert, gibt es 409 statt einer Freigabe für etwas Ungesehenes.
+Die Seite für unterwegs (Plan P2, Schritt 13, D22; A126, AK101, A125): je Lauf eine
+Karte mit Angaben, zugeklappten Zahlungen, Prüfsumme und Formular; je bereiter
+Voranmeldung (Fristenliste, D6) eine Karte — die ersten zwei mit Werten aus
+``vorbereitungen`` (Vorrang ``?zeitraum=``), die übrigen als Zeilen mit Link. Beide
+Formulare schicken den Hash des angezeigten Inhalts mit (Lauf: ``freigabe_hash``,
+USt-VA: ``werte_hash``, D9); weicht er beim Absenden ab, gibt es 409 statt einer
+Freigabe für etwas Ungesehenes — vor dem Einmalcode ohne verbrauchten Code.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import date
-from typing import Annotated, Any
+from decimal import Decimal
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -42,9 +48,15 @@ from accounti.api.sitzung import (
 from accounti.api.vorlagen import Seitenfehler, seite
 from accounti.db.repo_zahlung import anzahl_laeufe, lade_laeufe, lade_lauf
 from accounti.i18n import N_, Text
-from accounti.models.auth import Recht
+from accounti.models.auth import RECHT_TEXT, Recht
 from accounti.models.zahlung import LaufStatus, Zahlungslauf
 from accounti.pruefung.person import geprueft_als
+
+if TYPE_CHECKING:
+    from accounti.elster.meldestand import MeldestandInfo
+    from accounti.elster.ustva import Vorbereitung
+    from accounti.steuer.fristenliste import Fristeintrag
+    from accounti.zahlung.freigabe import LaufStand
 
 router = APIRouter()
 ERGEBNIS = N_("Ergebnis der Freigabe")  # Titel der Seite nach einer Freigabe
@@ -104,32 +116,325 @@ NAVIGATION = [
 ]
 
 
+WAHL_MONATE = 24  # „Anderer Zeitraum …“: Voranmeldungszeiträume der letzten 24 Monate
+KARTEN_MIT_WERTEN = 2  # höchstens zwei Vorbereitungen je Seite (D22, T2)
+
+
+def kurz(wert: str) -> str:
+    """Prüfsumme gekürzt wie auf der Leinwand: „7c2e … 41a0“."""
+    return f"{wert[:4]} … {wert[-4:]}"
+
+
+@dataclass(frozen=True)
+class LaufKarte:
+    """Ein Zahlungslauf im Entwurf mit Stand (D10) und Formular ja/nein."""
+
+    lauf: Zahlungslauf
+    inhalt: str  # freigabe_hash des angezeigten Inhalts
+    stand: LaufStand | None
+    ersteller_ich: bool  # angelegt von der Person, die ihn nicht freigeben darf
+    formular: bool
+
+
+@dataclass(frozen=True)
+class Meldekarte:
+    """Eine USt-VA (bzw. Dauerfrist) auf ``/freigaben``: Eintrag der Fristenliste,
+    Meldestand und — für höchstens zwei — die Vorbereitung mit Werten."""
+
+    zeitraum: str
+    eintrag: Fristeintrag | None
+    info: MeldestandInfo
+    v: Vorbereitung | None = None
+    werte_hash: str | None = None
+    kennziffern: tuple[tuple[int, str, Decimal], ...] = ()
+    formular: bool = False
+    veraltet: bool = False  # freigegeben, aber die Werte sind jetzt andere (T4)
+    erste_abweichend: bool = False  # „1 von 2“ mit anderem Hash (F5, AK10)
+    befunde: tuple[tuple[str, str, str], ...] = field(default=())  # (art, wort, text)
+
+    @property
+    def wartet(self) -> str | None:
+        """Erste Person bei „1 von 2“ (auch als Berichtigung)."""
+        from accounti.elster.meldestand import Meldestand
+
+        eine = Meldestand.EINE_VON_ZWEI
+        if (self.info.stand is eine or self.info.berichtigung is eine) and (
+            self.info.personen
+        ):
+            return self.info.personen[0]
+        return None
+
+
+@dataclass
+class Freigabeseite:
+    laeufe: list[LaufKarte]
+    karten: list[Meldekarte]  # mit Werten, Abschnitt „Umsatzsteuer-Voranmeldung“
+    zeilen: list[Meldekarte]  # ohne Werte (Link ``?zeitraum=``)
+    dauerfrist: list[Meldekarte]  # Abschnitt „Hinweise“
+    freigegeben: list[Meldekarte]  # „Freigegeben, noch nicht übermittelt“
+    zur_wahl: list[tuple[str, Any]]
+    gewaehlt: str | None
+    zeitraum_fehler: Text | None
+
+
+class _ZeitraumText:
+    """Beschriftung einer Option, formatiert beim Rendern in der Seitensprache."""
+
+    __slots__ = ("wert",)
+
+    def __init__(self, wert: str) -> None:
+        self.wert = wert
+
+    def __str__(self) -> str:
+        from accounti.api.vorlagen import zeitraum
+
+        return zeitraum(self.wert)
+
+
+def zeitraeume_zur_wahl(heute: date, periodenwert: Any) -> list[str]:
+    """Die Voranmeldungszeiträume der letzten 24 Monate nach Periodenwert des Jahres
+    (``monat``/``quartal``), neueste zuerst — auch der laufende (D22)."""
+    from accounti.steuer.zeitraum import Zeitraum
+
+    ergebnis: list[str] = []
+    jahr, monat = heute.year, heute.month
+    for _ in range(WAHL_MONATE):
+        if periodenwert[jahr] == "quartal":
+            z = Zeitraum(jahr, quartal=(monat - 1) // 3 + 1)
+        else:
+            z = Zeitraum(jahr, monat=monat)
+        if str(z) not in ergebnis:
+            ergebnis.append(str(z))
+        jahr, monat = (jahr, monat - 1) if monat > 1 else (jahr - 1, 12)
+    return ergebnis
+
+
+def _befunde(v: Vorbereitung) -> tuple[tuple[str, str, str], ...]:
+    """Befunde als Meldezeilen: Fehler der Voranmeldung sperren (dann ohne
+    Formular), Warnungen und Hinweise der Prüfregeln sperren nie (B22)."""
+    from accounti.steuer.plausibilitaet import Schweregrad
+
+    art = {
+        Schweregrad.FEHLER: ("warn", N_("Fehler:")),
+        Schweregrad.WARNUNG: ("warn", N_("Achtung:")),
+        Schweregrad.HINWEIS: ("info", N_("Hinweis:")),
+    }
+    return tuple((*art[b.schweregrad], b.text) for b in v.befunde)
+
+
+def _kennziffern(v: Vorbereitung) -> tuple[tuple[int, str, Decimal], ...]:
+    """Kennziffern wie ``accounti ustva`` (Zeile des Formulars), mit Bezeichnung."""
+    from accounti.steuer.voranmeldung import KENNZIFFERN_2026
+
+    werte = v.voranmeldung.formularwerte()
+    return tuple(
+        (kz, KENNZIFFERN_2026[kz].bezeichnung, Decimal(werte[kz]))
+        for kz in sorted(werte, key=lambda k: KENNZIFFERN_2026[k].zeile)
+    )
+
+
+def _mit_werten(
+    karte: Meldekarte, v: Vorbereitung, person: str, darf: bool
+) -> Meldekarte:
+    """Werte, Hash und Formular: keins bei sperrendem Befund, ohne Recht und wenn die
+    Person genau diese Werte schon freigegeben hat bzw. sie freigegeben sind."""
+    from dataclasses import replace
+
+    from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+    from accounti.elster.meldestand import Meldestand
+
+    info = karte.info
+    werte_hash = inhalt_hash(ustva_inhalt(v))
+    freigegeben = Meldestand.FREIGEGEBEN in (info.stand, info.berichtigung)
+    gleich = info.freigabe_hash == werte_hash
+    erledigt = gleich and (freigegeben or person in info.personen)
+    return replace(
+        karte,
+        v=v,
+        werte_hash=werte_hash,
+        kennziffern=_kennziffern(v),
+        befunde=_befunde(v),
+        formular=darf and not v.gesperrt and not erledigt,
+        veraltet=freigegeben and not gleich,
+        erste_abweichend=(
+            karte.wartet is not None and not gleich and info.zahllast is not None
+        ),
+    )
+
+
+def lade_freigaben(
+    s: Session,
+    a: Angemeldet,
+    heute: date,
+    zeitraum_text: str | None,
+) -> Freigabeseite:
+    """Alles für ``/freigaben`` im Threadpool (D22): die Einstellung einmal
+    (``fristwerte`` samt Schalter), die Geschichte einmal je Meldeart (D7), das
+    Protokoll aller Läufe einmal (D10), höchstens zwei Vorbereitungen (D8, T2)."""
+    from accounti.elster.meldestand import meldestand
+    from accounti.elster.ustva import vorbereitungen
+    from accounti.models.elster import Meldeart
+    from accounti.steuer.fristenliste import (
+        bereite_meldungen,
+        freigegebene_meldungen,
+        fristenliste,
+        fristwerte,
+        jahre_im_fenster,
+        lade_meldegeschichten,
+    )
+    from accounti.steuer.zeitraum import Zeitraum
+    from accounti.uebersicht.karten import MONATE
+    from accounti.zahlung.freigabe import freigabe_hash, stand_der_freigaben_fuer
+    from accounti.zahlung.konfiguration import lade_zahlung
+
+    pfad = a.gesellschaft.konfiguration
+    person = a.benutzer.name
+
+    # Zahlungsläufe im Entwurf (Stand je Lauf aus einem Protokoll, D10)
+    laeufe = lade_laeufe(s, [LaufStatus.ENTWURF])
+    stand: dict[int, LaufStand] = {}
+    ausgeschlossen = False
+    if laeufe:
+        einstellungen = lade_zahlung(pfad)
+        ausgeschlossen = not einstellungen.ersteller_darf_freigeben
+        stand = stand_der_freigaben_fuer(s, laeufe, einstellungen)
+    lauf_karten = []
+    for lauf in laeufe:
+        st = stand.get(lauf.nr)
+        ich = ausgeschlossen and lauf.erstellt_von == person
+        lauf_karten.append(
+            LaufKarte(
+                lauf=lauf,
+                inhalt=freigabe_hash(lauf),
+                stand=st,
+                ersteller_ich=ich,
+                formular=a.darf(Recht.ZAHLUNG_FREIGEBEN)
+                and not ich
+                and not (st is not None and person in st.personen),
+            )
+        )
+
+    # Fristenliste: Einstellung und Geschichte je einmal (D7, D22)
+    geschichte = lade_meldegeschichten(s)
+    jahre = set(jahre_im_fenster(heute, MONATE, geschichte))
+    jahre |= set(range(heute.year - WAHL_MONATE // 12, heute.year + 1))
+    werte = fristwerte(pfad, jahre)
+    eintraege = fristenliste(s, heute, werte, monate=MONATE, geschichte=geschichte)
+    zur_wahl = zeitraeume_zur_wahl(heute, werte.voranmeldungszeitraum)
+
+    gewaehlt: str | None = None
+    zeitraum_fehler: Text | None = None
+    if zeitraum_text is not None:
+        if zeitraum_text.strip() in zur_wahl and zeitraum_text.isascii():
+            gewaehlt = zeitraum_text.strip()
+        else:
+            zeitraum_fehler = Text(
+                "Diesen Zeitraum gibt es hier nicht — bitte einen aus der Liste wählen"
+            )
+
+    def ist(e: Fristeintrag, art: str) -> bool:
+        return e.frist.art == art
+
+    bereit = bereite_meldungen(eintraege)
+    frei = freigegebene_meldungen(eintraege)
+    ustva = {e.frist.zeitraum: e for e in eintraege if ist(e, "UStVA")}
+    ustva_geschichte = geschichte[Meldeart.USTVA]
+    dauer_geschichte = geschichte[Meldeart.DAUERFRIST]
+
+    def karte(zeitraum: str, e: Fristeintrag | None, dauer: bool = False) -> Meldekarte:
+        info = meldestand(
+            dauer_geschichte if dauer else ustva_geschichte,
+            zeitraum,
+            vier_augen=werte.vier_augen,
+        )
+        return Meldekarte(zeitraum=zeitraum, eintrag=e, info=info)
+
+    # Reihenfolge der Werte: gewählt, dann bereit (nach Frist), dann freigegeben
+    frei_ustva = [e.frist.zeitraum for e in frei if ist(e, "UStVA")]
+    reihenfolge: list[str] = [gewaehlt] if gewaehlt else []
+    for z in [e.frist.zeitraum for e in bereit if ist(e, "UStVA")] + frei_ustva:
+        if z not in reihenfolge:
+            reihenfolge.append(z)
+    mit_werten = reihenfolge[:KARTEN_MIT_WERTEN]
+    ohne = {Zeitraum.lies(z) for z in mit_werten if z in frei_ustva and z != gewaehlt}
+    vorb = (
+        vorbereitungen(
+            s,
+            [Zeitraum.lies(z) for z in mit_werten],
+            pfad,
+            heute=heute,
+            ohne_pruefregeln=ohne,
+        )
+        if mit_werten
+        else {}
+    )
+    darf = a.darf(Recht.STEUER_FREIGEBEN)
+    alle = {}
+    for z in reihenfolge:
+        k = karte(z, ustva.get(z))
+        v = vorb.get(Zeitraum.lies(z))
+        alle[z] = _mit_werten(k, v, person, darf) if v is not None else k
+
+    karten = [alle[z] for z in mit_werten if z not in frei_ustva]
+    zeilen = [alle[z] for z in reihenfolge[KARTEN_MIT_WERTEN:] if z not in frei_ustva]
+    freigegeben = [alle[z] for z in reihenfolge if z in frei_ustva]
+    dauerfrist = [
+        karte(e.frist.zeitraum, e, dauer=True)
+        for e in bereit
+        if ist(e, "Sondervorauszahlung")
+    ]
+    freigegeben += [
+        karte(e.frist.zeitraum, e, dauer=True)
+        for e in frei
+        if ist(e, "Sondervorauszahlung")
+    ]
+    return Freigabeseite(
+        laeufe=lauf_karten,
+        karten=karten,
+        zeilen=zeilen,
+        dauerfrist=dauerfrist,
+        freigegeben=freigegeben,
+        zur_wahl=[(z, _ZeitraumText(z)) for z in zur_wahl],
+        gewaehlt=gewaehlt,
+        zeitraum_fehler=zeitraum_fehler,
+    )
+
+
 @router.get("/freigaben", response_class=HTMLResponse)
 async def uebersicht(
     request: Request,
     a: Annotated[Angemeldet, Depends(erfordert(Recht.LESEN))],
     s: Annotated[Session, Depends(gesellschaft_db)],
     code: str | None = None,
+    zeitraum: str | None = None,
 ) -> HTMLResponse:
-    from accounti.zahlung.freigabe import freigabe_hash
+    from accounti.api.seiten.steuern import FRISTART_TEXT, STAND_TEXT
 
+    dienste = dienste_von(request)
     variante = code_variante(code)
-    laeufe: list[Zahlungslauf] = await run_in_threadpool(
-        lade_laeufe, s, [LaufStatus.ENTWURF]
+    daten: Freigabeseite = await run_in_threadpool(
+        lade_freigaben, s, a, dienste.uhr().date(), zeitraum
     )
+    abfrage = {"zeitraum": daten.gewaehlt} if daten.gewaehlt else {}
     return await seite(
         request,
         "freigaben.html",
         {
             "titel": N_("Freigaben"),
-            "laeufe": laeufe,
-            "inhalt": {lauf.nr: freigabe_hash(lauf) for lauf in laeufe},
+            "seite_daten": daten,
             "darf_zahlung": a.darf(Recht.ZAHLUNG_FREIGEBEN),
             "darf_steuer": a.darf(Recht.STEUER_FREIGEBEN),
-            "mit_einmalcode": dienste_von(request).auth.einmalcode_bestaetigung,
+            "recht_zahlung": RECHT_TEXT[Recht.ZAHLUNG_FREIGEBEN],
+            "recht_steuer": RECHT_TEXT[Recht.STEUER_FREIGEBEN],
+            "mit_einmalcode": dienste.auth.einmalcode_bestaetigung,
             "code_variante": variante,
-            "code_wechsel": code_wechsel("/freigaben", variante),
+            "code_wechsel": code_wechsel("/freigaben", variante, **abfrage),
+            "kurz": kurz,
+            "stand_text": STAND_TEXT,
+            "fristart": FRISTART_TEXT,
         },
+        status=422 if daten.zeitraum_fehler is not None else 200,
+        teil="inhalt",
     )
 
 
@@ -195,7 +500,7 @@ def _zahlungslauf_freigeben(
             nr,
             a.benutzer.name,
             einstellungen,
-            date.today(),
+            dienste.uhr().date(),  # eine Uhr (D23)
             gesehen=gesehen,
             ersteller_ausgeschlossen=not einstellungen.ersteller_darf_freigeben,
         )
@@ -262,53 +567,78 @@ async def zahlungslauf_freigeben(
 
 
 def _ustva(
-    a: Angemeldet, s: Session, zeitraum_text: str, probe: bool = False
+    dienste: Dienste,
+    a: Angemeldet,
+    s: Session,
+    zeitraum_text: str,
+    gesehen: str,
+    probe: bool = False,
 ) -> dict[str, Any]:
     with geprueft_als(a.benutzer.name):
-        return _ustva_freigeben(a, s, zeitraum_text, probe)
+        return _ustva_freigeben(dienste, a, s, zeitraum_text, gesehen, probe)
+
+
+def _inzwischen_geaendert(zeitraum: object, nach_code: bool) -> Seitenfehler:
+    if nach_code:
+        msg = Text(
+            "Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich während der Freigabe "
+            "geändert — keine Freigabe; bitte neu laden und mit neuem Code freigeben",
+            zeitraum=str(zeitraum),
+        )
+    else:
+        msg = Text(
+            "Umsatzsteuer-Voranmeldung %(zeitraum)s hat sich seit der Anzeige "
+            "geändert — bitte neu laden und erneut prüfen",
+            zeitraum=str(zeitraum),
+        )
+    return Seitenfehler(409, msg, titel=N_("Inzwischen geändert"))
 
 
 def _ustva_freigeben(
-    a: Angemeldet, s: Session, zeitraum_text: str, probe: bool = False
+    dienste: Dienste,
+    a: Angemeldet,
+    s: Session,
+    zeitraum_text: str,
+    gesehen: str,
+    probe: bool = False,
 ) -> dict[str, Any]:
-    """Freigabe der Voranmeldung — ``probe``: Zeitraum, Werte und Befunde prüfen,
-    zurückrollen; dazu 409, wenn genau diese Werte schon offen freigegeben sind (der
-    zweite Klick eines Doppelklicks, Runde 3)."""
+    """Freigabe der Voranmeldung mit dem gesehenen Werte-Hash (D9). ``probe``: ohne
+    Prüfregeln (D8) Zeitraum, Werte, Befunde und Hash prüfen, zurückrollen — 409
+    „Inzwischen geändert“ bei anderem Hash, 409, wenn genau diese Werte schon offen
+    freigegeben sind (der zweite Klick eines Doppelklicks, Runde 3). Ohne ``probe``
+    (nach dem Code) mit Prüfregeln; ändern sich die Werte noch, 409 mit verbrauchtem
+    Code (fail-closed)."""
     from accounti.elster.freigabe import (
         FreigabeError,
+        InhaltGeaendertError,
         gib_frei,
+        inhalt_hash,
         offene_freigabe,
         stand_der_freigaben,
         ustva_inhalt,
         wirksamer_schalter,
     )
-    from accounti.elster.konfiguration import lade_elster, lade_oss
-    from accounti.elster.ustva import bereite_vor
-    from accounti.konfiguration import (
-        KonfigurationError,
-        lade_buchhaltung,
-        lade_ustid_pruefung,
-    )
+    from accounti.elster.konfiguration import lade_elster
+    from accounti.elster.ustva import lade_vorbereitung
+    from accounti.konfiguration import KonfigurationError
     from accounti.models.elster import Meldeart
     from accounti.steuer.zeitraum import Zeitraum, ZeitraumError
 
     pfad = a.gesellschaft.konfiguration
+    jetzt = dienste.uhr()  # eine Uhr (D23): Befunde und Zeitpunkt der Freigabe
     try:
         zeitraum = Zeitraum.lies(zeitraum_text)
-        einstellungen = lade_elster(pfad)
         # die Konfiguration kann den Schalter nur einschalten (Prüfung P4c sicher-1)
-        schalter = wirksamer_schalter(einstellungen.vier_augen)
-        v = bereite_vor(
-            s,
-            zeitraum,
-            buchhaltung=lade_buchhaltung(pfad),
-            einstellungen=einstellungen,
-            ustid_max_alter_tage=lade_ustid_pruefung(pfad).max_alter_tage,
-            oss_aktiv=lade_oss(pfad, zeitraum.von),  # OSS im Quartal des Zeitraums
+        schalter = wirksamer_schalter(lade_elster(pfad).vier_augen)
+        v = lade_vorbereitung(
+            s, zeitraum, pfad, heute=jetzt.date(), pruefregeln=not probe
         )
+        inhalt = ustva_inhalt(v)
         if probe:
+            if not gesehen or inhalt_hash(inhalt) != gesehen:
+                s.rollback()
+                raise _inzwischen_geaendert(zeitraum, nach_code=False)
             try:
-                inhalt = ustva_inhalt(v)
                 schon = offene_freigabe(
                     s,
                     Meldeart.USTVA,
@@ -329,14 +659,19 @@ def _ustva_freigeben(
                         person=schon.freigegeben_von,
                     ),
                 )
-        f = gib_frei(s, v, a.benutzer.name, vier_augen=schalter.an)
+        f = gib_frei(
+            s, v, a.benutzer.name, jetzt, vier_augen=schalter.an, gesehen=gesehen
+        )
         stand = stand_der_freigaben(
             s,
             Meldeart.USTVA,
             str(zeitraum),
-            ustva_inhalt(v),
+            inhalt,
             vier_augen=schalter.an,
         )
+    except InhaltGeaendertError as fehler:
+        s.rollback()
+        raise _inzwischen_geaendert(zeitraum_text, nach_code=not probe) from fehler
     except (ZeitraumError, KonfigurationError) as fehler:
         s.rollback()
         raise HTTPException(422, str(fehler)) from fehler
@@ -382,21 +717,23 @@ async def ustva_freigeben(
     dienste = dienste_von(request)
     felder = await formular(request)
     zeitraum = felder.get("zeitraum", "")
+    gesehen = felder.get("werte_hash", "")
     if not zeitraum.isascii():
         # nur ASCII-Ziffern wie bei Seite und Steuerschlüssel (``Zeitraum.lies`` läse
         # „２０２６-09“ als 2026-09) — abgewiesen vor dem Einmalcode
         raise HTTPException(
             422, Text("Zeitraum unverständlich — erwartet z.B. 2026-08, 2026-Q3")
         )
-    # Zeitraum, Werte und Befunde zur Probe (422/409 ohne verbrauchten Code), dann
-    # unter der Freigabesperre erneut, Einmalcode, Freigabe (gw-storno N3, Runde 3)
-    await run_in_threadpool(_ustva, a, s, zeitraum, True)
+    # Zeitraum, Werte, Hash und Befunde zur Probe ohne Prüfregeln (422/409 ohne
+    # verbrauchten Code), dann unter der Freigabesperre erneut, Einmalcode, Freigabe
+    # mit Prüfregeln (gw-storno N3, Runde 3; Plan P2, D8, D9)
+    await run_in_threadpool(_ustva, dienste, a, s, zeitraum, gesehen, True)
 
     def abschliessen() -> dict[str, Any]:
         with freigabesperre(a.gesellschaft.datenbank):
-            _ustva(a, s, zeitraum, True)
+            _ustva(dienste, a, s, zeitraum, gesehen, True)
             bestaetige_einmalcode(dienste, a, felder.get("einmalcode", ""))
-            return _ustva(a, s, zeitraum)
+            return _ustva(dienste, a, s, zeitraum, gesehen)
 
     werte = await run_in_threadpool(abschliessen)
     return await seite(request, "meldung.html", werte)

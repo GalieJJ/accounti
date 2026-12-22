@@ -14,7 +14,7 @@ from accounti.api.app import erstelle_app
 from accounti.api.sicherheit import Sicherheit
 from accounti.api.sitzung import Angemeldet, AngemeldetDep, erfordert
 from accounti.models.auth import Recht, Rolle
-from tests.api_hilfe import csrf, freigabe_hash, webwelt
+from tests.api_hilfe import csrf, freigabe_hash, webwelt, werte_hash
 from tests.auth_hilfe import billige_hashes
 from tests.gesellschaft_hilfe import zahlungslauf
 
@@ -166,11 +166,19 @@ def test_ueberschrift_passt_zum_fehler(welt):
         "/freigaben/zahlungslauf/1",
         data={"einmalcode": "000000", "freigabe_hash": gesehen},
     )
-    quartal = fritz.post(
+    # umgestellt (Plan P2, Schritt 13): Fachfehler ist der laufende Monat (gesperrt,
+    # „zeitraum_laufend“) mit dem Werte-Hash seiner Karte — ohne Hash hieße es
+    # „Inzwischen geändert“ (D9), und 2026-Q3 hat keine Karte (monatlich)
+    laufend = fritz.post(
         "/freigaben/ustva",
-        data={"csrf": csrf(fritz), "einmalcode": "000000", "zeitraum": "2026-Q3"},
+        data={
+            "csrf": csrf(fritz),
+            "einmalcode": "000000",
+            "zeitraum": "2026-10",
+            "werte_hash": werte_hash(fritz, "2026-10"),
+        },
     )
-    for r, status in ((falsch, 403), (ohne_csrf, 403), (quartal, 409)):
+    for r, status in ((falsch, 403), (ohne_csrf, 403), (laufend, 409)):
         assert r.status_code == status, (status, r.text[:300])
         inhalt = _inhalt(r.text)
         assert "<h1>Nicht ausgeführt</h1>" in inhalt, (status, inhalt[:400])

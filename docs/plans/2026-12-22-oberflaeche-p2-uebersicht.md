@@ -1929,7 +1929,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 13 — `/freigaben` für unterwegs (A126, AK101, A125)
 
-- [ ] *Tests* `tests/test_api_freigaben_unterwegs.py` (neu):
+- [x] *Tests* `tests/test_api_freigaben_unterwegs.py` (neu):
   - `::test_lauf_karte_mit_angaben_und_aufklapper` — Nummer, Ausführung, Anzahl, Summe,
     angelegt von, Stand; Zahlungen im `<details>`
   - `::test_ustva_karten_aus_der_fristenliste` — vorbereitete und „1 von 2“-Zeiträume, keine
@@ -1969,7 +1969,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     Befund `zeitraum_laufend`, kein Formular
   - `::test_anzahl_eintraege_gleich_zaehler` (D14) — Karten plus Listenzeilen
   - `::test_leer` (AK54, Bestand `freigaben.html:28`)
-- [ ] *Tests* (umgestellt, Plan P2, Schritt 13): POSTs auf `/freigaben/ustva` senden
+- [x] *Tests* (umgestellt, Plan P2, Schritt 13): POSTs auf `/freigaben/ustva` senden
   `werte_hash`. Neue Hilfe `werte_hash(client, zeitraum)` in `tests/api_hilfe.py`, Muster
   `freigabe_hash` :133–142. Betroffen (grep):
   - `tests/test_api_fehlerseiten.py`, `tests/test_api_htmx.py`;
@@ -1982,7 +1982,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `GLEICHLAUF[("POST", "/freigaben/ustva")]` → Testname oben statt `Bestand(PLAN_10A)`.
   - Die Regex von `freigabe_hash` (`tests/api_hilfe.py:136–141`) setzt voraus, dass
     `freigabe_hash` im Formular nach `action` steht; die neue Vorlage hält diese Reihenfolge.
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `api/seiten/freigaben.py`:
     - `uebersicht` (:72) mit `fristwerte` (einmal), `fristenliste` (Geschichte einmal je Art),
       `vorbereitungen` für höchstens zwei Zeiträume, `stand_der_freigaben_fuer` für alle Läufe,
@@ -1992,7 +1992,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
       `InhaltGeaendertError` → `Seitenfehler(409, titel="Inzwischen geändert")` (D9).
     - `date.today()` (:162) → `dienste.uhr().date()`.
   - Vorlage `freigaben.html` nach D22; Kopfkommentar :1–3 aktualisieren.
-- [ ] Prüfblock mit der neuen Datei und allen umgestellten; `mypy src/`. Commit „Oberfläche P2:
+- [x] Prüfblock mit der neuen Datei und allen umgestellten; `mypy src/`. Commit „Oberfläche P2:
   Freigaben unterwegs – Karten, Werte, Zeitraum wählen, gesehener Inhalt“.
 
 ### Schritt 14 — Hilfe und Übersetzungen (AK47, AK57, A112, A119)
@@ -3432,6 +3432,117 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
     `test_cli_uebersicht`, `test_api_navigation`, `test_api_geruest`, `test_komponenten`,
     `test_design_token`, `test_api_rechte_matrix`, `test_api_htmx`, `test_api_fehlerseiten`,
     `test_api_hilfe`): 604 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 13
+
+- **Gebaut:**
+  - `api/seiten/freigaben.py`:
+    - `GET /freigaben[?zeitraum=]` mit `teil="inhalt"`; alles in **einem**
+      `run_in_threadpool` (`lade_freigaben`): Läufe im Entwurf mit
+      `stand_der_freigaben_fuer` (ein Protokoll, D10), Geschichte je Meldeart einmal,
+      `fristwerte` einmal (Fenster plus die letzten zwei Jahre für die Auswahl),
+      `fristenliste`, `bereite_meldungen`/`freigegebene_meldungen`, höchstens zwei
+      Vorbereitungen über `vorbereitungen` (Vorrang `?zeitraum=`, dann bereit nach Frist,
+      dann freigegeben). Datenklassen `LaufKarte`, `Meldekarte`, `Freigabeseite`.
+    - `POST /freigaben/ustva` mit `werte_hash` (Pflicht): Probe ohne Prüfregeln
+      (`lade_vorbereitung(pruefregeln=False, heute=Uhr)`), Hash-Abgleich → 409 „Inzwischen
+      geändert“, `offene_freigabe` → 409; unter der Freigabesperre dieselbe Probe, Code,
+      dann `gib_frei(…, jetzt=Uhr, gesehen=werte_hash)` mit Prüfregeln;
+      `InhaltGeaendertError` nach dem Code → 409 „… neu laden und mit neuem Code
+      freigeben“ (Code verbraucht).
+    - Lauf-POST: `date.today()` → `dienste.uhr().date()` (D23).
+  - `elster/ustva.py`: `vorbereitungen(…, ohne_pruefregeln=())` — Zeiträume ohne
+    Prüfregeln (die freigegebenen, D22).
+  - `freigaben.html` neu nach D22 (Kopfkommentar neu): Abschnitte „Zahlungsläufe“,
+    „Umsatzsteuer-Voranmeldung“ (Karten mit Werten, Zeilen mit Link, „Anderer Zeitraum …“
+    als Aufklapper mit GET-Formular und `auswahl`), „Hinweise“ (Dauerfrist mit Befehl),
+    „Freigegeben, noch nicht übermittelt“. `karte` bekommt `id` (Sprungziel).
+  - CSS: `.werte-hash{overflow-wrap:anywhere}` (36 Byte; 38 285 von 40 960).
+  - `i18n/en.yaml`: 32 Einträge neu (Abschnitt „Plan P2, Schritt 13“), vier verwaiste
+    entfernt („Zahlungsläufe im Entwurf“, „Monat (2026-09) oder Quartal (2026-Q3)“,
+    „Zeitraum“, „Werte freigeben“); „Umsatzsteuer-Voranmeldung %(zeitraum)s“,
+    „Dauerfristverlängerung %(zeitraum)s“, „wartet auf eine zweite Person (freigegeben von
+    %(personen)s)“ und „angelegt von Ihnen – …“ teilt die Seite mit der Übersicht.
+- **Abweichungen:**
+  - W64 (D9, D22) Die Probe prüft den Werte-Hash **vor** den sperrenden Befunden, in der
+    Reihenfolge von `gib_frei`. Ein POST ohne bzw. mit fremdem Hash bekommt auch für einen
+    gesperrten Zeitraum 409 „Inzwischen geändert“. Darum prüft
+    `test_api_fehlerseiten::test_ueberschrift_passt_zum_fehler` den Fachfehler jetzt am
+    laufenden Monat mit dem Hash seiner Karte (statt 2026-Q3 ohne Karte), und
+    `test_api_einstellungsstand::test_datenbank_wert_wirkt_in_freigaben` nimmt für 2026-Q3
+    unter „monatlich“ den Hash aus der Fachschicht; nach der Version kommt er von der
+    Karte (und `?zeitraum=2026-Q3` war vorher 422).
+  - W65 (D22) „Werte geändert — neu freigeben“ vergleicht `MeldestandInfo.freigabe_hash`
+    der zählenden Freigabe mit dem Hash der Vorbereitung — ohne eigene Abfrage über
+    `offene_freigabe`; dasselbe entscheidet, ob die Person „genau diese Werte“ schon
+    freigegeben hat (dann kein Formular).
+  - W66 (D10) Hat die Person den Lauf angelegt und darf der Ersteller nicht freigeben,
+    steht „angelegt von Ihnen – freigeben muss eine andere Person“ als Stand und **kein**
+    Formular. `test_api_rechte_matrix::test_wer_den_lauf_anlegt_gibt_ihn_im_browser_nicht_frei`
+    prüft das und nimmt den Hash für den POST von der Seite einer anderen Person; die
+    Grenze bleibt der Server (409 „angelegt“).
+  - W67 (GD D8, Leinwand) Der Satz zur Prüfsumme zeigt sie gekürzt („7c2e … 41a0“) wie die
+    Leinwand; den vollen Werte-Hash zeigt der Aufklapper „Kennziffern ansehen“ als
+    `code.werte-hash` (auch ohne Formular — daraus liest `tests/api_hilfe.werte_hash`). Für
+    den Umbruch auf 320 px eine CSS-Regel (36 Byte).
+  - W68 (D22) Freigegebene Zeiträume bekommen ihre Vorbereitung ohne Prüfregeln über den
+    neuen Parameter `ohne_pruefregeln`; ein über `?zeitraum=` gewählter freigegebener
+    Zeitraum läuft mit Prüfregeln (er kann neu freigegeben werden).
+  - W69 (D22) `?zeitraum=` gilt nur, wenn er in der Auswahl steht (ASCII; 24 Monate mit
+    dem laufenden, nach dem Periodenwert des Jahres) — sonst 422 mit Fehlerliste,
+    Feldfehler an `select#zeitraum` und offenem Aufklapper; die übrigen Karten bleiben.
+  - W70 (D5, D22) Eine freigegebene, nicht übermittelte Dauerfristverlängerung steht in
+    „Freigegeben, noch nicht übermittelt“ mit `accounti ustva dauerfrist --jahr J
+    --uebermitteln`; die bereite als Zeile `li#dauerfrist-J` unter „Hinweise“ mit
+    `--freigeben`. Befehle mit `--period` (so heißt die Option der CLI; der Plan schreibt
+    `--zeitraum`).
+  - W71 (D22) Einträge in „Freigegeben, noch nicht übermittelt“ sind Karten (Ebene 3), keine
+    Zeilen: Angaben „Zahllast laut Freigabe vom …“ und „Freigegeben von“, Befehl. Mit
+    Vorbereitung (innerhalb der Obergrenze) stehen die Kennziffern zugeklappt da; Befunde
+    nur bei geänderten Werten; außerhalb ein Link „Werte ansehen“ (`?zeitraum=`).
+  - W72 (D22) Der Abschnitt „Umsatzsteuer-Voranmeldung“ steht für alle (bisher nur mit
+    `STEUER_FREIGEBEN`); ohne Recht je Karte `hinweis("info")` mit `RECHT_TEXT`, die
+    Zeilen verlinken mit „Ansehen“.
+  - W73 Ein sperrender Befund steht als `meldezeile("warn")` mit dem Wort „Fehler:“ —
+    `meldezeile` kennt keine Art „fehler“, und eine neue Art kostete CSS.
+  - W74 Browserprobe: Die Welt (`tests/browserprobe_welt._bestand`) meldet in Gesellschaft
+    A „2026-06“ als übermittelt (Meldeweg, D6b) — so hat `/freigaben` USt-VA-Karten mit
+    Formular für `HAUPTAKTION` (AK49). `probe.mjs` klappt für AK52 einen zugeklappten
+    Aufklapper auf, ehe er die Tabelle misst. Die Probe fand „Ansehen 69×24“ (zu kleines
+    Ziel bei grobem Zeiger): Die Links der Zeilen tragen jetzt `karte-aktion` und stehen
+    unter dem Text. Danach `alle`, `leo`, `fritz` auf `/freigaben` bei 1440, 390, 320 px,
+    hell und dunkel: 18 Messungen, 0 Befunde.
+  - W75 (D23) Auch der Zeitpunkt der USt-VA-Freigabe kommt von der Uhr der Dienste (vorher
+    `datetime.now()`), „Zahllast laut Freigabe vom …“ zeigt so das Datum der Web-Uhr.
+- **Tests:**
+  - `test_api_freigaben_unterwegs.py` (24, neu, die Liste des Plans). Gegen HEAD 0e04df9
+    waren 23 rot im Verhalten (alte Seite, kein `werte_hash`, keine Karten); grün nur
+    `::test_gleichlauf_ustva_freigabe_browser_und_cli` (der alte POST rief dieselbe
+    Funktion). Mutationsbeweis: `gib_frei` mit `a.benutzer.name.upper()` macht ihn rot
+    (`'CHEF' == 'chef'`).
+  - `test_elster_ustva.py::test_vorbereitungen_ohne_pruefregeln_je_zeitraum` (neu): rot
+    gegen HEAD (`ohne_pruefregeln` unbekannt); Mutation „Parameter ignorieren“ rot
+    (`['2026-07', '2026-08'] == ['2026-08']`).
+  - Umgestellt: `tests/api_hilfe.werte_hash` (neu), `test_api_fehlerseiten`,
+    `test_api_einstellungsstand`, `test_api_web_nachpruefung` (2),
+    `test_elster_vier_augen`, `test_elster_vier_augen_schalter`, `test_api_rechte_matrix`
+    (`anfrage` mit 64 × „0“, `::test_ustva_freigabe_im_browser`, B-M10),
+    `test_api_bestand_design` (`HAUPTAKTION`), `test_api_vollstaendigkeit` (`GLEICHLAUF`,
+    `HTMX_FORMEN` „fragment“), `test_api_uebersicht` (`/freigaben` 500, Vergleich der
+    Zahllast „laut Freigabe“ auf `/freigaben`, `_eintraege` zählt Karten und Zeilen bis
+    „Freigegeben, …“), `tests/browserprobe_welt.py`. `test_api_htmx`, `test_api_geruest`,
+    `test_api_sprache` blieben grün ohne Änderung (ihre POSTs scheitern vor dem Hash: ohne
+    Recht, ohne CSRF bzw. mit unlesbarem Zeitraum).
+  - Prüfblock: 22 Dateien (die neue, alle umgestellten, `test_api_htmx`,
+    `test_api_geruest`, `test_api_sprache`, `test_i18n_katalog`, `test_api_navigation`,
+    `test_komponenten`, `test_design_token`, `test_api_gesellschaften`, `test_api_app`,
+    `test_elster_ustva`, `test_browserprobe_welt`, `test_cli_ustva`) 574 passed; Nachbarn
+    (`test_api_anmeldung`, `test_api_aufgaben`, `test_api_fristen`, `test_api_konto`,
+    `test_betrieb_protokoll`, `test_steuer_fristenliste`, `test_uebersicht`,
+    `test_cli_uebersicht`, `test_api_hilfe`, `test_elster_zahllast`,
+    `test_elster_meldestand`, `test_akzeptanz_web`, `test_api_statisch`) 392 passed; nach
+    der Korrektur der Zeilen erneut 7 Dateien 267 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

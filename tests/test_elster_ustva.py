@@ -791,6 +791,37 @@ def test_vorbereitungen_mit_heute(db, tmp_path):
     assert "zeitraum_laufend" not in [b.regel for b in vorbei.befunde]
 
 
+def test_vorbereitungen_ohne_pruefregeln_je_zeitraum(db, tmp_path, monkeypatch):
+    """Plan P2, Schritt 13 (D22): ``ohne_pruefregeln`` nimmt einzelne Zeiträume aus —
+    für sie laufen die Prüfregeln nicht (Hinweis „hier nicht gelaufen“), für die
+    übrigen schon."""
+    from accounti.elster import ustva
+    from accounti.elster.ustva import vorbereitungen
+
+    make_session, _, _ = db
+    juli = Zeitraum.lies("2026-07")
+    gelaufen: list[str] = []
+    original = ustva.pruef_befunde
+
+    def gezaehlt(session, zeitraum, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        gelaufen.append(str(zeitraum))
+        return original(session, zeitraum, *args, **kwargs)
+
+    monkeypatch.setattr(ustva, "pruef_befunde", gezaehlt)
+    with make_session() as s:
+        beide = vorbereitungen(
+            s,
+            [juli, AUGUST],
+            _konfig(tmp_path),
+            heute=date(2026, 10, 20),
+            ohne_pruefregeln={juli},
+        )
+    assert gelaufen == ["2026-08"]
+    texte = {z: [b.text for b in v.befunde] for z, v in beide.items()}
+    assert any("hier nicht gelaufen" in x for x in texte[juli])
+    assert not any("hier nicht gelaufen" in x for x in texte[AUGUST])
+
+
 def test_ohne_pruefregeln_gleicher_hash_gleiche_sperre(db, tmp_path):
     """``pruefregeln=False`` (die Proben im Browser) ergibt dieselben Kennziffern,
     denselben Werte-Hash und dieselbe Sperre — auch im laufenden Monat."""

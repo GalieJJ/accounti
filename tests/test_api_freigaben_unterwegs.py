@@ -1,0 +1,722 @@
+"""``/freigaben`` für unterwegs (Spec 10c A126, AK101, A125; Plan P2, Schritt 13,
+D8–D10, D14, D22): Lauf-Karten mit Angaben und zugeklappten Zahlungen, USt-VA-Karten
+mit Werten (höchstens zwei, Vorrang ``?zeitraum=``), weitere als Zeilen, „Anderer
+Zeitraum …“ zum Wählen, „Freigegeben, noch nicht übermittelt“, Dauerfrist als
+Hinweis; der Werte-Hash (gesehener Inhalt) ergibt 409 ohne verbrauchten Code bzw.
+nach dem Code mit verbrauchtem.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from markupsafe import escape
+from typer.testing import CliRunner
+
+from accounti import i18n
+from accounti.api.dienste import Dienste, einzelne_gesellschaft
+from accounti.cli import app as cli
+from accounti.db import session_factory
+from accounti.db.repo_elster import lade_freigaben
+from accounti.db.repository import speichere_buchung
+from accounti.models.auth import Rolle
+from accounti.models.elster import Meldeart
+from tests.api_hilfe import Uhr, Webwelt, csrf, freigabe_hash, webwelt, werte_hash
+from tests.auth_hilfe import SCHLUESSEL, billige_hashes
+from tests.gesellschaft_hilfe import zahlungslauf
+from tests.meldestand_hilfe import frei, gemeldet
+from tests.test_cli_ustva import buchung, umgebung
+
+T = datetime(2026, 10, 20, 9, 0)
+ZAHLLAST_AUGUST = "2.145,18"  # tests/test_cli_ustva.py, handgerechnet
+
+
+@pytest.fixture(autouse=True)
+def _billig(monkeypatch):
+    billige_hashes(monkeypatch)
+
+
+# ---------------------------------------------------------------------------
+# Welten: USt-VA (Galerie Muster, August gebucht) und Zahlungslauf (webwelt)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Uwelt:
+    web: Webwelt
+    url: str
+    konfig: str
+
+    def mit(self, tun: Callable[[Any], Any]) -> Any:
+        engine, fabrik = session_factory(self.url)
+        try:
+            with fabrik() as s:
+                ergebnis = tun(s)
+                s.commit()
+                return ergebnis
+        finally:
+            engine.dispose()
+
+    def gemeldet(self, zeitraum: str, art: Meldeart = Meldeart.USTVA) -> None:
+        """Eine echte Abgabe: der Meldeweg über accounti ist aktiv (D6b)."""
+        self.mit(lambda s: gemeldet(s, zeitraum, art=art))
+
+    def buchen(self, netto: str = "100.00") -> None:
+        """Eine Spätbuchung im August (Inland 19 %): die Werte ändern sich."""
+        steuer = str((Decimal(netto) * Decimal("0.19")).quantize(Decimal("0.01")))
+        self.mit(
+            lambda s: speichere_buchung(s, buchung("1200", "8400", netto, 3, steuer))
+        )
+
+    def konfiguration(self, zeilen: str) -> None:
+        """Zeilen im Abschnitt ``elster`` (der letzte der Konfiguration)."""
+        with open(self.konfig, "a", encoding="utf-8") as datei:
+            datei.write(zeilen)
+
+    def angemeldet(self, name: str):  # noqa: ANN201
+        return self.web.angemeldet(name)
+
+    def freigaben(self, zeitraum: str) -> list:
+        return self.mit(lambda s: list(lade_freigaben(s, Meldeart.USTVA, zeitraum)))
+
+
+@pytest.fixture
+def uwelt(tmp_path):
+    url, konfig = umgebung(tmp_path)
+    uhr = Uhr(T)
+    g = einzelne_gesellschaft(url, str(tmp_path / "archiv"), konfig)
+    dienste = Dienste(url, {g.kuerzel: g}, schluessel=lambda: SCHLUESSEL, uhr=uhr)
+    web = Webwelt(None, dienste, uhr)  # type: ignore[arg-type]
+    for name, rolle in (
+        ("chef", Rolle.FREIGEBER),
+        ("vize", Rolle.FREIGEBER),
+        ("eva", Rolle.BUCHHALTER),
+        ("bea", Rolle.BETRACHTER),
+    ):
+        web.person(name, rolle, gesellschaft="standard")
+    return Uwelt(web, url, konfig)
+
+
+@pytest.fixture
+def lwelt(tmp_path):
+    """Zwei Gesellschaften, in A der Zahlungslauf 1 (angelegt von eva, 111,00 €)."""
+    (tmp_path / "l").mkdir()
+    w = webwelt(tmp_path / "l", Uhr(T))
+    w.person("freigeber", Rolle.FREIGEBER)
+    w.person("zweite", Rolle.FREIGEBER)
+    w.person("jan", Rolle.BUCHHALTER)
+    w.person("bea", Rolle.BETRACHTER)
+    zahlungslauf(w.umgebung, "a")
+    return w
+
+
+def _main(html: str) -> str:
+    return html[html.index("<main") : html.index("</main>")]
+
+
+def _karte(html: str, anker: str) -> str:
+    """Die Karte (``section.karte``) bzw. Zeile mit ``id=anker`` bis zu ihrem Ende."""
+    i = html.index(f'id="{anker}"')
+    ende = "</section>" if html[:i].endswith('<section class="karte" ') else "</li>"
+    return html[i : html.index(ende, i)]
+
+
+def _karten_ids(html: str) -> list[str]:
+    """USt-VA-Karten mit Werten im Abschnitt „Umsatzsteuer-Voranmeldung“."""
+    teil = _abschnitt(html, "ustva-titel")
+    return re.findall(r'<section class="karte" id="(ustva-[^"]+)"', teil)
+
+
+def _zeilen_ids(html: str) -> list[str]:
+    teil = _abschnitt(html, "ustva-titel")
+    return re.findall(r'<li id="(ustva-[^"]+)"', teil)
+
+
+def _abschnitt(html: str, titel_id: str) -> str:
+    """Der Abschnitt mit der Überschrift ``titel_id`` bis zum nächsten Abschnitt."""
+    i = html.index(f'aria-labelledby="{titel_id}"')
+    naechster = html.find('<section class="abschnitt"', i)
+    return html[i : naechster if naechster != -1 else len(html)]
+
+
+def _angaben(karte: str) -> dict[str, str]:
+    return {
+        dt: re.sub(r"<[^>]+>", "", dd)
+        for dt, dd in re.findall(r"<dt>([^<]+)</dt><dd>(.*?)</dd>", karte)
+    }
+
+
+def _zaehler(html: str) -> int | None:
+    treffer = re.search(
+        r'<a class="nav-eintrag" href="/freigaben"[^>]*>.*?'
+        r'<span class="zaehler[^"]*">(\d+)<',
+        html,
+        re.S,
+    )
+    return int(treffer.group(1)) if treffer else None
+
+
+def _hash_auf_karte(karte: str) -> str | None:
+    treffer = re.search(r'name="werte_hash" value="([0-9a-f]{64})"', karte)
+    return treffer.group(1) if treffer else None
+
+
+def _ustva(w: Uwelt, name: str, zeitraum: str, **felder: str):  # noqa: ANN202
+    """POST /freigaben/ustva mit dem Werte-Hash der Seite und frischem Code."""
+    client = w.angemeldet(name)
+    daten = {
+        "csrf": csrf(client, "/freigaben"),
+        "zeitraum": zeitraum,
+        "werte_hash": werte_hash(client, zeitraum) or "",
+        "einmalcode": w.web.code(name),
+    }
+    daten.update(felder)
+    w.web.uhr.weiter(30)  # jeder Code nur einmal
+    return client, client.post("/freigaben/ustva", data=daten)
+
+
+def _zaehle(monkeypatch, modul: Any, name: str) -> list[int]:
+    aufrufe: list[int] = []
+    original = getattr(modul, name)
+
+    def gezaehlt(*args: Any, **kwargs: Any) -> Any:
+        aufrufe.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(modul, name, gezaehlt)
+    return aufrufe
+
+
+# ---------------------------------------------------------------------------
+# Zahlungslauf
+# ---------------------------------------------------------------------------
+
+
+def test_lauf_karte_mit_angaben_und_aufklapper(lwelt):
+    """D22: Kopf mit Nummer und Summe, Angaben, Zahlungen im zugeklappten Aufklapper,
+    danach Prüfsumme, Codefeld und „Zahlungslauf freigeben“ (AK101)."""
+    html = _main(lwelt.angemeldet("freigeber").get("/freigaben").text)
+    karte = _karte(html, "lauf-1")
+    assert karte.startswith(
+        'id="lauf-1"><div class="karte-kopf"><h3 class="karte-titel">Zahlungslauf 1'
+        "</h3>"
+    )
+    assert '<span class="betrag-wert">111,00\xa0€</span>' in karte.split("</div>")[0]
+    angaben = _angaben(karte)
+    assert angaben["Zahlungen"] == "1" and angaben["Angelegt von"] == "eva"
+    assert angaben["Stand"] == "offen"
+    assert re.fullmatch(r"\d\d\.\d\d\.\d{4}", angaben["Ausführung"])
+    auf = karte.index('<details class="aufklapper aufklapper-karte">')
+    details = karte[auf : karte.index("</details>")]
+    assert "<summary>Zahlungen ansehen" in details
+    assert "A-RE-1" in details and "Alpha Papier GmbH" in details
+    nach = karte[karte.index("</details>") :]
+    assert '<p class="neben">Freigegeben wird genau dieser Stand (Prüfsumme ' in nach
+    assert 'name="einmalcode"' in nach
+    assert (
+        '<button type="submit" class="knopf knopf-primaer">Zahlungslauf freigeben'
+        "</button>" in nach
+    )
+
+
+def test_vier_augen_wartet_auf_zweite_person_mit_namen(lwelt, uwelt):
+    """D10, A125: Lauf und USt-VA nennen, wer schon freigegeben hat; die zweite Person
+    hat das Formular."""
+    pfad = lwelt.umgebung.config["a"]
+    text = pfad.read_text(encoding="utf-8")
+    pfad.write_text(text.replace("zahlung:\n", "zahlung:\n  vier_augen: true\n"))
+    erster = lwelt.angemeldet("freigeber")
+    daten = {
+        "csrf": csrf(erster),
+        "einmalcode": lwelt.personen["freigeber"].codes.pop(),
+        "freigabe_hash": freigabe_hash(erster, 1),
+    }
+    assert erster.post("/freigaben/zahlungslauf/1", data=daten).status_code == 200
+    html = _main(lwelt.angemeldet("zweite").get("/freigaben").text)
+    karte = _karte(html, "lauf-1")
+    assert _angaben(karte)["Stand"] == (
+        "wartet auf eine zweite Person (freigegeben von freigeber)"
+    )
+    assert ">Zahlungslauf freigeben</button>" in karte
+
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-07")
+    _, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    html = _main(uwelt.angemeldet("vize").get("/freigaben").text)
+    karte = _karte(html, "ustva-2026-08")
+    assert _angaben(karte)["Stand"] == (
+        "wartet auf eine zweite Person (freigegeben von chef)"
+    )
+    assert ">Voranmeldung freigeben</button>" in karte
+
+
+def test_wer_schon_freigab_sieht_kein_formular(lwelt, uwelt):
+    pfad = lwelt.umgebung.config["a"]
+    text = pfad.read_text(encoding="utf-8")
+    pfad.write_text(text.replace("zahlung:\n", "zahlung:\n  vier_augen: true\n"))
+    erster = lwelt.angemeldet("freigeber")
+    daten = {
+        "csrf": csrf(erster),
+        "einmalcode": lwelt.personen["freigeber"].codes.pop(),
+        "freigabe_hash": freigabe_hash(erster, 1),
+    }
+    assert erster.post("/freigaben/zahlungslauf/1", data=daten).status_code == 200
+    karte = _karte(_main(erster.get("/freigaben").text), "lauf-1")
+    assert "<form" not in karte and 'name="einmalcode"' not in karte
+
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-07")
+    chef, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    karte = _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
+    assert "<form" not in karte and _hash_auf_karte(karte) is None
+    assert "wartet auf eine zweite Person (freigegeben von chef)" in karte
+
+
+# ---------------------------------------------------------------------------
+# USt-VA: Karten, Zeilen, Vorrang (D22, T2)
+# ---------------------------------------------------------------------------
+
+
+def test_ustva_karten_aus_der_fristenliste(uwelt):
+    """D6: vorbereitete und „1 von 2“-Zeiträume aus der Fristenliste; kein
+    übermittelter (Juli), kein laufender (Oktober)."""
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-07")
+    uwelt.mit(lambda s: frei(s, "2026-09", "vize", vermerk=True))
+    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    assert _karten_ids(html) == ["ustva-2026-08", "ustva-2026-09"]
+    assert _zeilen_ids(html) == []
+    assert 'id="ustva-2026-07"' not in html and 'id="ustva-2026-10"' not in html
+    august = _karte(html, "ustva-2026-08")
+    assert _angaben(august)["Stand"] == "vorbereitet"
+    assert "Umsatzsteuer-Voranmeldung August 2026" in august
+    assert f"{ZAHLLAST_AUGUST}\xa0€" in august  # Kopf: Zahllast (Kz 83)
+    assert "überfällig seit 40 Tagen" in _angaben(august)["Frist"]
+    september = _karte(html, "ustva-2026-09")
+    assert _angaben(september)["Stand"] == (
+        "wartet auf eine zweite Person (freigegeben von vize)"
+    )
+
+
+def test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen(uwelt, monkeypatch):
+    """T2: vier bereite Zeiträume — zwei Karten mit Werten (zwei Vorbereitungen), zwei
+    Zeilen mit Link ``?zeitraum=``; Einträge = 4 = Zähler (D14)."""
+    from accounti.elster import ustva
+
+    uwelt.gemeldet("2026-05")
+    aufrufe = _zaehle(monkeypatch, ustva, "bereite_vor")
+    seite = uwelt.angemeldet("chef").get("/freigaben").text
+    html = _main(seite)
+    assert len(aufrufe) == 2
+    assert _karten_ids(html) == ["ustva-2026-06", "ustva-2026-07"]
+    assert _zeilen_ids(html) == ["ustva-2026-08", "ustva-2026-09"]
+    zeile = _karte(html, "ustva-2026-08")
+    assert 'href="/freigaben?zeitraum=2026-08#ustva-2026-08"' in zeile
+    assert "Ansehen und freigeben" in zeile
+    assert _zaehler(seite) == 4
+
+
+def test_zeitraum_parameter_hat_vorrang(uwelt):
+    uwelt.gemeldet("2026-05")
+    html = _main(uwelt.angemeldet("chef").get("/freigaben?zeitraum=2026-09").text)
+    assert _karten_ids(html) == ["ustva-2026-09", "ustva-2026-06"]
+    assert _zeilen_ids(html) == ["ustva-2026-07", "ustva-2026-08"]
+    assert '<option value="2026-09" selected>' in html
+
+
+def test_ustva_karte_werte_gleich_cli_json(uwelt):
+    """T10: Kennziffern, Befunde und Werte-Hash der Karte gleich ``accounti ustva
+    --json`` zum Stichtag der Web-Uhr."""
+    uwelt.gemeldet("2026-07")
+    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    karte = _karte(html, "ustva-2026-08")
+    r = CliRunner().invoke(
+        cli,
+        [
+            "ustva",
+            "--stichtag",
+            "2026-10-20",
+            "--period",
+            "2026-08",
+            "--json",
+            "--db",
+            uwelt.url,
+            "--config",
+            uwelt.konfig,
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    daten = json.loads(r.output)
+    assert _hash_auf_karte(karte) == daten["werte_hash"]
+    assert f'<code class="werte-hash">{daten["werte_hash"]}</code>' in karte
+    for kz, wert in daten["kennziffern"].items():
+        zeile = re.search(
+            rf'data-label="Kz">{kz}</td>.*?data-label="Wert" class="zahl">([^<]+)</td>',
+            karte,
+            re.S,
+        )
+        assert zeile is not None, kz
+        assert zeile.group(1) == i18n.betrag(Decimal(wert)), kz
+    assert daten["befunde"]
+    for b in daten["befunde"]:
+        assert str(escape(b["text"])) in karte, b
+
+
+def test_pruefregel_warnung_auf_karte_und_in_cli_json(uwelt, monkeypatch):
+    """T3, B22: ein Fehler einer Prüfregel ist auf der Karte und in der CLI eine
+    Warnung; das Formular bleibt."""
+    from accounti.models.pruefung import Schwere
+    from accounti.pruefung import regeln
+
+    def bericht(_k: object) -> SimpleNamespace:
+        befund = SimpleNamespace(
+            regel="beleg_fehlt", schwere=Schwere.FEHLER, text="Beleg fehlt zu Test"
+        )
+        return SimpleNamespace(befunde=[befund])
+
+    monkeypatch.setattr(regeln, "fuehre_regeln_aus", bericht)
+    uwelt.gemeldet("2026-07")
+    karte = _karte(
+        _main(uwelt.angemeldet("chef").get("/freigaben").text), "ustva-2026-08"
+    )
+    satz = "Prüfbefund beleg_fehlt: Beleg fehlt zu Test"
+    assert f"<strong>Achtung:</strong> {satz}" in karte
+    assert ">Voranmeldung freigeben</button>" in karte
+    r = CliRunner().invoke(
+        cli,
+        [
+            "ustva",
+            "--stichtag",
+            "2026-10-20",
+            "--period",
+            "2026-08",
+            "--json",
+            "--db",
+            uwelt.url,
+            "--config",
+            uwelt.konfig,
+        ],
+    )
+    befunde = json.loads(r.output)["befunde"]
+    assert {"regel": "pruefung", "schweregrad": "warnung", "text": satz} in befunde
+    assert json.loads(r.output)["freigabe_gesperrt"] is False
+
+
+def test_freigegeben_nicht_uebermittelt_abschnitt(uwelt):
+    """T4, F5: freigegeben, noch nicht übermittelt — eigener Abschnitt mit Zahllast
+    „laut Freigabe vom …“, Personen und Befehl; nicht gezählt."""
+    uwelt.gemeldet("2026-07")
+    chef, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    seite = chef.get("/freigaben").text
+    html = _main(seite)
+    assert _karten_ids(html) == ["ustva-2026-09"]
+    teil = _abschnitt(html, "freigegeben-titel")
+    assert "Freigegeben, noch nicht übermittelt" in teil
+    karte = _karte(teil, "ustva-2026-08")
+    angaben = _angaben(karte)
+    assert angaben["Zahllast laut Freigabe vom 20.10.2026"] == (
+        f"{ZAHLLAST_AUGUST}\xa0€"
+    )
+    assert angaben["Freigegeben von"] == "chef"
+    assert "<code>accounti ustva uebermitteln --period 2026-08</code>" in karte
+    assert "Werte geändert" not in karte and "<form" not in karte
+    assert _zaehler(seite) == 1
+
+
+def test_werte_geaendert_nach_freigabe_neu_freigeben(uwelt):
+    """T4: nach der Freigabe eine Buchung — „Werte geändert — neu freigeben“ mit
+    Formular; die neue Freigabe gilt."""
+    uwelt.gemeldet("2026-07")
+    chef, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    alt = uwelt.freigaben("2026-08")[0].inhalt_hash
+    uwelt.buchen()
+    teil = _abschnitt(_main(chef.get("/freigaben").text), "freigegeben-titel")
+    karte = _karte(teil, "ustva-2026-08")
+    assert "<strong>Achtung:</strong> Werte geändert — neu freigeben" in karte
+    neu = _hash_auf_karte(karte)
+    assert neu is not None and neu != alt
+    _, r = _ustva(uwelt, "chef", "2026-08", werte_hash=neu)
+    assert r.status_code == 200, r.text
+    karte = _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
+    assert "Werte geändert" not in karte
+
+
+def test_eine_von_zwei_mit_geaenderten_werten_zeigt_erste_zahllast(uwelt):
+    """F5, AK10: „1 von 2“ mit anderen Werten — die Zahl der Übersicht steht als „laut
+    Freigabe vom … von …“ neben der Zahllast jetzt."""
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-07")
+    uwelt.mit(lambda s: frei(s, "2026-08", "vize", vermerk=True, zahllast="1987.65"))
+    karte = _karte(
+        _main(uwelt.angemeldet("chef").get("/freigaben").text), "ustva-2026-08"
+    )
+    assert f"{ZAHLLAST_AUGUST}\xa0€" in karte.split("</div>")[0]
+    assert "laut Freigabe vom 05.10.2026 von vize: Zahllast 1.987,65\xa0€" in karte
+
+
+def test_schalter_an_alte_freigabe_ohne_vermerk_bereit(uwelt):
+    """T1, F4: Nach dem Einschalten zählt die alte Freigabe ohne Vermerk nicht — die
+    Karte ist vorbereitet, mit Formular."""
+    uwelt.konfiguration("  vier_augen: true\n")
+    uwelt.gemeldet("2026-07")
+    uwelt.mit(lambda s: frei(s, "2026-08", "vize"))
+    karte = _karte(
+        _main(uwelt.angemeldet("chef").get("/freigaben").text), "ustva-2026-08"
+    )
+    assert _angaben(karte)["Stand"] == "vorbereitet"
+    assert ">Voranmeldung freigeben</button>" in karte
+
+
+def test_ohne_meldeweg_keine_karte(uwelt):
+    """D6b: noch nie über accounti gemeldet — keine Karte, keine Zeile; die Wahl
+    „Anderer Zeitraum …“ bleibt."""
+    seite = uwelt.angemeldet("chef").get("/freigaben").text
+    html = _main(seite)
+    assert _karten_ids(html) == [] and _zeilen_ids(html) == []
+    assert "Keine Voranmeldung wartet auf Freigabe." in html
+    assert "<summary>Anderer Zeitraum …" in html
+
+
+def test_anderer_zeitraum_per_auswahl(uwelt):
+    """D22: Auswahl der Voranmeldungszeiträume der letzten 24 Monate (wählen statt
+    tippen); ``?zeitraum=`` zeigt ihn als erste Karte; ungültig 422 mit Fehlerliste."""
+    uwelt.gemeldet("2026-07")
+    chef = uwelt.angemeldet("chef")
+    html = _main(chef.get("/freigaben").text)
+    optionen = re.findall(r'<option value="([^"]+)"', html)
+    assert len(optionen) == 24
+    assert optionen[0] == "2026-10" and optionen[-1] == "2024-11"
+    assert '<form method="get" action="/freigaben"' in html
+    html = _main(chef.get("/freigaben?zeitraum=2026-07").text)
+    assert _karten_ids(html)[0] == "ustva-2026-07"
+    for falsch in ("2026-13", "quatsch", "2024-10", "２０２６-09", "2026-Q3"):
+        r = chef.get("/freigaben", params={"zeitraum": falsch})
+        assert r.status_code == 422, falsch
+        main = _main(r.text)
+        assert 'class="hinweis hinweis-fehler fehlerliste"' in main, falsch
+        assert '<a href="#zeitraum">' in main
+        assert '<select id="zeitraum"' in main and 'aria-invalid="true"' in main
+        assert '<details class="aufklapper aufklapper-linie" open>' in main
+
+
+def test_befund_fehler_sperrt_formular(uwelt):
+    """T3: der laufende Monat über ``?zeitraum=`` — Befund ``zeitraum_laufend`` als
+    Fehler, kein Formular."""
+    uwelt.gemeldet("2026-07")
+    html = _main(uwelt.angemeldet("chef").get("/freigaben?zeitraum=2026-10").text)
+    karte = _karte(html, "ustva-2026-10")
+    assert "<strong>Fehler:</strong> Zeitraum 2026-10 ist noch nicht abgelaufen" in (
+        karte
+    )
+    assert "<form" not in karte and _hash_auf_karte(karte) is None
+
+
+def test_dauerfrist_nur_anzeige_mit_befehl(uwelt):
+    """D5: Die Dauerfristverlängerung beantragt nur die CLI — ein Hinweis mit Befehl,
+    kein Formular."""
+    uwelt.web.uhr.jetzt = datetime(2027, 1, 15, 9, 0)
+    uwelt.konfiguration("  dauerfristverlaengerung: {2026: true, 2027: true}\n")
+    uwelt.gemeldet("2026", Meldeart.DAUERFRIST)
+    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    teil = _abschnitt(html, "hinweise-titel")
+    zeile = _karte(teil, "dauerfrist-2027")
+    assert "Dauerfristverlängerung 2027" in zeile
+    assert "<code>accounti ustva dauerfrist --jahr 2027 --freigeben</code>" in zeile
+    assert "<form" not in zeile
+
+
+# ---------------------------------------------------------------------------
+# Rechte, Zähler, leer
+# ---------------------------------------------------------------------------
+
+
+def test_betrachter_und_buchhalter_nur_lesbar(uwelt, lwelt):
+    """D22: ohne Freigaberecht lesbar, mit Hinweis auf das Recht; kein Codefeld."""
+    uwelt.gemeldet("2026-07")
+    for name in ("bea", "eva"):
+        html = _main(uwelt.angemeldet(name).get("/freigaben").text)
+        karte = _karte(html, "ustva-2026-08")
+        assert 'class="hinweis hinweis-info"' in karte, name
+        assert "„Steuermeldungen freigeben“" in karte, name
+        assert 'name="einmalcode"' not in html and '<form method="post"' not in html
+    for name in ("bea", "jan"):
+        html = _main(lwelt.angemeldet(name).get("/freigaben").text)
+        karte = _karte(html, "lauf-1")
+        assert "„Zahlungsläufe freigeben“" in karte, name
+        assert 'name="einmalcode"' not in karte, name
+
+
+def test_anzahl_eintraege_gleich_zaehler(lwelt):
+    """D14: Karten plus Zeilen der wartenden Abschnitte = Zahl der Navigation."""
+    engine, fabrik = session_factory(lwelt.umgebung.db["a"])
+    with fabrik() as s:
+        gemeldet(s, "2026-08")
+        s.commit()
+    engine.dispose()
+    seite = lwelt.angemeldet("freigeber").get("/freigaben").text
+    html = _main(seite)
+    eintraege = re.findall(r'id="(lauf-\d+|ustva-[0-9Q-]+|dauerfrist-\d+)"', html)
+    assert eintraege == ["lauf-1", "ustva-2026-09"]
+    assert _zaehler(seite) == len(eintraege)
+
+
+def test_leer(tmp_path):
+    """AK54: ohne Lauf und ohne Meldeweg je ein Satz mit Link."""
+    w = webwelt(tmp_path, Uhr(T))
+    w.person("freigeber", Rolle.FREIGEBER)
+    html = _main(w.angemeldet("freigeber").get("/freigaben").text)
+    assert "Kein Zahlungslauf wartet auf Freigabe." in html
+    assert 'href="/hilfe/freigaben#zahlungslauf"' in html
+    assert "Keine Voranmeldung wartet auf Freigabe." in html
+    assert '<a class="leer-aktion" href="/steuern/fristen">' in html
+
+
+# ---------------------------------------------------------------------------
+# POST /freigaben/ustva: gesehener Inhalt (D9), Proben (D8), Gleichlauf
+# ---------------------------------------------------------------------------
+
+
+def test_werte_geaendert_409_ohne_freigabe_und_ohne_codeverbrauch(uwelt):
+    """T15: eine Buchung zwischen Anzeige und Absenden — 409 „Inzwischen geändert“,
+    keine Freigabe, der Wiederherstellungscode bleibt unverbraucht."""
+    uwelt.gemeldet("2026-07")
+    chef = uwelt.angemeldet("chef")
+    gesehen = werte_hash(chef, "2026-08")
+    uwelt.buchen()
+    code = uwelt.web.personen["chef"].codes.pop()
+    daten = {
+        "csrf": csrf(chef),
+        "zeitraum": "2026-08",
+        "werte_hash": gesehen,
+        "einmalcode": code,
+    }
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 409 and "<h1>Inzwischen geändert</h1>" in r.text
+    assert "seit der Anzeige geändert" in r.text
+    assert uwelt.freigaben("2026-08") == []
+    daten["werte_hash"] = werte_hash(chef, "2026-08")
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 200, r.text  # derselbe Code gilt noch
+    assert len(uwelt.freigaben("2026-08")) == 1
+
+
+def test_ohne_werte_hash_409(uwelt):
+    """D22: ``werte_hash`` ist Pflicht — ohne ihn 409 vor dem Code."""
+    uwelt.gemeldet("2026-07")
+    _, r = _ustva(uwelt, "chef", "2026-08", werte_hash="")
+    assert r.status_code == 409 and "Inzwischen geändert" in r.text
+    assert uwelt.freigaben("2026-08") == []
+
+
+def test_werte_geaendert_nach_code_409_code_verbraucht(uwelt, monkeypatch):
+    """D9, T15: Ändert eine Buchung die Werte zwischen Probe und Schreiben (nach dem
+    Code), gilt 409 mit verbrauchtem Code — fail-closed, keine Freigabe."""
+    from accounti.api.seiten import freigaben
+
+    original = freigaben.bestaetige_einmalcode
+
+    def mit_buchung(*args: Any, **kwargs: Any) -> Any:
+        ergebnis = original(*args, **kwargs)
+        uwelt.buchen("50.00")
+        return ergebnis
+
+    monkeypatch.setattr(freigaben, "bestaetige_einmalcode", mit_buchung)
+    uwelt.gemeldet("2026-07")
+    chef = uwelt.angemeldet("chef")
+    code = uwelt.web.personen["chef"].codes.pop()
+    daten = {
+        "csrf": csrf(chef),
+        "zeitraum": "2026-08",
+        "werte_hash": werte_hash(chef, "2026-08"),
+        "einmalcode": code,
+    }
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 409 and "<h1>Inzwischen geändert</h1>" in r.text
+    assert "neu laden und mit neuem Code freigeben" in r.text
+    assert uwelt.freigaben("2026-08") == []
+    monkeypatch.setattr(freigaben, "bestaetige_einmalcode", original)
+    daten["werte_hash"] = werte_hash(chef, "2026-08")
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 403 and "Einmalcode" in r.text  # verbraucht
+
+
+def test_post_proben_ohne_pruefregeln_schreiben_mit(uwelt, monkeypatch):
+    """D8, T2: Die Proben vor dem Code laufen ohne Prüfregeln, das Schreiben mit — je
+    erfolgreichem POST genau ein Aufruf; die Freigabe speichert die Hinweise der CLI."""
+    from accounti.elster import ustva
+    from accounti.elster.ustva import lade_vorbereitung
+    from accounti.steuer.plausibilitaet import Schweregrad
+    from accounti.steuer.zeitraum import Zeitraum
+
+    uwelt.gemeldet("2026-07")
+    chef = uwelt.angemeldet("chef")
+    gesehen = werte_hash(chef, "2026-08")
+    aufrufe = _zaehle(monkeypatch, ustva, "pruef_befunde")
+    daten = {
+        "csrf": csrf(chef),
+        "zeitraum": "2026-08",
+        "werte_hash": gesehen,
+        "einmalcode": uwelt.web.code("chef"),
+    }
+    aufrufe.clear()
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 200, r.text
+    assert len(aufrufe) == 1
+    (f,) = uwelt.freigaben("2026-08")
+    v = uwelt.mit(
+        lambda s: lade_vorbereitung(
+            s, Zeitraum.lies("2026-08"), uwelt.konfig, heute=T.date()
+        )
+    )
+    erwartet = [
+        f"{b.schweregrad.value}: {b.text}"
+        for b in v.befunde
+        if b.schweregrad is not Schweregrad.FEHLER
+    ]
+    assert json.loads(f.hinweise) == erwartet
+    assert not any("hier nicht gelaufen" in h for h in erwartet)
+
+
+def test_gleichlauf_ustva_freigabe_browser_und_cli(uwelt, tmp_path):
+    """AK62-Muster: dieselbe Freigabe (Art, Zeitraum, Inhalts-Hash, Werte) über den
+    Browser und ``accounti ustva freigeben``."""
+    uwelt.gemeldet("2026-07")
+    _, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+    (web,) = uwelt.freigaben("2026-08")
+    (tmp_path / "cli").mkdir()
+    url, konfig = umgebung(tmp_path / "cli")
+    ergebnis = CliRunner().invoke(
+        cli,
+        [
+            "ustva",
+            "freigeben",
+            "--von",
+            "chef",
+            "--period",
+            "2026-08",
+            "--db",
+            url,
+            "--config",
+            konfig,
+        ],
+    )
+    assert ergebnis.exit_code == 0, ergebnis.output
+    engine, fabrik = session_factory(url)
+    with fabrik() as s:
+        (cli_f,) = lade_freigaben(s, Meldeart.USTVA, "2026-08")
+    engine.dispose()
+    for feld in ("art", "zeitraum", "inhalt_hash", "werte", "freigegeben_von"):
+        assert getattr(web, feld) == getattr(cli_f, feld), feld

@@ -665,7 +665,7 @@ def test_dauerfrist_zweite_freigabe_kostet_den_code_nicht(
 
 def test_web_meldung_erste_freigabe(tmp_path, monkeypatch):
     from accounti.api.dienste import Dienste, einzelne_gesellschaft
-    from tests.api_hilfe import Uhr, Webwelt, csrf
+    from tests.api_hilfe import Uhr, Webwelt, csrf, werte_hash
     from tests.auth_hilfe import SCHLUESSEL
 
     billige_hashes(monkeypatch)
@@ -689,6 +689,9 @@ def test_web_meldung_erste_freigabe(tmp_path, monkeypatch):
             data={
                 "csrf": csrf(client),
                 "zeitraum": "2026-08",
+                # umgestellt (Plan P2, Schritt 13): der gesehene Werte-Hash (D9) —
+                # ohne Formular (schon freigegeben) aus den Kennziffern der Karte
+                "werte_hash": werte_hash(client, "2026-08"),
                 "einmalcode": welt.code(name),
             },
         )

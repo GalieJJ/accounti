@@ -202,6 +202,9 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
             daten["freigabe_hash"] = inhalt
     if pfad == "/freigaben/ustva":
         daten["zeitraum"] = "2026-09"
+        # umgestellt (Plan P2, Schritt 13): ein fremder Werte-Hash — wer freigeben
+        # darf, bekommt 409 „Inzwischen geändert“ vor dem Code (D9)
+        daten["werte_hash"] = "0" * 64
     if pfad == "/gesellschaft":
         daten["kuerzel"] = "a"
     if pfad == "/einstellungen/sprache":
@@ -351,7 +354,7 @@ def test_ustva_freigabe_im_browser(tmp_path):
     from accounti.db.repo_elster import lade_freigaben
     from accounti.models.elster import Meldeart
     from tests import test_cli_ustva as ustva
-    from tests.api_hilfe import Uhr, Webwelt
+    from tests.api_hilfe import Uhr, Webwelt, werte_hash
     from tests.auth_hilfe import SCHLUESSEL
 
     url, konfig = ustva.umgebung(tmp_path)
@@ -370,6 +373,7 @@ def test_ustva_freigabe_im_browser(tmp_path):
         data={
             "csrf": csrf(chef),
             "zeitraum": "2026-08",
+            "werte_hash": werte_hash(chef, "2026-08"),  # umgestellt (P2, S. 13)
             "einmalcode": welt.code("chef"),
         },
     )
@@ -422,10 +426,15 @@ def test_wer_den_lauf_anlegt_gibt_ihn_im_browser_nicht_frei(welt):
     """Befund B-M10: Ersteller ≠ Freigeber (``zahlung.ersteller_darf_freigeben``)."""
     welt.person("eva", Rolle.FREIGEBER)  # eva hat den Lauf angelegt
     eva = welt.angemeldet("eva")
+    # umgestellt (Plan P2, Schritt 13, D10): eva sieht den Stand statt des Formulars;
+    # den Hash zeigt die Seite einer anderen Person — der Server bleibt die Grenze
+    seite = eva.get("/freigaben").text
+    assert freigabe_hash(eva, 1) is None
+    assert "angelegt von Ihnen – freigeben muss eine andere Person" in seite
     daten = {
         "csrf": csrf(eva),
         "einmalcode": welt.personen["eva"].codes.pop(),
-        "freigabe_hash": freigabe_hash(eva, 1),
+        "freigabe_hash": freigabe_hash(welt.angemeldet("freigeber"), 1),
     }
     r = eva.post("/freigaben/zahlungslauf/1", data=daten)
     assert r.status_code == 409, r.text

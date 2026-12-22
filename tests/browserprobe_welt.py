@@ -112,6 +112,11 @@ def _bestand(w: Webwelt, ziel: Path) -> dict[str, str]:
 
         lerne_regex(s, "telekom", "telekom", "4920", "1200", 9, "t")
         aufgabe_nr_1(s)  # Plan P2, Schritt 9 (T7): /aufgaben/{nr} mit Nr. 1
+        # Plan P2, Schritt 13: Meldeweg über accounti (D6b) — ab Juli 2026 warten
+        # Voranmeldungen auf Freigabe, die ersten zwei als Karten mit Formular
+        from tests.meldestand_hilfe import gemeldet
+
+        gemeldet(s, "2026-06")
         s.commit()
     zahlungslauf(w.umgebung, "a")
     return {

@@ -8,7 +8,7 @@ und plausibilisieren (``steuer.plausibilitaet``) — mit den Daten aus der Daten
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -468,9 +468,12 @@ def vorbereitungen(
     *,
     heute: date,
     pruefregeln: bool = True,
+    ohne_pruefregeln: Collection[Zeitraum] = (),
 ) -> dict[Zeitraum, Vorbereitung]:
     """Wie ``lade_vorbereitung`` für mehrere Zeiträume — Konfiguration und
-    Grunddaten (alle Buchungen, Kontakte, Posten) einmal geladen (P2 T2)."""
+    Grunddaten (alle Buchungen, Kontakte, Posten) einmal geladen (P2 T2).
+    ``ohne_pruefregeln``: Zeiträume, für die die Prüfregeln nicht laufen (auf
+    ``/freigaben`` die schon freigegebenen, D22)."""
     grundlage = _Grundlage.lade(pfad)
     daten = _Daten(session, grundlage.buchhaltung, grundlage.einstellungen)
     return {
@@ -481,7 +484,7 @@ def vorbereitungen(
             grundlage,
             test=False,
             heute=heute,
-            pruefregeln=pruefregeln,
+            pruefregeln=pruefregeln and z not in ohne_pruefregeln,
             daten=daten,
         )
         for z in zeitraeume

@@ -14,7 +14,7 @@ from uuid import UUID
 import pytest
 
 from accounti.models import BuchungStatus
-from tests.api_hilfe import csrf, formularwert, zaehle
+from tests.api_hilfe import csrf, formularwert, werte_hash, zaehle
 from tests.auth_hilfe import billige_hashes
 from tests.pruefen_hilfe import pdf, queuewelt, stand_aus
 
@@ -680,13 +680,25 @@ def test_ustva_fachfehler_verbraucht_den_code_nicht(qw):
         ("0000-01", 422),  # Runde 4 (g3w-web N4): 500 „Interner Fehler“
         ("2026-10", 409),
     ):
-        daten = {"csrf": csrf(client), "zeitraum": zeitraum, "einmalcode": code}
+        # umgestellt (Plan P2, Schritt 13): mit dem Werte-Hash der Karte (D9)
+        daten = {
+            "csrf": csrf(client),
+            "zeitraum": zeitraum,
+            "werte_hash": werte_hash(client, zeitraum) or "",
+            "einmalcode": code,
+        }
         r = client.post("/freigaben/ustva", data=daten)
         assert r.status_code == status, (zeitraum, r.status_code, r.text)
+        assert "Inzwischen geändert" not in r.text, zeitraum  # ein Fachfehler
     assert _verbrauchte_codes(qw) == 0
     # ein abgelaufener Monat: einen laufenden sperrt die Freigabe (zeitraum_laufend,
     # § 18 Abs. 1 UStG, Paket E)
-    daten = {"csrf": csrf(client), "zeitraum": "2026-09", "einmalcode": code}
+    daten = {
+        "csrf": csrf(client),
+        "zeitraum": "2026-09",
+        "werte_hash": werte_hash(client, "2026-09"),
+        "einmalcode": code,
+    }
     r = client.post("/freigaben/ustva", data=daten)
     assert r.status_code == 200 and "freigegeben von fritz" in r.text, r.text
     assert _verbrauchte_codes(qw) == 1 and _fehlversuche(qw, "fritz") == 0
@@ -697,6 +709,7 @@ def test_ustva_doppelklick_409_ohne_fehlversuch(qw):
     daten = {
         "csrf": csrf(client),
         "zeitraum": "2026-08",  # abgelaufen (zeitraum_laufend, Paket E)
+        "werte_hash": werte_hash(client, "2026-08"),  # umgestellt (P2, Schritt 13)
         "einmalcode": qw.web.code("fritz"),
     }
     a, b = zwei_gleichzeitig(client, "/freigaben/ustva", daten, daten)

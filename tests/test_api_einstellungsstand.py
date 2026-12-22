@@ -30,7 +30,7 @@ from accounti.einstellungen.leser import (
 )
 from accounti.konfiguration import lade_buchhaltung
 from accounti.models.auth import Rolle, TokenRecht
-from tests.api_hilfe import BASIS, csrf, webwelt
+from tests.api_hilfe import BASIS, csrf, webwelt, werte_hash
 from tests.auth_hilfe import billige_hashes
 
 
@@ -241,17 +241,40 @@ def test_datenbank_wert_wirkt_in_freigaben(tmp_path):
     welt.person("chef", Rolle.FREIGEBER, gesellschaft="standard")
     chef = welt.angemeldet("chef")
 
-    def freigeben() -> object:
+    def freigeben(gesehen: str) -> object:
         daten = {
             "csrf": csrf(chef),
             "zeitraum": "2026-Q3",
+            "werte_hash": gesehen,
             "einmalcode": welt.code("chef"),
         }
         antwort = chef.post("/freigaben/ustva", data=daten)
         welt.uhr.weiter(30)
         return antwort
 
-    r = freigeben()
+    def hash_q3() -> str:
+        """Werte-Hash von 2026-Q3 aus der Fachschicht: Monatszahler haben keine
+        Karte für ein Quartal (umgestellt, Plan P2, Schritt 13, D9)."""
+        from accounti.db import session_factory
+        from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+        from accounti.elster.ustva import lade_vorbereitung
+        from accounti.steuer.zeitraum import Zeitraum
+
+        engine, fabrik = session_factory(url)
+        with fabrik() as s:
+            v = lade_vorbereitung(
+                s,
+                Zeitraum.lies("2026-Q3"),
+                konfig,
+                heute=uhr().date(),
+                pruefregeln=False,
+            )
+        engine.dispose()
+        return inhalt_hash(ustva_inhalt(v))
+
+    # monatlich: 2026-Q3 steht nicht zur Wahl (422) und ist ein Fachfehler (409)
+    assert chef.get("/freigaben", params={"zeitraum": "2026-Q3"}).status_code == 422
+    r = freigeben(hash_q3())
     assert r.status_code == 409 and "kein Voranmeldungszeitraum" in r.text, r.text
     version(
         url,
@@ -262,7 +285,10 @@ def test_datenbank_wert_wirkt_in_freigaben(tmp_path):
             "voranmeldungszeitraum": "quartal",
         },
     )
-    r = freigeben()
+    # die Version wirkt auch auf der Seite: 2026-Q3 hat eine Karte mit Werten
+    gesehen = werte_hash(chef, "2026-Q3")
+    assert gesehen == hash_q3()
+    r = freigeben(gesehen)
     assert r.status_code == 200, r.text
     assert "2026-Q3 freigegeben von chef" in r.text
 

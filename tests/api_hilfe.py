@@ -142,6 +142,19 @@ def freigabe_hash(client: TestClient, nr: int) -> str | None:
     return treffer.group(1) if treffer else None
 
 
+def werte_hash(client: TestClient, zeitraum: str) -> str | None:
+    """Der Werte-Hash der USt-VA, wie ihn die Karte auf ``/freigaben?zeitraum=`` zeigt
+    (Plan P2, D9, D22) — aus dem Formular bzw., ohne Formular, aus den Kennziffern."""
+    seite = client.get("/freigaben", params={"zeitraum": zeitraum}).text
+    anker = f'id="ustva-{zeitraum}"'
+    if anker not in seite:
+        return None
+    karte = seite[seite.index(anker) :]
+    karte = karte[: karte.index("</section>")]
+    treffer = re.search(r'class="werte-hash">([0-9a-f]{64})<', karte)
+    return treffer.group(1) if treffer else None
+
+
 def webwelt(tmp_path: Path, uhr: Uhr | None = None, **auth: object) -> Webwelt:
     u = zwei_gesellschaften(tmp_path)
     registry = lade_gesellschaften(u.registry)

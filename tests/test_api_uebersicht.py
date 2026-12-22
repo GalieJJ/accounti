@@ -262,7 +262,12 @@ def _eintraege(client, ziel: str) -> int:  # noqa: ANN001
         baum = Baum(html)
         return len([e for e in baum.alle("tr") if e.in_tag("tbody") is not None])
     if ziel.startswith("/freigaben"):
-        return len(re.findall(r'<h3 class="karte-titel">Zahlungslauf \d+', html))
+        # umgestellt (Schritt 13, D14): Karten und Zeilen bis „Freigegeben, noch
+        # nicht übermittelt“ (zählt nicht)
+        wartend = html.split('aria-labelledby="freigegeben-titel"', 1)[0]
+        return len(
+            re.findall(r'id="(?:lauf-\d+|ustva-[0-9Q-]+|dauerfrist-\d+)"', wartend)
+        )
     raise AssertionError(ziel)
 
 
@@ -537,6 +542,12 @@ def test_zahllast_laut_freigabe_auf_der_karte(welt, daten):
     assert "1.987,65" in nachher
     assert f"Zahllast laut Freigabe vom {T0:%d.%m.%Y}" in nachher
     assert 'href="/freigaben#ustva-2026-10"' in nachher
+    # Schritt 13 (F5, AK10): auf /freigaben steht dieselbe Zahl „laut Freigabe vom
+    # … von …“ neben der Zahllast jetzt — die Zahl der Übersicht ist vergleichbar
+    seite = _main(client.get("/freigaben").text)
+    karte = seite[seite.index('id="ustva-2026-10"') :]
+    karte = karte[: karte.index("</section>")]
+    assert f"laut Freigabe vom {T0:%d.%m.%Y} von anna: Zahllast 1.987,65\xa0€" in karte
 
 
 # ---------------------------------------------------------------------------
@@ -583,10 +594,11 @@ def test_einstellungen_nicht_lesbar_seite_200_mit_meldezeile(welt, daten, caplog
     assert "Prüfen" in titel
     assert not {"Fristen", "Wartet auf Freigabe", "Aufgaben & Rückfragen"} & set(titel)
     assert "Alles erledigt" not in main
-    # die anderen Seiten bleiben fail-closed (/freigaben liest erst mit Schritt 13
-    # die Fristwerte)
+    # die anderen Seiten bleiben fail-closed (/freigaben liest seit Schritt 13 die
+    # Fristwerte)
     assert client.get("/aufgaben").status_code == 500
     assert client.get("/steuern/fristen").status_code == 500
+    assert client.get("/freigaben").status_code == 500
 
 
 def test_kein_benutzername_gesperrter_im_html(welt):
