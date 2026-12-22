@@ -12,6 +12,7 @@ from accounti.aufgaben import (
     erledige,
     gleiche_ab,
     halte_rueckfrage_fest,
+    kommentiere,
     melde_aufgabe,
     schliesse_wenn_erledigt,
     setze_status,
@@ -357,6 +358,36 @@ def test_veraltete_aufgabe_ist_ein_fehler(make_session):
         with pytest.raises(AufgabenError, match="inzwischen geändert"):
             _schliesse(lauf, alt, "weg", "system", JETZT)
     with make_session() as s:
+        a = lade_aufgabe(s, "1")
+    assert a.aktiv and a.zustaendig == "erika"
+
+
+@pytest.mark.parametrize("aktion", ["erledige", "weise_zu", "setze_status"])
+def test_uebergebene_aufgabe_muss_aktuell_sein(make_session, aktion):
+    """Gesamtprüfung P2, SI-1: Wer eine gelesene Aufgabe (statt der Nummer) übergibt,
+    ändert nur genau diesen Stand; ein Kommentar überschreibt nichts und geht weiter."""
+    from accounti.db.repo_aufgaben import AufgabeVeraltetError
+
+    with make_session() as s:
+        _melde(s)
+        s.commit()
+    with make_session() as s:
+        alt = lade_aufgabe(s, "1")
+    with make_session() as mensch:
+        weise_zu(mensch, "1", an="erika", von="erika")
+        mensch.commit()
+    aufrufe = {
+        "erledige": lambda s: erledige(s, alt, von="jan", text="belegfrei"),
+        "weise_zu": lambda s: weise_zu(s, alt, an="jan", von="jan"),
+        "setze_status": lambda s: setze_status(
+            s, alt, AufgabenStatus.WARTET, von="jan"
+        ),
+    }
+    with make_session() as s:
+        with pytest.raises(AufgabenError, match="inzwischen geändert") as fehler:
+            aufrufe[aktion](s)
+        assert isinstance(fehler.value.__cause__, AufgabeVeraltetError)
+        assert kommentiere(s, "Notiz", "jan", aufgabe=alt).text == "Notiz"
         a = lade_aufgabe(s, "1")
     assert a.aktiv and a.zustaendig == "erika"
 

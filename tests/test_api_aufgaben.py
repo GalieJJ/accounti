@@ -589,6 +589,33 @@ def test_veraltete_version_409_ohne_aenderung(welt):
     assert _zustand(welt, 3) == vorher
 
 
+@pytest.mark.parametrize("aktion", ["zuweisen", "erledigen"])
+def test_aenderung_zwischen_pruefung_und_schreiben_409(welt, monkeypatch, aktion):
+    """Gesamtprüfung SI-1 (D11b): Ändert jemand die Aufgabe, nachdem die Seite die
+    Version geprüft hat, aber vor dem Schreiben, gibt es 409 — die fremde Zuweisung
+    bleibt stehen. Vorher galt sie als gesehen und wurde still überschrieben."""
+    from accounti.api.seiten import aufgaben as modul
+    from accounti.aufgaben.erzeugung import weise_zu
+
+    original = modul._pruefe_aktiv
+
+    def dazwischen(aufgabe) -> None:  # noqa: ANN001
+        original(aufgabe)
+        _mit_db(welt, lambda s: weise_zu(s, aufgabe.nr, an="eva", von="eva"))
+
+    jan = welt.angemeldet("jan")
+    version = _aufgabe(welt, 3).version
+    monkeypatch.setattr(modul, "_pruefe_aktiv", dazwischen)
+    r = _post(welt, jan, 3, aktion, text="Kontoführungsgebühr")
+    assert r.status_code == 409, r.status_code
+    (h1,) = Baum(r.text).alle("h1")
+    assert text(h1) == "Inzwischen geändert"
+    danach = _zustand(welt, 3)
+    assert (danach["status"], danach["zustaendig"]) == ("offen", "eva")
+    assert danach["version"] == version + 1
+    assert "jan" not in {autor for _, autor, _ in danach["verlauf"]}
+
+
 def test_begruendung_fehlt_422_mit_fehlerliste(welt):
     """A108: „Beleg fehlt“ nur mit Begründung — ohne sie 422 mit Fehlerliste (Link
     aufs Feld), am Feld ``aria-invalid``; das Formular steht offen, nichts ändert

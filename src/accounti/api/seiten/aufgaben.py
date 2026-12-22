@@ -349,7 +349,9 @@ def _pruefe_aktiv(aufgabe: Aufgabe) -> None:
 
 # Vorbedingung einer Aktion: wirft 403/409 oder nennt die Fehler der Felder (422)
 Vorbedingung = Callable[[Angemeldet, Aufgabe, dict[str, str]], dict[str, Text]]
-# Fachfunktion: (Sitzung, Aufgabe, Person, Felder, jetzt)
+# Fachfunktion: (Sitzung, Aufgabe, Person, Felder, jetzt). Erledigen und Zuweisen geben
+# die geprüfte Aufgabe weiter, nicht ihre Nummer: Ändert sie jemand zwischen der Prüfung
+# der Version und dem Schreiben, gibt es 409 (Gesamtprüfung SI-1)
 Ausfuehrung = Callable[[Session, Aufgabe, str, dict[str, str], datetime], object]
 
 
@@ -393,7 +395,7 @@ def _erledigen(
     from accounti.aufgaben.erzeugung import erledige
 
     text = (felder.get("text") or "").strip() or None
-    return erledige(s, aufgabe.nr, person, text=text, jetzt=jetzt)
+    return erledige(s, aufgabe, person, text=text, jetzt=jetzt)
 
 
 def _zuweisen(
@@ -402,7 +404,7 @@ def _zuweisen(
     from accounti.aufgaben.erzeugung import weise_zu
 
     # „Mir zuweisen“: immer die angemeldete Person — ein Feld „an“ zählt nicht (T18)
-    return weise_zu(s, aufgabe.nr, an=person, von=person, jetzt=jetzt)
+    return weise_zu(s, aufgabe, an=person, von=person, jetzt=jetzt)
 
 
 def _kommentieren(

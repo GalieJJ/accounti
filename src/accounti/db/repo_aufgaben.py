@@ -55,6 +55,13 @@ class AufgabeVeraltetError(ValueError):
     """Die Aufgabe wurde seit dem Lesen geändert (anderer Lauf, anderer Mensch)."""
 
 
+def veraltet(nr: int, status: str) -> AufgabeVeraltetError:
+    return AufgabeVeraltetError(
+        f"Aufgabe #{nr} wurde inzwischen geändert (Status {status}) — "
+        "bitte neu laden und erneut versuchen."
+    )
+
+
 def _werte(a: Aufgabe) -> dict[str, Any]:
     werte: dict[str, Any] = {f: getattr(a, f) for f in _FELDER}
     werte["status"] = a.status.value
@@ -122,11 +129,7 @@ def aktualisiere_aufgabe(session: Session, a: Aufgabe) -> Aufgabe:
         msg = f"Aufgabe {a.id} nicht gefunden."
         raise ValueError(msg)
     if cast("CursorResult[Any]", ergebnis).rowcount != 1:
-        msg = (
-            f"Aufgabe #{row.nr} wurde inzwischen geändert (Status {row.status}) — "
-            "bitte neu laden und erneut versuchen."
-        )
-        raise AufgabeVeraltetError(msg)
+        raise veraltet(row.nr, row.status)
     return _row_zu_aufgabe(row)
 
 
