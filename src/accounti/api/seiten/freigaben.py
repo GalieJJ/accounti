@@ -366,21 +366,27 @@ def _mit_ustva(
     eintraege = fristenliste(s, heute, werte, monate=MONATE, geschichte=geschichte)
     zur_wahl = zeitraeume_zur_wahl(heute, werte.voranmeldungszeitraum)
 
-    gewaehlt: str | None = None
-    zeitraum_fehler: Text | None = None
-    if zeitraum_text is not None:
-        if zeitraum_text.strip() in zur_wahl and zeitraum_text.isascii():
-            gewaehlt = zeitraum_text.strip()
-        else:
-            zeitraum_fehler = Text(
-                "Diesen Zeitraum gibt es hier nicht — bitte einen aus der Liste wählen"
-            )
-
     def ist(e: Fristeintrag, art: str) -> bool:
         return e.frist.art == art
 
     bereit = bereite_meldungen(eintraege)
     frei = freigegebene_meldungen(eintraege)
+
+    # ``?zeitraum=``: aus der Auswahl (24 Monate, W69) oder ein Eintrag der Seite —
+    # auch ein bereiter bzw. freigegebener älter als 24 Monate, damit jede Zeile auf
+    # ihre Freigabe führt (A16, D22; Prüfung C, C-2, W77)
+    erlaubt = set(zur_wahl) | {
+        e.frist.zeitraum for e in bereit + frei if ist(e, "UStVA")
+    }
+    gewaehlt: str | None = None
+    zeitraum_fehler: Text | None = None
+    if zeitraum_text is not None:
+        if zeitraum_text.strip() in erlaubt and zeitraum_text.isascii():
+            gewaehlt = zeitraum_text.strip()
+        else:
+            zeitraum_fehler = Text(
+                "Diesen Zeitraum gibt es hier nicht — bitte einen aus der Liste wählen"
+            )
     ustva = {e.frist.zeitraum: e for e in eintraege if ist(e, "UStVA")}
     ustva_geschichte = geschichte[Meldeart.USTVA]
     dauer_geschichte = geschichte[Meldeart.DAUERFRIST]

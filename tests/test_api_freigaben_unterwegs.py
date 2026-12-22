@@ -768,3 +768,29 @@ def test_konfiguration_kaputt_lauf_bleibt_ustva_faellt_weg(lwelt, caplog):
     r = client.post("/freigaben/zahlungslauf/1", data=daten)
     assert r.status_code == 200, r.text
     assert "Zahlungslauf 1 freigegeben von freigeber" in r.text
+
+
+def test_alter_bereiter_zeitraum_zeilenlink_fuehrt_auf_die_freigabe(uwelt):
+    """C-2 (W77, A16, D22): Jede Zeile führt auf ihre Freigabe — auch ein bereiter
+    Zeitraum älter als 24 Monate (außerhalb der Auswahl) und ein freigegebener mit
+    „Werte ansehen“. Die Auswahl zeigt weiter nur die 24 Monate; ein alter Zeitraum
+    ohne Eintrag bleibt 422."""
+    uwelt.gemeldet("2024-05")
+    uwelt.mit(lambda s: frei(s, "2024-06", "vize"))
+    chef = uwelt.angemeldet("chef")
+    html = _main(chef.get("/freigaben").text)
+    optionen = re.findall(r'<option value="([^"]+)"', html)
+    assert len(optionen) == 24 and optionen[-1] == "2024-11"
+    links = re.findall(r'href="/freigaben\?zeitraum=([0-9Q-]+)#ustva-\1"', html)
+    alt = [z for z in links if z not in optionen]
+    assert alt == ["2024-09", "2024-10", "2024-06"], links
+    for zeitraum in alt:
+        r = chef.get(f"/freigaben?zeitraum={zeitraum}")
+        assert r.status_code == 200, (zeitraum, r.text)
+        karte = _karte(_main(r.text), f"ustva-{zeitraum}")
+        assert "Diesen Zeitraum gibt es hier nicht" not in r.text, zeitraum
+        assert '<code class="werte-hash">' in karte, zeitraum
+        if zeitraum != "2024-06":  # freigegeben: Werte ohne Formular
+            assert ">Voranmeldung freigeben</button>" in karte, zeitraum
+    for falsch in ("2024-05", "2024-04"):  # übermittelt bzw. vor dem Meldeweg
+        assert chef.get(f"/freigaben?zeitraum={falsch}").status_code == 422, falsch
