@@ -2021,6 +2021,10 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     - 409 nach dem Code: Der Code ist verbraucht, neu laden (T15);
     - „gesehen“ deckt die Werte, nicht die Befunde: Kommt zwischen Anzeige und Absenden eine
       Warnung hinzu, steht sie trotzdem in den `hinweise` der Freigabe (F21).
+    - Ist die Fachkonfiguration ungültig, fehlt nur der Abschnitt USt-VA („Einstellungen
+      nicht lesbar“), Zahlungsläufe bleiben freigebbar; unlesbare Einstellungen: 500 (W76).
+    - Ohne Zahlungslauf steht die USt-VA oben (W78); ältere bereite Zeiträume als 24 Monate
+      öffnen ihre Zeile, die Auswahl zeigt sie nicht (W77).
 
     `test_abschnitt_zahlungslauf` (`tests/test_api_hilfe.py:159`) bleibt.
 - [ ] **i18n:**
@@ -2116,6 +2120,11 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - AK101: 390 × 844 als `fritz` (freigeber). Zusammenfassung, Codefeld und „Zahlungslauf
     freigeben“ der ersten Karte liegen vollständig im ersten Bildschirm; der Knopf ist ≥ 44 px
     hoch und so breit wie der Karteninhalt.
+    - Nach Prüfung C (C-3, W78) auch **ohne** Lauf (erste USt-VA-Karte) messen, beides mit
+      grobem Zeiger (`hasTouch`, wie `probe.mjs`) und gegen die Oberkante der unteren Leiste.
+      Stand 9eb654a…a0582be: mit Lauf und grobem Zeiger liegt der Knopf bei 742–786, also
+      6 px unter der Leiste (780; feiner Zeiger 722–766) — offen (N1, siehe „Prüfung des
+      Abschnitts C“).
   - AK63 (Teil Handy): Hauptaktion jeder Karte auf `/` bei 390 px volle Breite, ≥ 44 px, für
     Knopf **und** Navigationslink (D2a, F7).
   - AK55/A106: Klickziele ≥ 24 px, mit grobem Zeiger 44 px; Filterpillen und Gesellschaftsknöpfe.
@@ -3544,6 +3553,60 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
     `test_elster_meldestand`, `test_akzeptanz_web`, `test_api_statisch`) 392 passed; nach
     der Korrektur der Zeilen erneut 7 Dateien 267 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Prüfung des Abschnitts C (Schritte 10–13)
+
+Eine unabhängige Prüfung des Abschnitts C ergab sechs Befunde (C-1 bis C-6; drei „Mittel“,
+drei „Niedrig“, keiner „Hoch“). Jeder Befund wurde am Code nachgeprüft (Arbeitsordner
+`/opt/accounti/.claude/arbeit/p2/nach-pruef-c/`: `t.sh`, `mutiere.py`, `mess.mjs`,
+`endlauf.sh`). Alle sechs treffen zu. Behoben wurde testgetrieben: Code-Änderungen mit Test
+zuerst rot (im Verhalten), reine Testlücken mit Mutationsnachweis (Mutation zurückgenommen,
+Datei danach gleich, per SHA-256 geprüft).
+
+| Nr | Schwere | Urteil | Befund | Umgang | Commit |
+|---|---|---|---|---|---|
+| C-1 | Mittel | bestätigt (Fehler) | Eine ungültige Fachkonfiguration (`KonfigurationError`, z. B. `ustid_pruefung: max_alter_tage: kaputt`) machte `GET /freigaben` ganz zu 500 — auch die Lauf-Freigabe im Browser fiel aus (Formular und `freigabe_hash` nur auf dieser Seite), vor Schritt 13 ging sie. D21a/Q31 entscheidet 500 nur für unlesbare Einstellungen | `lade_freigaben` teilt sich: Läufe, dann `_mit_ustva`; ein `KonfigurationError` dort lässt fail-closed den USt-VA-Teil weg (keine Karten, Zeilen, Formulare, keine Auswahl, `?zeitraum=` unbeachtet), an seiner Stelle `hinweis("fehler")` „Einstellungen nicht lesbar — accounti einstellungen pruefen“ (msgid der Startseite), Ursache nur als Typname im Protokoll. `EinstellungenNichtLesbar` bleibt 500 (`test_api_uebersicht::test_einstellungen_nicht_lesbar_seite_200_mit_meldezeile` unverändert grün). Test `test_api_freigaben_unterwegs.py::test_konfiguration_kaputt_lauf_bleibt_ustva_faellt_weg` (auch mit `?zeitraum=`; danach POST des Laufs 200) — zuerst rot (500) | 5b1d78b |
+| C-2 | Mittel | bestätigt (Fehler) | Zeilen und „Werte ansehen“ verlinken `?zeitraum=` auch für Zeiträume älter als 24 Monate; `?zeitraum=` galt nur für die Auswahl (W69) → 422, im Browser nicht freigebbar, aber gezählt (A16, D22) | Erlaubt sind die Auswahl und jeder USt-VA-Zeitraum aus `bereite_meldungen` und `freigegebene_meldungen`; die Auswahl zeigt weiter nur 24 Monate, ein alter Zeitraum ohne Eintrag bleibt 422. Test `::test_alter_bereiter_zeitraum_zeilenlink_fuehrt_auf_die_freigabe` (Meldeweg 2024-05, freigegeben 2024-06, Uhr 20.10.2026: 2024-09, 2024-10 und 2024-06 → 200 mit Werten, bereite mit Formular; 2024-05/2024-04 → 422) — zuerst rot (422 für 2024-09) | 77ddf55 |
+| C-3 | Mittel | bestätigt (Fehler) | Ohne Zahlungslauf schob der Leerblock der Läufe Codefeld und Knopf der ersten USt-VA-Karte bei 390 × 844 aus dem ersten Bildschirm (A126) | Nachgemessen (Chromium, Playwright 1.59.1, `fritz`, hell und dunkel; Lauf auf „storniert“): vorher laut Prüfung Knopf 923–967. Der Vorschlag „Leerzustand als eine Zeile“ allein reichte nicht (Knopf 781–825 fein, 801–845 grob; Leiste ab 780), denn die USt-VA-Karte ist höher als die Lauf-Karte. Darum steht ohne Lauf, aber mit USt-VA-Einträgen der Abschnitt USt-VA **vor** dem der Läufe (Vorschlag 2 der Prüfung); der Leerzustand der Läufe bleibt mit Satz und Link (AK54). Danach Knopf 701–745 (fein) bzw. 721–765 (grob). Test `::test_ohne_lauf_steht_ustva_zuerst` (mit Lauf bleibt die Reihenfolge) — zuerst rot (`['laeufe', 'ustva']`); Schritt 17 misst AK101 auch ohne Lauf | 94888e4 |
+| C-4 | Niedrig | bestätigt (Testlücke) | Die Umstellung des Lauf-POST auf `dienste.uhr().date()` (D23) prüfte kein Test; M10 (`date.today()`) überlebte | `::test_lauf_freigabe_mit_der_uhr_der_dienste`: Uhr einen Tag nach dem Ausführungstag → 409 „Vergangenheit“, Lauf bleibt Entwurf, derselbe Code gilt danach. M10 rot (200 statt 409) | d50957c |
+| C-5 | Niedrig | bestätigt (Testlücke) | Dass freigegebene Zeiträume auf `GET /freigaben` ohne Prüfregeln vorbereitet werden (D22, W68), prüfte nur die Fachfunktion; M4 („ohne = leere Menge“) überlebte | `::test_freigegebene_auf_der_seite_ohne_pruefregeln`: bereite plus freigegebene Karte mit Werten → genau ein `pruef_befunde`; über `?zeitraum=` gewählt zwei. M4 rot (2 ≠ 1), Mutation „gewählt auch ohne Prüfregeln“ rot (1 ≠ 2) | ea9877d |
+| C-6 | Niedrig | bestätigt (Fehler) | „1 Zahlungen · Ausführung …“ auf `/` und in der CLI (englisch „1 payments“); dieselbe Lücke bei „überfällig seit 1 Tagen“ und „in 1 Tagen“ der Fristzeilen | Die Fachschicht wählt die msgid nach der Zahl wie schon bei „älteste seit %(tage)s Tag“: `%(anzahl)s Zahlung · …`, `überfällig seit %(tage)s Tag`, `fällig am …, in %(tage)s Tag` neu in `KARTENTEXTE` und `en.yaml`. Tests `test_uebersicht.py::test_einzahl_bei_einer_zahlung_und_einem_tag`, `test_api_freigaben_unterwegs.py::test_uebersicht_eine_zahlung_in_der_einzahl` (de, en), `test_cli_uebersicht.py::test_text_ausgabe_nennt_ziele` erweitert — alle zuerst rot | a0582be |
+
+- **Abweichungen dazu:**
+  - W76 (C-1, D21a, Q31) Ein `KonfigurationError` (ungültiger Wert einer Fachkonfiguration)
+    nimmt auf `/freigaben` nur den USt-VA-Teil weg, statt die Seite zu 500 zu machen. D21a
+    nennt nur `EinstellungenNichtLesbar`/`EinstellungsquelleFehlt`; dabei bleibt es (500).
+    Begründung: Die Lauf-Freigabe liest nur den Abschnitt `zahlung`; ein Fehler in
+    `ustid_pruefung`, `buchhaltung` oder `elster` macht sie nicht unsicher. Fail-closed bleibt
+    der USt-VA-Teil, denn freigeben mit unklarer Konfiguration wäre gefährlich (D21a). Ein
+    Fehler in `zahlung` selbst bleibt 500, sobald ein Lauf wartet (`lade_zahlung` vor dem
+    Fang).
+  - W77 (C-2, W69) `?zeitraum=` gilt für die Auswahl **und** für jeden bereiten bzw.
+    freigegebenen USt-VA-Zeitraum der Fristenliste, auch außerhalb der 24 Monate. Die
+    Auswahl selbst bleibt bei 24 Monaten (A126 „wählen statt tippen“).
+  - W78 (C-3, D22) Ohne Lauf, aber mit USt-VA-Karten oder -Zeilen steht der Abschnitt
+    „Umsatzsteuer-Voranmeldung“ vor „Zahlungsläufe“ (D22 nennt die Läufe zuerst). Mit Lauf,
+    und wenn keine USt-VA wartet, gilt die Reihenfolge des Plans.
+  - W79 (C-6) Drei msgids neu statt `ngettext`: Die Karten tragen msgids als Daten
+    (`Eintrag.neben`, JSON der CLI), `ngettext` bräuchte eine zweite Form im Datensatz.
+    Deutsch und Englisch unterscheiden nur 1 und den Rest; so macht es die Prüfen-Karte
+    schon.
+- **Neu beobachtet, offen:**
+  - N1 (AK101, Schritt 17) Mit Lauf und **grobem** Zeiger (`hasTouch`, wie `probe.mjs` bei
+    390 px) liegt „Zahlungslauf freigeben“ bei 742–786, 6 px unter der Oberkante der
+    unteren Leiste (780). Die Prüfung maß mit feinem Zeiger (722–766). Mehr Höhe hat das
+    Codefeld: Der Link „Wiederherstellungscode verwenden“ bekommt mit grobem Zeiger 44 px
+    (P1-Baustein). Die Entscheidung (welches Element kürzer wird) gehört in die
+    Browserprobe von Schritt 17, die AK101 ohnehin so misst.
+  - Die Hilfe zu W76–W78 kommt mit Schritt 14 (dort eingetragen).
+- **Tests danach** (Endlauf, `schwer`, in drei Teilen; Dateiliste
+  `/opt/accounti/.claude/arbeit/p2/nach-pruef-c/testdateien.txt`): 37 Dateien — die
+  Abschnittsdateien der Schritte 10–13, der Prüfblock und die Nachbarn aus Schritt 13 sowie
+  `test_aufgaben_liste`, `test_cli_fristen` — 1 006 passed, mit und ohne
+  `GITHUB_ACTIONS=true` (je 376 + 274 + 356). Neue bzw. erweiterte Fälle:
+  `test_api_freigaben_unterwegs` +6 (24 → 30), `test_uebersicht` +1, `test_cli_uebersicht`
+  1 erweitert.
+- `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 
