@@ -3950,14 +3950,14 @@ Datei danach gleich, per SHA-256 geprüft).
 - **Abweichungen:**
   - W95 Die Plan-Liste nennt „Doku-Tests (`test_doku_*`)“; solche Dateien gibt es nicht.
     Geprüft wurden `test_spec_rueckverfolgung.py` und alle Tests, die Handbuch, CHANGELOG,
-    Betrieb oder Bauplan lesen (`grep`): erst 214 passed (zwei Dateien), am Ende 302 passed (zwölf Dateien).
+    Betrieb, Bauplan oder README lesen (`grep`), dazu `test_i18n_katalog`: 302 passed
+    (zwölf Dateien).
   - W96 Über den Plan hinaus wurden die „geplant (P2)“-Sätze in `01-einstieg.md`,
     `03-belege.md`, `05-…`, `07-…` und `08-steuern.md` nachgeführt — sie wären mit P2
     falsch. Die Handbuch-Grenze nennt jetzt die Dauer von `/freigaben` bei sehr vielen
     Buchungen (W86).
-- **Tests:** 12 Dateien (die Tests, die Handbuch, CHANGELOG, Betrieb, Bauplan oder README lesen,
-  dazu `test_i18n_katalog`): 302 passed. Commit
-  „Übersicht P2: Doku“.
+- **Tests:** siehe W95; nach dem Eintrag in den Plan `test_spec_rueckverfolgung.py` und
+  `test_einstellungen_inventar.py` noch einmal: 18 passed. Commit „Übersicht P2: Doku“.
 
 ---
 
