@@ -101,18 +101,20 @@ ERLEDIGT = {
 }
 
 
-ZIFFERN_MAX = 18  # < 2^63: passt in jede Datenbank-Ganzzahl
+ZAHL_MAX = 2**31 - 1  # INTEGER: so groß sind die Nummernspalten (PostgreSQL)
+ZIFFERN_MAX = 18  # mehr Stellen gar nicht erst lesen
 
 
 def ascii_zahl(wert: str | None) -> int | None:
     """Ganze Zahl aus Formular, Abfrage oder Pfad — nur aus ASCII-Ziffern und höchstens
-    ``ZIFFERN_MAX`` Stellen, sonst ``None``. ``str.isdigit()`` ist auch für „²“ wahr
-    (``int`` scheitert: 500) und für „٩“ (``int`` liest 9); mehr als 4300 Ziffern
-    lehnt ``int`` ab, ab 2^63 die Datenbank (Runde 3: beides 500)."""
+    ``ZAHL_MAX``, sonst ``None``. ``str.isdigit()`` ist auch für „²“ wahr (``int``
+    scheitert: 500) und für „٩“ (``int`` liest 9); mehr als 4300 Ziffern lehnt ``int``
+    ab (Runde 3), ab 2^31 PostgreSQL (Gesamtprüfung P2, SI-4)."""
     wert = (wert or "").strip()
     if not (wert.isascii() and wert.isdigit()) or len(wert) > ZIFFERN_MAX:
         return None
-    return int(wert)
+    zahl = int(wert)
+    return zahl if zahl <= ZAHL_MAX else None
 
 
 def formularkonto(wert: str | None, feld: str) -> str:

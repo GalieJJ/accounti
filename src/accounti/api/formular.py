@@ -44,6 +44,9 @@ async def formular(request: Request) -> dict[str, str]:
             )
         except (UnicodeDecodeError, ValueError) as fehler:
             raise HTTPException(400, Text("Formular nicht lesbar")) from fehler
+        if any("\x00" in teil for paar in paare for teil in paar):
+            # PostgreSQL kennt kein NUL in Texten (500), SQLite speicherte es (SI-4)
+            raise HTTPException(400, Text("Formular nicht lesbar"))
         for name, wert in paare:
             felder.setdefault(name, wert)
     setattr(request.state, _SCHLUESSEL, felder)

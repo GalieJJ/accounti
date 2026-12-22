@@ -473,7 +473,10 @@ def test_nr_nicht_ascii_oder_zu_gross_404(welt):
     jan = welt.angemeldet("jan")
     praefix = str(_aufgabe(welt, 1).id)[:13]  # mit „-“
     token = csrf(jan)
-    for nr in ("abc", "２", "99999999999999999999", "0", "999", praefix):
+    # 2147483648: größer als die Spalte aufgaben.nr (32 Bit) — PostgreSQL gäbe 500
+    # (Gesamtprüfung SI-4)
+    zu_gross = ("99999999999999999999", "2147483648")
+    for nr in ("abc", "２", *zu_gross, "0", "999", praefix):
         assert jan.get(f"/aufgaben/{nr}").status_code == 404, nr
         for aktion in ("erledigen", "zuweisen", "kommentieren"):
             r = jan.post(
@@ -485,6 +488,17 @@ def test_nr_nicht_ascii_oder_zu_gross_404(welt):
 
 
 # --- Aktionen ----------------------------------------------------------------------
+
+
+def test_ascii_zahl_hoechstens_32_bit():
+    """Gesamtprüfung SI-4: Die Nummernspalten sind INTEGER (32 Bit); was nicht passt,
+    ist keine Nummer."""
+    from accounti.api.seiten.pruefen import ascii_zahl
+
+    assert ascii_zahl("2147483647") == 2147483647
+    assert ascii_zahl("0002147483647") == 2147483647
+    for wert in ("2147483648", "3000000000", "999999999999999999", "9" * 5000):
+        assert ascii_zahl(wert) is None, wert[:20]
 
 
 def test_ak62_erledigen_wie_cli(welt, zwilling, monkeypatch):
@@ -614,6 +628,19 @@ def test_aenderung_zwischen_pruefung_und_schreiben_409(welt, monkeypatch, aktion
     assert (danach["status"], danach["zustaendig"]) == ("offen", "eva")
     assert danach["version"] == version + 1
     assert "jan" not in {autor for _, autor, _ in danach["verlauf"]}
+
+
+def test_nul_im_formular_400_ohne_schreiben(welt):
+    """Gesamtprüfung SI-4: Ein NUL-Zeichen lehnt PostgreSQL ab (500), SQLite speicherte
+    es — jedes Formular weist es mit 400 ab."""
+    jan = welt.angemeldet("jan")
+    vorher = _zustand(welt, 3)
+    for felder in ({"text": "a\x00b"}, {"text": "ab", "x\x00": "1"}):
+        for aktion in ("kommentieren", "erledigen"):
+            r = _post(welt, jan, 3, aktion, **felder)
+            assert r.status_code == 400, (aktion, felder, r.status_code)
+            assert "Formular nicht lesbar" in r.text
+    assert _zustand(welt, 3) == vorher
 
 
 def test_begruendung_fehlt_422_mit_fehlerliste(welt):
