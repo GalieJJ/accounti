@@ -82,9 +82,9 @@ HILFE: dict[Hilfethema, Hilfe] = {
     Hilfethema.UEBERSICHT: Hilfe(
         N_("Übersicht"),
         N_(
-            "Die Übersicht zeigt, was in der aktiven Gesellschaft ansteht: offene "
-            "Rechnungen, Buchungen und Belege zur Prüfung und Zahlungsläufe, die auf "
-            "eine Freigabe warten."
+            "Die Übersicht zeigt, was in der aktiven Gesellschaft jetzt zu tun ist: je "
+            "Thema eine Karte, die dringendsten zuerst. Jede Zahl führt auf genau die "
+            "Liste dahinter."
         ),
         (
             N_(
@@ -92,20 +92,96 @@ HILFE: dict[Hilfethema, Hilfe] = {
                 "Gewechselt wird über ihren Namen oder unter „Mehr“."
             ),
             N_(
-                "Die Zahlen in der Navigation zählen offene Vorschläge (Prüfen) und "
-                "Zahlungsläufe im Entwurf (Freigaben)."
+                "Die Zahlen in der Navigation zählen offene Vorschläge (Prüfen), "
+                "Zahlungsläufe und Umsatzsteuer-Voranmeldungen, die auf eine Freigabe "
+                "warten (Freigaben), und aktive Aufgaben (Aufgaben)."
             ),
-            N_("Fällige offene Rechnungen stehen in der Liste darunter."),
+            N_(
+                "Welche Karten und Knöpfe erscheinen, hängt von Ihrer Rolle ab: Wer "
+                "nur lesen darf, sieht die Zahlen ohne Knöpfe."
+            ),
         ),
         (
             Abschnitt(
-                "offene-posten",
-                N_("Woher die offenen Posten kommen"),
+                "karten",
+                N_("Karten und Dringlichkeit"),
                 (
                     N_(
-                        "Offene Posten sind gebuchte Rechnungen, die noch nicht ganz "
-                        "bezahlt sind. In der Kommandozeile zeigt sie accounti opos "
-                        "liste; in der Übersicht stehen die fälligen."
+                        "Karten mit überfälligen Einträgen stehen zuerst (rot), dann "
+                        "heute fällige (gelb), dann die übrigen; bei gleicher "
+                        "Dringlichkeit in der Reihenfolge Prüfen, Wartet auf Freigabe, "
+                        "Fristen, Aufgaben, Bank, Prüfhinweise und — nur für die "
+                        "Verwaltung — Einrichtung & Betrieb."
+                    ),
+                    N_(
+                        "Karten ohne offene Einträge stehen in der Zeile „Erledigt“; "
+                        "dort nennt „Fristen“ auch die nächste Steuerfrist. Ist nichts "
+                        "offen, steht „Alles erledigt“ mit dem letzten Bankabruf und "
+                        "der nächsten Steuerfrist da."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "andere-gesellschaften",
+                N_("In anderen Gesellschaften"),
+                (
+                    N_(
+                        "Haben Sie Rollen in weiteren Gesellschaften, nennt die "
+                        "Übersicht dort die offenen Prüfungen und Freigaben. Ein Klick "
+                        "auf eine Zahl wechselt die Gesellschaft und öffnet die Liste; "
+                        "ein Klick auf den Namen öffnet ihre Übersicht."
+                    ),
+                    N_(
+                        "„nichts offen“ steht nur, wenn jede Zahl da und null ist. "
+                        "„Zahlen unvollständig“: Eine Zahl kam nicht rechtzeitig. "
+                        "„nicht erreichbar“: Die Datenbank der Gesellschaft antwortet "
+                        "nicht."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "betraege",
+                N_("Beträge verbergen"),
+                (
+                    N_(
+                        "Der Schalter „Beträge verbergen“ zeigt statt der Beträge auf "
+                        "der Übersicht nur •••, etwa wenn jemand mitliest. Die Wahl "
+                        "gilt auf jedem Gerät; ändern lässt sie sich auch unter „Mein "
+                        "Konto“."
+                    ),
+                    N_(
+                        "Verborgen werden die Beträge der Karten und Kennzahlen. "
+                        "Freitexte wie der Titel einer Aufgabe bleiben, wie sie sind, "
+                        "auch wenn darin ein Betrag steht. Die Freigaben zeigen ihre "
+                        "Beträge immer, denn freigegeben wird, was zu sehen ist."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "jahresabschluss",
+                N_("Jahresabschluss vorbereiten"),
+                (
+                    N_(
+                        "Der Prüfhinweis „Jahresabschluss vorbereiten“ erscheint ab "
+                        "dem letzten Monat des Wirtschaftsjahres. Er endet, sobald das "
+                        "Jahr gesperrt ist, längstens sechs Monate nach dem Ende des "
+                        "Wirtschaftsjahres."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "einstellungen",
+                N_("Einstellungen nicht lesbar"),
+                (
+                    N_(
+                        "Kann accounti die Einstellungen der Gesellschaft nicht lesen, "
+                        "zeigt die Übersicht oben „Einstellungen nicht lesbar“ und nur "
+                        "die Karten, die ohne Einstellungen auskommen. Die Ursache "
+                        "nennt accounti einstellungen pruefen."
+                    ),
+                    N_(
+                        "Fristen, Aufgaben und Freigaben öffnen in diesem Fall nicht; "
+                        "sie zeigen lieber nichts als etwas Falsches."
                     ),
                 ),
             ),
@@ -191,15 +267,115 @@ HILFE: dict[Hilfethema, Hilfe] = {
                     N_("Danach steht der Lauf hier zur Freigabe."),
                 ),
             ),
+            Abschnitt(
+                "ustva",
+                N_("Umsatzsteuer-Voranmeldung freigeben"),
+                (
+                    N_(
+                        "Jede Voranmeldung, die auf eine Freigabe wartet, steht als "
+                        "Karte da; höchstens zwei zeigen ihre Werte mit Codefeld, "
+                        "weitere stehen als Zeile mit Link. Über „Anderer Zeitraum …“ "
+                        "lässt sich jeder Zeitraum der letzten 24 Monate wählen; "
+                        "ältere wartende Zeiträume öffnen sich über ihre Zeile."
+                    ),
+                    N_(
+                        "Freigegeben werden genau die Werte, die auf der Karte stehen: "
+                        "Ändern sie sich zwischen Anzeige und Freigabe, etwa durch "
+                        "eine neue Buchung, lehnt accounti ab und zeigt die neuen "
+                        "Werte. Das betrifft die Werte, nicht die Befunde: Eine "
+                        "Warnung, die erst danach entsteht, steht trotzdem bei der "
+                        "Freigabe."
+                    ),
+                    N_(
+                        "Ohne Zahlungslauf steht die Umsatzsteuer-Voranmeldung oben, "
+                        "damit Codefeld und Knopf auch auf dem Handy im ersten Bild "
+                        "liegen."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "vier-augen",
+                N_("Vier-Augen-Prinzip: 1 von 2"),
+                (
+                    N_(
+                        "Verlangt die Gesellschaft zwei Personen, steht nach der "
+                        "ersten Freigabe „1 von 2“ und „wartet auf eine zweite Person“ "
+                        "mit dem Namen der ersten. Freigeben muss dann eine andere "
+                        "Person."
+                    ),
+                    N_(
+                        "Wird das Vier-Augen-Prinzip eingeschaltet, zählen nur "
+                        "Freigaben mit Vermerk: Eine ältere Freigabe von vorher reicht "
+                        "nicht mehr, der Zeitraum ist wieder freizugeben."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "freigegeben",
+                N_("Freigegeben, noch nicht übermittelt"),
+                (
+                    N_(
+                        "Freigegebene Voranmeldungen stehen in diesem Abschnitt mit "
+                        "dem Befehl zum Übermitteln; übermittelt wird in der "
+                        "Kommandozeile."
+                    ),
+                    N_(
+                        "Haben sich die Werte seit der Freigabe geändert, steht dort "
+                        "„Werte geändert — neu freigeben“. Die Zahl in der Navigation "
+                        "zählt solche Voranmeldungen nicht mit; sie nennt nur, was "
+                        "noch nicht freigegeben ist."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "dauerfrist",
+                N_("Dauerfristverlängerung"),
+                (
+                    N_(
+                        "Den Antrag auf Dauerfristverlängerung mit Sondervorauszahlung "
+                        "zeigt die Seite als Hinweis; freigegeben und übermittelt wird "
+                        "er in der Kommandozeile mit accounti ustva dauerfrist."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "konflikt",
+                N_("„Inzwischen geändert“"),
+                (
+                    N_(
+                        "Merkt accounti die Änderung schon vor dem Code, bleibt der "
+                        "Code unverbraucht: Seite neu laden, die neuen Werte prüfen "
+                        "und erneut freigeben."
+                    ),
+                    N_(
+                        "Ändern sich die Werte erst, während der Code geprüft wird, "
+                        "ist der Code verbraucht und es entsteht keine Freigabe. Dann "
+                        "die Seite neu laden und mit einem neuen Code freigeben."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "einstellungen",
+                N_("Einstellungen nicht lesbar"),
+                (
+                    N_(
+                        "Ist ein Wert der Konfiguration ungültig, fehlt nur der "
+                        "Abschnitt Umsatzsteuer-Voranmeldung mit dem Hinweis "
+                        "„Einstellungen nicht lesbar“; Zahlungsläufe bleiben "
+                        "freigebbar. Sind die Einstellungen ganz unlesbar, öffnet die "
+                        "Seite nicht. Die Ursache nennt accounti einstellungen "
+                        "pruefen."
+                    ),
+                ),
+            ),
         ),
     ),
-    # Plan P2, Schritt 9: je ein Eintrag mit einem Abschnitt (Sprungziel der
-    # Leerzustände); die Texte schreibt Schritt 14 aus
     Hilfethema.STEUERN: Hilfe(
         N_("Steuern"),
         N_(
-            "Hier stehen die Steuerfristen der nächsten zwölf Monate mit ihrem Stand — "
-            "Umsatzsteuer-Voranmeldung, Zusammenfassende Meldung und Dauerfrist."
+            "Hier stehen die Steuerfristen der nächsten zwölf Monate und alle "
+            "überfälligen, je mit ihrem Stand — Umsatzsteuer-Voranmeldung, "
+            "Dauerfristverlängerung, Zusammenfassende Meldung und OSS."
         ),
         (
             N_("Die Liste zeigt je Frist Art, Zeitraum, Datum und Stand."),
@@ -218,7 +394,88 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "Gesellschaft: Voranmeldungszeitraum, Dauerfristverlängerung "
                         "und Bundesland."
                     ),
-                    N_("In der Kommandozeile zeigt accounti fristen dieselbe Liste."),
+                    N_(
+                        "Fällt ein Fristende auf einen Samstag, Sonntag oder Feiertag, "
+                        "gilt der nächste Werktag (§ 108 Abs. 3 AO); die Liste nennt "
+                        "dann das gesetzliche Datum und den Grund."
+                    ),
+                    N_(
+                        "Werte je Jahr gelten fort: Steht die Dauerfristverlängerung "
+                        "nur für 2026 in den Einstellungen, gilt sie auch 2027 und "
+                        "danach, bis ein anderer Wert eingetragen ist."
+                    ),
+                    N_(
+                        "Wer vierteljährlich meldet, beantragt die "
+                        "Dauerfristverlängerung ohne Sondervorauszahlung; diesen "
+                        "Antrag zeigt die Liste nicht."
+                    ),
+                    N_(
+                        "In der Kommandozeile zeigt accounti fristen --monate 12 "
+                        "dieselbe Liste, mit --json maschinenlesbar."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "stand",
+                N_("Was der Stand bedeutet"),
+                (
+                    N_(
+                        "offen: Der Zeitraum läuft noch. vorbereitet: Der Zeitraum ist "
+                        "vorbei, aber noch nicht freigegeben. 1 von 2 Freigaben: Die "
+                        "zweite Person fehlt noch. freigegeben: Es fehlt nur noch die "
+                        "Übermittlung. übermittelt: an ELSTER gesendet; eine neue "
+                        "Freigabe danach steht als Berichtigung."
+                    ),
+                    N_(
+                        "Zusammenfassende Meldung und OSS gibt die Gesellschaft im "
+                        "BZSt-Portal ab; accounti sieht diese Abgabe nicht und zeigt "
+                        "nach dem Zeitraum „Abgabe im BZSt-Portal“."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "meldeweg",
+                N_("Ab wann „überfällig“ gilt"),
+                (
+                    N_(
+                        "Stand und „überfällig“ zeigt accounti für eine Meldeart erst "
+                        "ab der ersten Freigabe oder Übermittlung über accounti, und "
+                        "nur für Zeiträume ab dieser ersten. Meldet die Gesellschaft "
+                        "über Steuerberatung oder Mein ELSTER, bleiben die Fristen "
+                        "neutral."
+                    ),
+                    N_(
+                        "Zusammenfassende Meldung und OSS gelten bis sieben Tage nach "
+                        "der Frist als überfällig und fallen danach aus der Liste."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "zm-oss",
+                N_("Zusammenfassende Meldung und OSS"),
+                (
+                    N_(
+                        "Die Zusammenfassende Meldung erscheint nur, wenn ihr Zeitraum "
+                        "eingetragen ist (elster.zm_zeitraum: monat oder quartal). "
+                        "Tragen Sie ihn nur ein, wenn innergemeinschaftliche Umsätze "
+                        "anfallen: Eine Nullmeldung gibt es nicht, und accounti prüft "
+                        "die Umsätze dafür nicht."
+                    ),
+                    N_(
+                        "Die OSS-Steuererklärung erscheint für die Quartale, in denen "
+                        "die Gesellschaft am OSS-Verfahren teilnimmt."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "sprache",
+                N_("Englische Oberfläche"),
+                (
+                    N_(
+                        "Auf Englisch stehen Fristarten und Wochentage englisch da; "
+                        "die Namen der Feiertage und Fachbegriffe wie USt-VA und "
+                        "ELSTER bleiben deutsch."
+                    ),
                 ),
             ),
         ),
@@ -232,8 +489,12 @@ HILFE: dict[Hilfethema, Hilfe] = {
         (
             N_("Die Zahl in der Navigation nennt alle aktiven Aufgaben."),
             N_(
-                "Eine Aufgabe ist aktiv, solange sie offen ist, bearbeitet wird "
-                "oder wartet."
+                "Eine Aufgabe ist aktiv, solange sie offen ist, bearbeitet wird oder "
+                "wartet."
+            ),
+            N_(
+                "Eine Aufgabe öffnen: Dort können Sie sie sich zuweisen, kommentieren "
+                "und als erledigt melden."
             ),
         ),
         (
@@ -245,6 +506,40 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "accounti legt Aufgaben selbst an, etwa wenn ein Beleg fehlt "
                         "oder eine Rückfrage offen ist; in der Kommandozeile auch "
                         "accounti aufgaben."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "filter",
+                N_("Filter"),
+                (
+                    N_(
+                        "an mich: Ihnen persönlich zugewiesen. an meine Rolle: einer "
+                        "Rolle zugewiesen, die Ihnen in den Einstellungen der Aufgaben "
+                        "zugeordnet ist (aufgaben.rollen) — nicht die Rolle Ihrer "
+                        "Anmeldung. unzugewiesen: niemandem zugewiesen. überfällig: "
+                        "Fälligkeit vor heute. alle: alle aktiven Aufgaben."
+                    ),
+                    N_(
+                        "Dieselben Filter hat die Kommandozeile: accounti aufgaben "
+                        "liste --filter an-mich (mit --json maschinenlesbar). "
+                        "Erledigte Aufgaben zeigt nur die Kommandozeile."
+                    ),
+                ),
+            ),
+            Abschnitt(
+                "rechte",
+                N_("Wer was darf"),
+                (
+                    N_(
+                        "Wer nur lesen darf, sieht die Aufgaben ohne Knöpfe. Jede "
+                        "andere Rolle kann eine Aufgabe übernehmen („Mir zuweisen“), "
+                        "kommentieren und erledigen."
+                    ),
+                    N_(
+                        "Eine Aufgabe „Beleg fehlt“ erledigt nur, wer buchen oder "
+                        "Buchungen freigeben darf, und nur mit Begründung: Sie erklärt "
+                        "den Umsatz für belegfrei."
                     ),
                 ),
             ),

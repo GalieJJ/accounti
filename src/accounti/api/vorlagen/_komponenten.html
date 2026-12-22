@@ -251,7 +251,7 @@ feld{% if fehler %} feld-fehler{% elif warnung %} feld-warnung{% endif %}
 {#- Verlauf (P2, GD N9): eintraege = (art, kopf, zeit, text) mit art ereignis, kommentar
     oder rueckfrage; kopf „Autor · Art“, zeit schon formatiert. -#}
 {% macro verlauf(eintraege) -%}
-<ol class="verlauf">{% for art, kopf, zeit, text in eintraege %}<li class="verlauf-{{ {"ereignis": "ereignis", "kommentar": "kommentar", "rueckfrage": "rueckfrage"}[art] }}"><div class="liste-kopf"><span class="verlauf-kopf">{{ kopf }}</span><span class="verlauf-zeit">{{ zeit }}</span></div><p>{{ text }}</p></li>{% endfor %}</ol>
+<ol class="verlauf">{% for art, kopf, zeit, text in eintraege %}<li class="verlauf-{{ {"ereignis": "ereignis", "kommentar": "kommentar", "rueckfrage": "rueckfrage"}[art] }}"><div class="liste-kopf"><span class="verlauf-kopf">{{ kopf }}</span><span class="verlauf-zeit">{{ zeit }}</span></div><p{% if art == "ereignis" %} lang="de"{% endif %}>{{ text }}</p></li>{% endfor %}</ol>
 {%- endmacro %}
 
 {#- Zeile einer anderen Gesellschaft (P2, D15, GD N6): ein POST-Formular auf

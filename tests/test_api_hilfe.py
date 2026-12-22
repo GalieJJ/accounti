@@ -208,3 +208,139 @@ def test_hilfe_link_im_kopf_je_bereich(welt):
         assert f'<a class="kopf-hilfe" href="{ziel}">' in client.get(pfad).text, pfad
     anmelden = welt.client().get("/anmelden").text
     assert '<a class="kopf-hilfe" href="/hilfe/anmeldung">' in anmelden
+
+
+# ---------------------------------------------------------------------------
+# Plan P2, Schritt 14 (AK47, AK57, A112, A119): Hilfe zu Übersicht, Steuern,
+# Aufgaben und Freigaben
+# ---------------------------------------------------------------------------
+
+
+def _abschnitte(seite: str) -> dict[str, str]:
+    """Abschnitt-ID → Text des Abschnitts (ohne Tags) einer Hilfeseite."""
+    return {
+        m.group(1): " ".join(html.unescape(re.sub(r"<[^>]+>", " ", m.group(2))).split())
+        for m in re.finditer(r'<section id="([^"]+)"[^>]*>(.*?)</section>', seite, re.S)
+    }
+
+
+def test_hilfe_uebersicht_neu(welt):
+    """Die Hilfe zur Übersicht beschreibt die neue Seite (D2, D6a, D15, D16, D20,
+    D21a, F20); den Abschnitt zu den offenen Posten (10a) gibt es nicht mehr."""
+    teile = _abschnitte(welt.client().get("/hilfe/uebersicht").text)
+    assert list(teile) == [
+        "karten",
+        "andere-gesellschaften",
+        "betraege",
+        "jahresabschluss",
+        "einstellungen",
+    ]
+    assert "überfällig" in teile["karten"] and "Erledigt" in teile["karten"]
+    assert "nächste Steuerfrist" in teile["karten"]
+    assert "nichts offen" in teile["andere-gesellschaften"]
+    assert "Zahlen unvollständig" in teile["andere-gesellschaften"]
+    assert "Freitexte" in teile["betraege"]
+    assert "sechs Monate" in teile["jahresabschluss"]
+    assert "gesperrt" in teile["jahresabschluss"]
+    assert "accounti einstellungen pruefen" in teile["einstellungen"]
+
+
+def test_hilfe_steuern_und_aufgaben_abschnitte(welt):
+    """Steuern: Fristenliste, Stand, Meldeweg (D6b), ZM/OSS im Portal, § 108 Abs. 3
+    AO, Periodenwerte (F6), ZM-Zeitraum (F16), Dauerfrist-Antrag (F17), Sprache
+    (F19). Aufgaben: Filter, „an meine Rolle“, Rechte, „Beleg fehlt“ (D11, D12)."""
+    client = welt.client()
+    steuern = _abschnitte(client.get("/hilfe/steuern").text)
+    assert list(steuern) == ["fristen", "stand", "meldeweg", "zm-oss", "sprache"]
+    assert "§ 108 Abs. 3 AO" in steuern["fristen"]
+    assert "accounti fristen --monate 12" in steuern["fristen"]
+    assert "2027" in steuern["fristen"]  # Periodenwerte gelten fort (F6)
+    assert "vierteljährlich" in steuern["fristen"]  # Dauerfrist-Antrag (F17)
+    for wort in ("vorbereitet", "1 von 2", "freigegeben", "übermittelt", "BZSt"):
+        assert wort in steuern["stand"], wort
+    assert "ersten Freigabe" in steuern["meldeweg"]
+    assert "überfällig" in steuern["meldeweg"]
+    assert "elster.zm_zeitraum" in steuern["zm-oss"]
+    assert "Nullmeldung" in steuern["zm-oss"]
+    assert "Feiertage" in steuern["sprache"]
+    aufgaben = _abschnitte(client.get("/hilfe/aufgaben").text)
+    assert list(aufgaben) == ["aufgaben", "filter", "rechte"]
+    assert "aufgaben.rollen" in aufgaben["filter"]
+    assert "überfällig" in aufgaben["filter"] and "unzugewiesen" in aufgaben["filter"]
+    assert "accounti aufgaben liste --filter" in aufgaben["filter"]
+    assert "Beleg fehlt" in aufgaben["rechte"] and "Begründung" in aufgaben["rechte"]
+
+
+def test_hilfe_freigaben_ergaenzt(welt):
+    """Freigaben: USt-VA-Karten, gesehener Inhalt, „1 von 2“, Dauerfrist per CLI,
+    „Freigegeben, noch nicht übermittelt“, Vier-Augen nach dem Einschalten (T1), 409
+    nach dem Code (T15), Befunde (F21), ungültige Konfiguration (W76), Reihenfolge
+    (W77, W78). ``#zahlungslauf`` bleibt."""
+    teile = _abschnitte(welt.client().get("/hilfe/freigaben").text)
+    assert list(teile) == [
+        "zahlungslauf",
+        "ustva",
+        "vier-augen",
+        "freigegeben",
+        "dauerfrist",
+        "konflikt",
+        "einstellungen",
+    ]
+    assert "höchstens zwei" in teile["ustva"] and "24 Monate" in teile["ustva"]
+    assert "genau die Werte" in teile["ustva"]
+    assert "Befunde" in teile["ustva"]  # gesehen deckt die Werte, nicht die Befunde
+    assert "ohne zahlungslauf" in teile["ustva"].lower()  # W78
+    assert "1 von 2" in teile["vier-augen"] and "Vermerk" in teile["vier-augen"]
+    assert "Werte geändert" in teile["freigegeben"]
+    assert "accounti ustva dauerfrist" in teile["dauerfrist"]
+    assert "verbraucht" in teile["konflikt"]
+    assert "Zahlungsläufe" in teile["einstellungen"]
+
+
+def _sprungziele() -> set[str]:
+    """Jeder Link ``/hilfe/<thema>#<abschnitt>`` in Vorlagen und Code der Seiten."""
+    quelle = Path(__file__).resolve().parents[1] / "src" / "accounti"
+    ziele: set[str] = set()
+    for datei in [*quelle.rglob("*.html"), *quelle.rglob("*.py")]:
+        ziele |= set(
+            re.findall(r"/hilfe/[a-z]+#[a-z-]+", datei.read_text(encoding="utf-8"))
+        )
+    return ziele
+
+
+def test_sprungziele_der_hilfe_gibt_es():
+    """Jedes Sprungziel in die Hilfe (Leerzustände, Prüfhinweis Jahresabschluss)
+    zeigt auf einen vorhandenen Abschnitt."""
+    from accounti.api.hilfe_inhalt import HILFE, Hilfethema
+
+    ziele = _sprungziele()
+    assert "/hilfe/uebersicht#jahresabschluss" in ziele
+    assert len(ziele) >= 6
+    for ziel in sorted(ziele):
+        thema, anker = ziel.removeprefix("/hilfe/").split("#")
+        abschnitte = {a.id for a in HILFE[Hilfethema(thema)].abschnitte}
+        assert anker in abschnitte, ziel
+
+
+def test_jede_p2_seite_verlinkt_ihre_hilfe(tmp_path):
+    """Kopf-Link je P2-Seite auf ihr Hilfethema; die Hilfe auf Englisch ohne
+    deutsche Texte der Oberfläche."""
+    from tests.test_api_sprache import EN, _p2_welt, _text_ohne_deutsche_teile
+
+    w, nr = _p2_welt(tmp_path)
+    client = w.angemeldet("alle")
+    for pfad, thema in (
+        ("/", "uebersicht"),
+        ("/steuern/fristen", "steuern"),
+        ("/aufgaben", "aufgaben"),
+        (f"/aufgaben/{nr}", "aufgaben"),
+        ("/freigaben", "freigaben"),
+    ):
+        seite = client.get(pfad).text
+        assert f'<a class="kopf-hilfe" href="/hilfe/{thema}">' in seite, pfad
+        englisch = client.get(f"/hilfe/{thema}", headers=EN).text
+        text = _text_ohne_deutsche_teile(
+            englisch[englisch.index('<main id="inhalt"') : englisch.index("</main>")]
+        )
+        for deutsch in ("Übersicht", "Steuerfrist", "Aufgabe", "Freigabe", "fällig"):
+            assert deutsch not in text, (thema, deutsch)

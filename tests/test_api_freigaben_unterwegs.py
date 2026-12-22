@@ -391,7 +391,8 @@ def test_pruefregel_warnung_auf_karte_und_in_cli_json(uwelt, monkeypatch):
         _main(uwelt.angemeldet("chef").get("/freigaben").text), "ustva-2026-08"
     )
     satz = "Prüfbefund beleg_fehlt: Beleg fehlt zu Test"
-    assert f"<strong>Achtung:</strong> {satz}" in karte
+    # umgestellt (Plan P2, Schritt 14): Befunde der Fachschicht mit lang="de" (A112)
+    assert f'<strong>Achtung:</strong> <span lang="de">{satz}</span>' in karte
     assert ">Voranmeldung freigeben</button>" in karte
     r = CliRunner().invoke(
         cli,
@@ -518,9 +519,9 @@ def test_befund_fehler_sperrt_formular(uwelt):
     uwelt.gemeldet("2026-07")
     html = _main(uwelt.angemeldet("chef").get("/freigaben?zeitraum=2026-10").text)
     karte = _karte(html, "ustva-2026-10")
-    assert "<strong>Fehler:</strong> Zeitraum 2026-10 ist noch nicht abgelaufen" in (
-        karte
-    )
+    # umgestellt (Plan P2, Schritt 14): Befunde der Fachschicht mit lang="de" (A112)
+    befund = '<span lang="de">Zeitraum 2026-10 ist noch nicht abgelaufen'
+    assert f"<strong>Fehler:</strong> {befund}" in karte
     assert "<form" not in karte and _hash_auf_karte(karte) is None
 
 

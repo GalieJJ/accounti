@@ -1997,7 +1997,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 14 — Hilfe und Übersetzungen (AK47, AK57, A112, A119)
 
-- [ ] **Hilfe** `api/hilfe_inhalt.py`:
+- [x] **Hilfe** `api/hilfe_inhalt.py`:
   - `UEBERSICHT` neu geschrieben: Karten, Dringlichkeit, Erledigt mit „nächste Frist“,
     andere Gesellschaften, Beträge verbergen (nur strukturierte Beträge, Freitexte bleiben;
     F20), Jahresabschluss (ab dem letzten Monat, bis zur Sperre, längstens sechs Monate),
@@ -2027,18 +2027,18 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
       öffnen ihre Zeile, die Auswahl zeigt sie nicht (W77).
 
     `test_abschnitt_zahlungslauf` (`tests/test_api_hilfe.py:159`) bleibt.
-- [ ] **i18n:**
+- [x] **i18n:**
   - Alle neuen msgids in `i18n/en.yaml`.
   - Verwaiste aus `start.html` entfernen (`tests/test_i18n_katalog.py:83`).
   - Begriffe aus Anhang B prüfen (`::test_begriffe_aus_anhang_b_im_katalog`, :155).
-- [ ] *Tests:*
+- [x] *Tests:*
   - `tests/test_api_hilfe.py` (neu `::test_hilfe_steuern_und_aufgaben_abschnitte`,
     `::test_jede_p2_seite_verlinkt_ihre_hilfe`);
   - `tests/test_i18n_katalog.py`;
   - `tests/test_api_sprache.py::test_p2_seiten_englisch` (neu: `/`, `/steuern/fristen`,
     `/aufgaben`, `/freigaben` mit `en` ohne deutsche Reste außer Fachbegriffen,
     `::test_fachbegriffe_bleiben_deutsch` :109). Fristarten über `FRISTART_TEXT` (F19).
-- [ ] Prüfblock. Commit „Oberfläche P2: Hilfe und Übersetzungen“.
+- [x] Prüfblock. Commit „Oberfläche P2: Hilfe und Übersetzungen“.
 
 ### Schritt 15 — Querschnitt A102–A119 als Tests
 
@@ -3607,6 +3607,77 @@ Datei danach gleich, per SHA-256 geprüft).
   `test_api_freigaben_unterwegs` +6 (24 → 30), `test_uebersicht` +1, `test_cli_uebersicht`
   1 erweitert.
 - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 14
+
+- **Gebaut:**
+  - `api/hilfe_inhalt.py`:
+    - `UEBERSICHT` neu: Einleitung und Anleitung (Zahlen der Navigation mit USt-VA und
+      Aufgaben, Rolle), Abschnitte `karten` (Dringlichkeit, Reihenfolge, Erledigt mit
+      nächster Steuerfrist, „Alles erledigt“), `andere-gesellschaften` („nichts offen“,
+      „Zahlen unvollständig“, „nicht erreichbar“), `betraege` (nur strukturierte Beträge,
+      Freitexte bleiben, F20; `/freigaben` zeigt Beträge immer, Q6), `jahresabschluss`
+      (D20, Q26), `einstellungen` (D21a). Der Abschnitt `offene-posten` entfällt.
+    - `STEUERN`: `fristen` (§ 108 Abs. 3 AO, Periodenwerte tragen fort F6,
+      Dauerfrist-Antrag der Quartalszahler fehlt F17, `accounti fristen --monate 12`),
+      `stand` (offen … übermittelt, Berichtigung, „Abgabe im BZSt-Portal“), `meldeweg`
+      (D6b, Untergrenze, ZM/OSS sieben Tage), `zm-oss` (`elster.zm_zeitraum` nur bei
+      EU-Umsätzen, keine Nullmeldung, F16), `sprache` (Feiertage deutsch, F19).
+    - `AUFGABEN`: Anleitung um das Detail ergänzt; `filter` (`aufgaben.rollen`,
+      `--filter`, Erledigte nur in der CLI), `rechte` (D12, „Beleg fehlt“ nur mit Buchen
+      oder Buchungsfreigabe und Begründung).
+    - `FREIGABEN`: `zahlungslauf` bleibt; neu `ustva` (höchstens zwei Karten mit Werten,
+      24 Monate, ältere über ihre Zeile W77, gesehener Inhalt, Befunde nicht gedeckt F21,
+      ohne Lauf oben W78), `vier-augen` („1 von 2“, alte Freigaben ohne Vermerk zählen
+      nach dem Einschalten nicht, T1), `freigegeben` („Werte geändert — neu freigeben“,
+      Zähler sieht es nicht, T4/F5), `dauerfrist` (CLI), `konflikt` (409 vor und nach dem
+      Code, T15), `einstellungen` (W76).
+  - `i18n/en.yaml`: 53 Einträge neu (Abschnitt „Plan P2, Schritt 14“), 7 verwaiste
+    entfernt (alte Übersicht samt `offene-posten`, alte Einleitung Steuern, alter Satz zu
+    `accounti fristen`). Die verwaisten msgids des alten `start.html` waren schon in
+    Schritt 12 entfernt (W61).
+  - Vorlagen: Befunde der USt-VA-Karten (`freigaben.html`) stehen in `<span lang="de">`,
+    Ereignisse im Verlauf (`_komponenten.verlauf`, Art `ereignis`) in `<p lang="de">`
+    (W80).
+- **Abweichungen:**
+  - W80 (A112, D28-Grenze) Befundtexte der Prüfregeln und der Voranmeldung sowie die
+    Ereignisse im Verlauf einer Aufgabe kommen deutsch aus der Fachschicht (wie
+    `beschreibe()`, W48). Sie waren im Englischen nicht als deutsch ausgezeichnet; der neue
+    Test fand sie. Jetzt tragen sie `lang="de"` wie schon die Kennziffern auf `/freigaben`
+    und die Steuerbefunde auf `/pruefen` (A112: „`lang="de"` für deutsche Fachbegriffe in
+    der englischen Oberfläche“). Umgestellt: zwei Markup-Prüfungen in
+    `test_api_freigaben_unterwegs.py` (`::test_pruefregel_warnung_auf_karte_und_in_cli_json`,
+    `::test_befund_fehler_sperrt_formular`). Übersetzt werden die Befunde nicht (Grenze).
+  - W81 `::test_p2_seiten_englisch` prüft allgemein statt einer Wortliste: Keine msgid mit
+    eigener Übersetzung (Textteile ab vier Zeichen, ganze Wörter) steht auf Englisch im
+    Inhalt von `/`, `/steuern/fristen`, `/aufgaben`, `/aufgaben/{nr}`, `/freigaben` und
+    den vier Hilfeseiten, außer in Teilen mit `lang="de"` und in Freitexten der Welt
+    (Aufgabentitel, Namen). `test_fachbegriffe_bleiben_deutsch` steht in
+    `test_i18n_katalog.py` (der Plan nannte `test_api_sprache.py:109`) und läuft
+    unverändert.
+  - W82 Neu `test_api_hilfe.py::test_sprungziele_der_hilfe_gibt_es`: Jeder Link
+    `/hilfe/<thema>#<abschnitt>` in Vorlagen und Code zeigt auf einen vorhandenen
+    Abschnitt. Er fand das tote Sprungziel `/hilfe/uebersicht#jahresabschluss` des
+    Prüfhinweises (Schritt 7, W24), das jetzt existiert. Dazu
+    `::test_hilfe_uebersicht_neu` und `::test_hilfe_freigaben_ergaenzt` (die Abschnitte
+    in fester Reihenfolge mit ihren Kernaussagen).
+- **Tests:**
+  - `test_api_hilfe.py`: 17 passed (5 neu). Rot vor der Umsetzung im Verhalten: die vier
+    Inhaltstests (fehlende Abschnitte, `offene-posten` statt der neuen, totes
+    Sprungziel). `::test_jede_p2_seite_verlinkt_ihre_hilfe` war von Anfang an grün (der
+    Kopf-Link stammt aus P1); Mutationsnachweis: `hilfe_pfad` immer
+    `/hilfe/uebersicht` → rot, zurückgenommen.
+  - `test_api_sprache.py::test_p2_seiten_englisch` neu: rot im Verhalten (Befunde und
+    Verlauf ohne `lang="de"`), danach grün; Mutation „Verlauf ohne `lang`“ → rot.
+  - `test_i18n_katalog.py`: grün (vor dem Katalog rot: 53 fehlend, 7 verwaist).
+  - Prüfblock (`test_api_hilfe`, `test_i18n_katalog`, `test_api_sprache`,
+    `test_komponenten`, `test_api_muster`, `test_api_freigaben_unterwegs`,
+    `test_api_aufgaben`, `test_api_uebersicht`, `test_api_fristen`, `test_api_vorlagen`,
+    `test_api_bestand_design`, `test_api_geruest`, `test_api_navigation`, `test_i18n`):
+    397 passed nach der Umstellung (vorher 2 failed, die beiden Markup-Prüfungen aus
+    W80); dazu `test_api_freigaben_unterwegs`, `test_api_web_nachpruefung`,
+    `test_api_einstellungsstand`, `test_api_fehlerseiten`, `test_api_htmx`: 102 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 
