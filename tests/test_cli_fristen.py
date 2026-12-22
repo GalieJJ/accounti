@@ -1,6 +1,15 @@
+import json
+from datetime import date
+
+import click
+import pytest
 from typer.testing import CliRunner
 
 from accounti.cli import app
+from accounti.db import init_db, session_factory
+from accounti.models.elster import Modus
+from accounti.steuer.fristenliste import Fristwerte, fristenliste
+from tests.meldestand_hilfe import frei, gemeldet
 
 runner = CliRunner()
 
@@ -56,3 +65,189 @@ def test_unbekanntes_bundesland(tmp_path):
     )
     assert r.exit_code == 2
     assert "XY" in r.output
+
+
+# ---------------------------------------------------------------------------
+# Baustein 10c P2, Schritt 3: --monate, --ab, --json (A120, AK64, F23)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def umgebung(tmp_path, monkeypatch):
+    """Datenbank mit Geschichte (Freigaben, Protokoll) und eine Konfiguration;
+    Rückgabe ``(url, konfig, session)``."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    url = f"sqlite:///{(tmp_path / 'fristen.db').as_posix()}"
+    konfig = tmp_path / "accounti.yaml"
+    konfig.write_text("elster:\n  voranmeldungszeitraum: monat\n", encoding="utf-8")
+    engine, make_session = session_factory(url)
+    init_db(engine)
+    with make_session() as s:
+        yield url, konfig, s
+    engine.dispose()
+
+
+def _fristen(url, konfig, *args):
+    r = runner.invoke(app, ["fristen", *args, "--db", url, "--config", str(konfig)])
+    return r, " ".join(click.unstyle(r.output).replace("│", " ").split())
+
+
+def test_monate_mit_stand_und_ueberfaelligen(umgebung):
+    url, konfig, s = umgebung
+    frei(s, "2026-08", "anna")
+    s.commit()
+    r, ausgabe = _fristen(url, konfig, "--monate", "12", "--ab", "2026-11-20")
+    assert r.exit_code == 0, r.output
+    assert "Stand" in ausgabe
+    assert "12.10.2026 UStVA 2026-09 vorbereitet überfällig seit 39 Tagen" in ausgabe
+    assert "10.09.2026 UStVA 2026-08 freigegeben überfällig seit 71 Tagen" in ausgabe
+    assert "10.12.2026 UStVA 2026-11 offen" in ausgabe
+    assert "2026-07" not in ausgabe
+    # überfällige zuerst
+    assert ausgabe.index("2026-08") < ausgabe.index("2026-11")
+
+
+def test_json_gleich_fachfunktion(umgebung):
+    url, konfig, s = umgebung
+    frei(s, "2026-10", "anna")
+    gemeldet(s, "2026-10", None, modus=Modus.ECHT)
+    s.commit()
+    r = runner.invoke(
+        app,
+        ["fristen", "--monate", "12", "--ab", "2026-12-01", "--json"]
+        + ["--zm", "quartal", "--db", url, "--config", str(konfig)],
+    )
+    assert r.exit_code == 0, r.output
+    daten = json.loads(r.output)
+    heute = date(2026, 12, 1)
+    w = Fristwerte(
+        dict.fromkeys(range(2025, 2028), "monat"),
+        dict.fromkeys(range(2025, 2028), False),
+        dict.fromkeys(range(2025, 2028), frozenset()),
+        "quartal",
+        None,
+        False,
+    )
+    erwartet = fristenliste(s, heute, w)
+    assert [
+        (d["art"], d["zeitraum"], d["faellig_am"], d["resttage"], d["stand"])
+        for d in daten
+    ] == [
+        (
+            e.frist.art,
+            e.frist.zeitraum,
+            e.frist.faellig_am.isoformat(),
+            e.resttage,
+            e.stand.value,
+        )
+        for e in erwartet
+    ]
+    assert set(daten[0]) == {
+        "art",
+        "bezeichnung",
+        "zeitraum",
+        "faellig_am",
+        "gesetzlich",
+        "grund",
+        "resttage",
+        "stand",
+        "erste_person",
+        "berichtigung",
+        "meldeweg",
+    }
+    zm = next(d for d in daten if d["art"] == "ZM")
+    assert zm["stand"] == "offen" and zm["meldeweg"] is False
+    assert zm["bezeichnung"] == "Zusammenfassende Meldung"
+
+
+def test_jahr_bleibt_wie_bisher(umgebung):
+    """Ohne ``--monate`` der Kalender eines Jahres — ohne Spalte „Stand“, auch mit
+    Geschichte in der Datenbank."""
+    url, konfig, s = umgebung
+    frei(s, "2026-08", "anna")
+    s.commit()
+    r, ausgabe = _fristen(url, konfig, "--jahr", "2026")
+    assert r.exit_code == 0, r.output
+    assert "Fristenkalender 2026" in ausgabe
+    assert "Stand" not in ausgabe and "überfällig" not in ausgabe
+    assert "10.02.2026 UStVA 2026-01" in ausgabe
+    r, ohne = _fristen(url, konfig)
+    assert r.exit_code == 0, r.output
+    assert f"Fristenkalender {date.today().year}" in ohne
+
+
+def test_zm_option_ueberschreibt_feld(umgebung):
+    """``--zm`` überschreibt ``elster.zm_zeitraum``; die ZM gibt man im BZSt-Portal ab
+    (überfällig höchstens sieben Tage)."""
+    url, konfig, _ = umgebung
+    konfig.write_text("elster:\n  zm_zeitraum: monat\n", encoding="utf-8")
+    r, ausgabe = _fristen(url, konfig, "--monate", "2", "--ab", "2026-11-01")
+    assert r.exit_code == 0, r.output
+    assert "25.11.2026 ZM 2026-10 im BZSt-Portal" in ausgabe
+    assert "ZM 2026-11" in ausgabe and "ZM 2026-Q3" not in ausgabe
+    r, ausgabe = _fristen(
+        url, konfig, "--monate", "2", "--ab", "2026-11-01", "--zm", "quartal"
+    )
+    assert r.exit_code == 0, r.output
+    assert "ZM 2026-10" not in ausgabe and "ZM 2026-11" not in ausgabe
+    assert "26.10.2026 ZM 2026-Q3 im BZSt-Portal überfällig seit 6 Tagen" in ausgabe
+    assert "ZM 2026-Q4" not in ausgabe  # fällig 25.01.2027, nach dem Fenster
+    r, ausgabe = _fristen(
+        url, konfig, "--monate", "3", "--ab", "2026-11-01", "--zm", "quartal"
+    )
+    assert "25.01.2027 ZM 2026-Q4 offen" in ausgabe
+
+
+def test_monate_mit_quartal_ueberschreibt_alle_jahre(umgebung):
+    """F23: ``--quartal`` gilt für alle Jahre des Fensters — auch 2027, obwohl die
+    Konfiguration für 2027 monatlich sagt."""
+    url, konfig, _ = umgebung
+    konfig.write_text(
+        "elster:\n  voranmeldungszeitraum: {2026: monat, 2027: monat}\n",
+        encoding="utf-8",
+    )
+    r = runner.invoke(
+        app,
+        ["fristen", "--monate", "12", "--ab", "2026-12-01", "--quartal", "--json"]
+        + ["--db", url, "--config", str(konfig)],
+    )
+    assert r.exit_code == 0, r.output
+    zeitraeume = [d["zeitraum"] for d in json.loads(r.output) if d["art"] == "UStVA"]
+    assert zeitraeume == ["2026-Q4", "2027-Q1", "2027-Q2", "2027-Q3"]
+
+
+@pytest.mark.parametrize(
+    "zusatz", [["--monate", "12"], ["--ab", "2026-12-01"], ["--json"]]
+)
+def test_monate_und_jahr_zusammen_ist_fehler(umgebung, zusatz):
+    url, konfig, _ = umgebung
+    r, ausgabe = _fristen(url, konfig, "--jahr", "2026", *zusatz)
+    assert r.exit_code == 2
+    assert "--jahr" in ausgabe
+
+
+def test_ab_ungueltig_ist_fehler(umgebung):
+    url, konfig, _ = umgebung
+    r, ausgabe = _fristen(url, konfig, "--ab", "1.12.2026")
+    assert r.exit_code == 2
+    assert "JJJJ-MM-TT" in ausgabe
+
+
+def test_json_nennt_meldeweg(umgebung):
+    """D6b: Ohne Geschichte keine überfälligen, ``meldeweg`` false — mit Hinweis im
+    Textmodus."""
+    url, konfig, _ = umgebung
+    r = runner.invoke(
+        app,
+        ["fristen", "--ab", "2026-12-05", "--json"]
+        + ["--db", url, "--config", str(konfig)],
+    )
+    assert r.exit_code == 0, r.output
+    daten = json.loads(r.output)
+    assert daten and {d["meldeweg"] for d in daten} == {False}
+    assert {d["stand"] for d in daten} == {"offen"}
+    assert all(d["resttage"] >= 0 for d in daten)
+    assert daten[0]["faellig_am"] == "2026-12-10"
+    r, ausgabe = _fristen(url, konfig, "--monate", "2", "--ab", "2026-12-05")
+    assert r.exit_code == 0, r.output
+    assert "noch keine Freigabe" in ausgabe

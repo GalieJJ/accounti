@@ -1497,7 +1497,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 3 — CLI `accounti fristen` mit 12 Monaten, Stand und JSON (A120, AK64)
 
-- [ ] *Tests* `tests/test_cli_fristen.py` (Bestand :13, :28, :52 bleibt grün; dazu):
+- [x] *Tests* `tests/test_cli_fristen.py` (Bestand :13, :28, :52 bleibt grün; dazu):
   - `::test_monate_mit_stand_und_ueberfaelligen` — Tabelle mit Spalte „Stand“
   - `::test_json_gleich_fachfunktion`: `--monate 12 --ab 2026-12-01 --json` ergibt dieselben
     Einträge (Art, Zeitraum, Datum, Resttage, Stand) wie `fristenliste`
@@ -1507,7 +1507,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     die Jahresgrenze: alle Jahre quartalsweise
   - `::test_monate_und_jahr_zusammen_ist_fehler` — Exit 2
   - `::test_json_nennt_meldeweg` — Meldeart ohne Geschichte mit `"meldeweg": false`
-- [ ] **Umsetzung** in `befehle/fristen.py:14–94`:
+- [x] **Umsetzung** in `befehle/fristen.py:14–94`:
   - Der Modus `--monate` (bzw. `--json` ohne `--jahr`) nutzt `fristwerte` und `fristenliste`.
   - Die Überschreibungen `--quartal`, `--dauerfrist`, `--zm`, `--oss`, `--bundesland` gelten
     im Modus `--monate` für alle Jahre des Fensters (F23); die Hilfe der Optionen sagt das.
@@ -1515,7 +1515,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - Der Standard von `--jahr` wird `None`, aufgelöst zur Laufzeit statt zur Importzeit (B5).
   - JSON: Liste von Objekten `{art, bezeichnung, zeitraum, faellig_am, gesetzlich, grund, resttage,
     stand, erste_person, berichtigung, meldeweg}`.
-- [ ] Prüfblock mit `tests/test_cli_fristen.py` (`GITHUB_ACTIONS=true`); `mypy src/`. Commit
+- [x] Prüfblock mit `tests/test_cli_fristen.py` (`GITHUB_ACTIONS=true`); `mypy src/`. Commit
   „Oberfläche P2: accounti fristen --monate/--json“.
 
 ### Schritt 4 — Aufgabenliste als Fachfunktion, CLI mit Filtern und JSON (A10, AK62)
@@ -2698,6 +2698,40 @@ nannte „Oberfläche P2: “).
     `test_steuer_fristen`, `test_lader_golden`, `test_einstellungen_inventar`,
     `test_elster_vier_augen(_schalter)`, `test_elster_ustva`, `test_elster_dauerfrist`,
     `test_elster_uebermittlung`, `test_elster_protokoll`, `test_cli_fristen`.
+
+### Schritt 3
+
+- **Gebaut:** `accounti fristen` in zwei Formen.
+  - `--jahr` (Standard ohne weitere Optionen) zeigt den Kalender wie bisher; der Standard
+    wird zur Laufzeit aufgelöst.
+  - `--monate N` / `--ab JJJJ-MM-TT` / `--json` zeigen die Fristenliste mit Stand.
+- **Abweichungen:**
+  - Siehe W7 aus Schritt 0:
+    - `--jahr` zusammen mit `--monate`, `--ab` oder `--json` endet mit Exit 2;
+    - `--ab` allein wählt die Liste mit 12 Monaten;
+    - ein ungültiges `--ab` endet mit Exit 2 („JJJJ-MM-TT“).
+  - `--oss` bleibt wie bisher ein Schalter. An heißt alle Quartale; aus heißt
+    `mandant.oss` je Quartal. Ein „nie OSS“ über die CLI gibt es weiterhin nicht.
+  - Die Textform zeigt die Spalten Fällig am, Meldung, Zeitraum, Stand, Hinweis.
+    - Der Hinweis nennt „überfällig seit N Tagen“, „heute fällig“ oder „in N Tagen“ und
+      eine Verschiebung.
+    - Überfällige Zeilen sind rot, heute fällige gelb.
+    - Stand „1 von 2 (Person)“; nach einer Abgabe „übermittelt, Berichtigung …“.
+    - Eine Zeile nennt die Meldearten ohne Meldeweg über accounti (D6b, „noch keine
+      Freigabe oder Übermittlung über accounti“).
+  - Die Liste öffnet die Datenbank wie die anderen Befehle (`init_db`). Der Kalender
+    öffnet sie weiterhin nicht.
+  - Zusätzliche Tests:
+    - `test_ab_ungueltig_ist_fehler`;
+    - `test_monate_und_jahr_zusammen_ist_fehler` über `--monate`, `--ab` und `--json`
+      (parametrisiert).
+- **Tests:**
+  - `test_cli_fristen.py`: 13 passed, davon 3 aus dem Bestand.
+    - Rot gesehen im Verhalten gegen ein Gerüst mit den Optionen, aber altem Rumpf: 9
+      failed (Tabelle ohne „Stand“, kein JSON, kein Exit 2).
+    - Davor scheiterten sie nur an „No such option“.
+  - Prüfblock: `test_cli_fristen`, `test_cli_einstellungsquelle`, `test_steuer_fristen`,
+    `test_steuer_fristenliste`, `test_erweiterungen`, `test_cli_gesellschaft` — 111 passed.
 
 ---
 
