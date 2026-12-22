@@ -556,8 +556,12 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 - **USt-VA-Freigabe im Browser** (Paket P2, D8): Der Browser zeigt die Warnungen und
   Hinweise der Prüfregeln wie die CLI und speichert sie mit der Freigabe; er sperrt nicht
   strenger als die CLI. Das Formular verlangt den Werte-Hash der gesehenen Karte
-  (`werte_hash`); weichen die Werte ab, lehnt accounti mit 409 ab, ohne den Code zu
-  verbrauchen.
+  (`werte_hash`); weichen die Werte ab, lehnt accounti mit 409 ab — ohne den Code zu
+  verbrauchen, wenn die Änderung vor der Prüfung des Codes erkannt wird. Ändern sich die
+  Werte erst danach, ist der Code verbraucht und es entsteht keine Freigabe. Die Befunde
+  der Prüfregeln lädt jede Karte nach (`GET /freigaben/ustva/{zeitraum}/pruefregeln`,
+  ohne JavaScript als Seite), damit Werte, Codefeld und Knopf sofort stehen; beim
+  Freigeben laufen sie wie bisher und werden gespeichert.
 - **Zähler der Navigation** liefern Teilergebnisse: Läuft die Frist ab oder scheitert ein
   Zähler, fehlt nur seine Zahl (`zaehle`, D14). Der Freigaben-Zähler liest die
   Einstellungen der jeweiligen Gesellschaft.

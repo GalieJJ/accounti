@@ -80,7 +80,7 @@ Abmelden, bei Passwortwechsel, Sperre, Rollenänderung und neuem zweitem Faktor.
 | Übersicht | `/` | — | alle |
 | Prüfen | `/pruefen` | offene Vorschläge (ohne zurückgestellte) | alle |
 | Freigaben | `/freigaben` | Zahlungsläufe im Entwurf und Voranmeldungen, die auf Freigabe warten | Rollen mit Freigaberecht (Zahlung oder Steuer) |
-| Aufgaben | `/aufgaben` | offene Aufgaben an Sie | alle |
+| Aufgaben | `/aufgaben` | alle aktiven Aufgaben (nicht nur die an Sie) | alle |
 | Steuern | `/steuern/fristen` | — | alle |
 
 Weitere Bereiche (Belege, Bank, Rechnungen, Auswertungen, Einstellungen) sind **geplant**
@@ -114,10 +114,12 @@ nichts offen, steht dort „Alles erledigt“.
 - **Beträge verbergen:** „Mein Konto“ → „Beträge verbergen“ blendet Beträge der Übersicht
   aus (z. B. am Empfang). Freitexte wie Aufgabentitel bleiben; `/freigaben` zeigt Beträge
   immer, denn dort wird über sie entschieden.
-- **Jahresabschluss:** Nach dem Ende des Wirtschaftsjahres erinnert ein Prüfhinweis an den
-  Abschluss, bis er gebucht ist.
-- **Einstellungen:** Kann accounti die Einstellungen der Gesellschaft nicht lesen, zeigt
-  die Übersicht das in „Einrichtung & Betrieb“ statt der Karten, die sie brauchen.
+- **Jahresabschluss:** Ab dem ersten Tag des letzten Monats des Wirtschaftsjahres erinnert
+  ein Prüfhinweis an den Abschluss, bis das Jahr gesperrt ist, längstens bis sechs Monate
+  nach dem Ende des Wirtschaftsjahres.
+- **Einstellungen:** Kann accounti die Einstellungen der Gesellschaft nicht lesen, steht
+  oben auf der Übersicht für alle Rollen die Meldezeile „Einstellungen nicht lesbar —
+  accounti einstellungen pruefen“; die Karten, die die Einstellungen brauchen, fehlen.
 
 ## Steuern: Fristen
 
@@ -126,8 +128,9 @@ nichts offen, steht dort „Alles erledigt“.
 
 Die Liste nennt je Meldung (Voranmeldung, Dauerfristverlängerung, Zusammenfassende Meldung,
 OSS) Zeitraum, Fälligkeit (mit Wochenenden und Feiertagen verschoben, § 108 Abs. 3 AO),
-Resttage und **Stand**: offen, vorbereitet, „1 von 2 Freigaben“, freigegeben, übermittelt,
-berichtigt oder „Abgabe im BZSt-Portal“ (ZM und OSS gibt accounti nicht selbst ab).
+Resttage und **Stand**: offen, vorbereitet, „1 von 2 Freigaben“, freigegeben, übermittelt
+(nach einer Abgabe mit dem Stand der Berichtigung daneben, „Berichtigung: …“) oder „Abgabe
+im BZSt-Portal“ (ZM und OSS gibt accounti nicht selbst ab).
 Überfällig ist eine Frist erst ab dem Zeitraum, ab dem die Meldung über accounti läuft
 (**Meldeweg über accounti**, ab der ersten echten Übermittlung bzw. der ersten Freigabe).
 Die ZM erscheint, wenn `elster.zm_zeitraum` gesetzt ist.
@@ -279,13 +282,17 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
 
 1. Jede Voranmeldung, die auf Freigabe wartet, steht als Karte da; höchstens zwei mit
    Kennziffern, Zahllast und Befunden, weitere als Zeile mit „Ansehen und freigeben“.
-   „Anderer Zeitraum …“ wählt einen der letzten 24 Monate.
+   „Anderer Zeitraum …“ wählt einen der letzten 24 Monate. Die Befunde der Prüfregeln
+   lädt jede Karte getrennt nach (bei sehr vielen Buchungen dauert das länger); ohne
+   JavaScript führt „Befunde der Prüfregeln ansehen“ zu ihnen. Sie sperren die Freigabe
+   nicht.
 2. Werte und Befunde prüfen: Freigegeben wird **genau der gesehene Inhalt** (Werte-Hash im
    Formular); ändern sich die Werte vor dem Absenden, lehnt accounti ab (409).
 3. Code eingeben, „Voranmeldung freigeben“.
 
 accounti prüft Zeitraum, Werte und Befunde, bevor es den Code verbraucht; ein fachlicher
-Fehler kostet keinen Code. Mit `elster.vier_augen: true` meldet die erste Freigabe „Erste
+Fehler kostet keinen Code. Ändern sich die Werte erst nach der Prüfung des Codes, ist der
+Code verbraucht und es entsteht keine Freigabe. Mit `elster.vier_augen: true` meldet die erste Freigabe „Erste
 Freigabe von … — das Vier-Augen-Prinzip verlangt eine zweite Person.“ (legt die
 Konfiguration des Servers `elster` mit `vier_augen: false` fest und schaltet ihn die
 Datenbank-Version ein: „… das Vier-Augen-Prinzip (Datenbank-Version, die Konfiguration kann
@@ -369,8 +376,10 @@ Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
 - Keine Einrichtung, keine Benutzerverwaltung, keine Läufe, keine Auswertungen im Browser.
 - Zahlungsläufe anlegen, Aufgaben anlegen, erledigte Aufgaben ansehen, die
   Dauerfristverlängerung freigeben und Meldungen übermitteln geht nur in der CLI.
-- Mit sehr vielen Buchungen (Zehntausende) dauert `/freigaben` lange, denn die
-  Voranmeldung rechnet samt Prüfregeln über alle Buchungen.
+- Mit sehr vielen Buchungen (Zehntausende) braucht `/freigaben` einige Sekunden (bei
+  50 000 Buchungen rund 3 s), denn die Voranmeldung rechnet über alle Buchungen; die
+  Befunde der Prüfregeln kommen je Karte noch einmal später (rund 12 s), und das Freigeben
+  selbst dauert rund 20 s, weil die Prüfregeln dabei laufen.
 - Der Browser prüft nicht, zu welcher Systemdatenbank eine Gesellschaft gehört; das legt
   der Betreiber beim Start von `accounti serve` fest ([Betrieb](../betrieb.md#benutzer-rollen-anmeldung)).
 

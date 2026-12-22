@@ -291,7 +291,8 @@ Steuermeldungen (`elster.vier_augen`); die CLI zeigt sie an („Meldepflichtige 
 eine Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 
 **Meldestand** — wie weit eine Steuermeldung eines Zeitraums ist: offen, vorbereitet,
-„1 von 2 Freigaben“, freigegeben, übermittelt, berichtigt oder „Abgabe im BZSt-Portal“
+„1 von 2 Freigaben“, freigegeben, übermittelt oder „Abgabe im BZSt-Portal“; nach einer
+Abgabe steht der Stand einer Berichtigung daneben („Berichtigung: …“)
 (`accounti fristen --monate`, `/steuern/fristen`; im Browser: „Stand“).
 
 **Meldeweg über accounti** — ab dem ersten Zeitraum, für den eine Meldeart über accounti

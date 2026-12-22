@@ -591,8 +591,9 @@ accounti fristen --monate 6 --ab 2026-11-20 --json
 | `--json` | maschinenlesbar, mit Stand je Frist |
 
 Der **Meldestand** je Frist: `offen`, `vorbereitet` (Werte liegen vor), `1 von 2 Freigaben`
-(Vier-Augen-Prinzip), `freigegeben`, `übermittelt`, `berichtigt` und für ZM und OSS
-„Abgabe im BZSt-Portal“ (accounti gibt sie nicht selbst ab). Überfällig zählt eine Frist
+(Vier-Augen-Prinzip), `freigegeben`, `übermittelt` (mit Berichtigung daneben: „Berichtigung:
+…“, in `--json` das Feld `berichtigung`) und für ZM und OSS „Abgabe im BZSt-Portal“
+(accounti gibt sie nicht selbst ab). Überfällig zählt eine Frist
 erst ab dem **Meldeweg über accounti**: ab der ersten echten Übermittlung bzw. der ersten
 Freigabe dieser Meldeart; davor gab der Betrieb anders ab. Die Werte der Fristen (Zeitraum,
 Dauerfrist, Bundesland) gelten je Jahr wie in den Einstellungen; ein Antrag auf
