@@ -612,7 +612,7 @@ pruefregeln=True) -> dict[Zeitraum, Vorbereitung]`.
   1. Recht: `erfordert(…)` als Abhängigkeit, also 403 vor jeder Existenzprüfung.
   2. `nr` über `ascii_zahl` (`api/seiten/pruefen.py`, wie `_laufnummer`,
      `api/seiten/freigaben.py:119–127`). Keine ASCII-Ziffern oder außerhalb einer
-     Datenbank-Ganzzahl ergibt **404**. Damit sind `/aufgaben/abc`, `/aufgaben/２` und
+     Datenbank-Ganzzahl (32 Bit, SI-4) ergibt **404**. Damit sind `/aufgaben/abc`, `/aufgaben/２` und
      `/aufgaben/99999999999999999999` abgedeckt. Ein ID-Präfix nimmt die Route nicht; das bleibt
      der CLI.
   3. Aufgabe vorab laden (`lade_aufgabe(s, int)`). `ValueError` ergibt **404**.
@@ -625,7 +625,8 @@ pruefregeln=True) -> dict[Zeitraum, Vorbereitung]`.
      - leerer Kommentar: **422**;
      - Erledigen von `beleg_fehlt` ohne `BUCHEN`/`BUCHUNG_FREIGEBEN`: **403** (D12).
   6. Erst dann die Fachfunktion. Ein übriger `AufgabenError`, etwa der optimistische Lock in
-     `_schreibe`, wird zu **409**.
+     `_schreibe`, wird zu **409**. *Gesamtprüfung SI-1:* Erledigen und Zuweisen bekommen die
+     geprüfte Aufgabe, nicht ihre Nummer; eine Änderung seit der Prüfung ist 409.
 - Ein Bildschirmleser bekommt die Fehler als Fragment mit `role="alert"` (A110).
 
 **D12 Rechte der Aufgaben (F-7, GS 6.1, B9).**
@@ -698,7 +699,9 @@ pruefregeln=True) -> dict[Zeitraum, Vorbereitung]`.
     Gesellschaft. Der bestehende Test `test_frist_bei_haengender_verbindung`
     (`tests/test_api_lesezugriff.py:90`) bleibt gültig, denn dort hängt der einzige Zähler.
   - Ein abgebrochener Lauf belegt seinen Pool-Thread höchstens bis zum Ende der kurzen
-    Wartezeit plus der Anweisungsfrist (`SQLITE_WARTEN`, `PG_ANWEISUNG_MS`).
+    Wartezeit plus der Anweisungsfrist (`SQLITE_WARTEN`, `PG_ANWEISUNG_MS`). *Gesamtprüfung
+    SI-7:* Antwortet die Datenbank einem Zähler nicht, entfallen die übrigen; die Zählquelle
+    hat unter PostgreSQL ein eigenes Zeitlimit je Anweisung (2 s).
 - `Zaehler = Callable[[Session], int]` bleibt unverändert. Die Änderung der Schnittstelle nach
   A128 (P8) bleibt möglich.
 - Rückfall, falls die Prüfung das ablehnt: Der Zähler zählt nur aus der Datenbank (Läufe plus
@@ -880,7 +883,8 @@ mit Befehlshinweis (S:635: „bis dahin Befehlshinweis ohne Zahl“). Quellen:
 - **USt-VA-Einträge:** je Zeitraum mit Meldeweg (D6b) und Stand `VORBEREITET` oder
   `EINE_VON_ZWEI` aus der Fristenliste (D6), dazu Berichtigungen „1 von 2“ (D7).
   - Die ersten zwei (Vorrang siehe „Laden“) werden **Karten mit Werten** (`id="ustva-{zeitraum}"`):
-    - Werte aus `vorbereitungen` (D8): Kopf mit Zeitraum und Zahllast (Kz 83).
+    - Werte aus `vorbereitungen` (D8): Kopf mit Zeitraum und Zahllast (Kz 83), beschriftet
+      „Zahllast (Kz 83)“ bzw. bei negativem Wert „Überschuss (Kz 83)“ (GA-5).
     - `angaben`: Frist mit Resttagen bzw. „überfällig“, Stand.
     - Bei `EINE_VON_ZWEI` mit anderem Hash als die erste Freigabe steht zusätzlich „laut
       Freigabe vom {Datum} von {erste}: Zahllast {Betrag}“. So sind die Zahl der Übersicht
@@ -892,6 +896,8 @@ mit Befehlshinweis (S:635: „bis dahin Befehlshinweis ohne Zahl“). Quellen:
       freigeben“.
   - Weitere bereite Zeiträume werden **Listenzeilen ohne Werte** (`id="ustva-{zeitraum}"`): Zeitraum,
     Frist, Stand und Link „Ansehen und freigeben“ auf `/freigaben?zeitraum=…#ustva-…`.
+    „Ohne Werte“ meint die gerechneten: Bei „1 von 2“ nennt die Zeile die Zahllast laut
+    Freigabe wie die Übersicht (D5, GA-6).
     Sie zählen als Einträge (D5, D14). Das ersetzt „keine feste Obergrenze“ aus Fassung 1
     (T2): Ein Rückstand macht die Seite nicht langsam.
 - **Abschnitt „Freigegeben, noch nicht übermittelt“** (T4, F5):
@@ -903,6 +909,8 @@ mit Befehlshinweis (S:635: „bis dahin Befehlshinweis ohne Zahl“). Quellen:
   - Weicht der Werte-Hash von der Freigabe ab (`offene_freigabe` meldet `veraltet`): Meldezeile
     `warn` „Werte geändert — neu freigeben“ mit Formular wie bei einer bereiten Karte. Außerhalb
     der Obergrenze nur mit Link `?zeitraum=`.
+  - Sperrt bei gleichen Werten ein Befund, der nach der Freigabe entstand, steht er da und
+    „Abgabe gesperrt“ statt des Befehls (FA-3).
   - Diese Zeilen zählen nicht für die Übersicht und den Zähler. Ein Zähler kann geänderte Werte
     nach vollständiger Freigabe nicht sehen, ohne zu rechnen (A19). Das ist eine Grenze; die
     Hilfe nennt sie.
@@ -910,7 +918,9 @@ mit Befehlshinweis (S:635: „bis dahin Befehlshinweis ohne Zahl“). Quellen:
   - Aufklapper mit GET-Formular und Auswahl `zeitraum`: alle Voranmeldungszeiträume der letzten
     24 Monate nach Periodenwert.
   - `GET /freigaben?zeitraum=…` zeigt diesen Zeitraum als erste Karte mit Werten, auch wenn er
-    noch läuft. Dann steht der sperrende Befund `zeitraum_laufend` da, ohne Formular.
+    noch läuft. Dann steht der sperrende Befund `zeitraum_laufend` da, ohne Formular. Ist er
+    schon übermittelt, sagt die Karte vor dem Formular, dass die Freigabe eine berichtigte
+    Voranmeldung (Kz 10) erzeugt (GA-4).
   - Ungültig ergibt 422 mit Fehlerliste. Das Tippen entfällt (A126 „wählen statt tippen“).
 - **Stand bei Vier-Augen:** „wartet auf eine zweite Person (freigegeben von {erste})“. Hat die
   Person selbst schon freigegeben, steht kein Formular da.
@@ -2204,8 +2214,9 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 19 — Abschluss: Prüfläufe und gegnerische Prüfung
 
-- [ ] **Testliste abgleichen** (AK49): `--collect-only` erneut ausführen und mit
-  `$A/p2/testliste-main.txt` vergleichen.
+- [x] **Testliste abgleichen** (AK49): `--collect-only` erneut ausführen und mit
+  `$A/p2/testliste-main.txt` vergleichen. *Ergebnis:* 6 914 Zeilen von `main`; es fehlt nur
+  `tests/test_api_app.py::test_uebersicht_im_design` — umgestellt (Plan P2, Schritt 12).
   - Jeder Test von `main` ist noch da oder steht mit „umgestellt (Plan P2, Schritt N)“ in der
     Liste im PR.
   - Kein Test fehlt still.
@@ -2222,7 +2233,8 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   `--memory 512m --cpus 1`, Port nur `127.0.0.1`).
   - Lauf über `schwer` mit `ACCOUNTI_TEST_PG=…`, `tests/pg_hilfe.py`.
   - Die PG-Tests der berührten Bereiche: Lesezugriff/Zähler mit `zaehler_fuer`,
-    `meldestand`, `aufgaben.liste`, `/aufgaben`-POSTs.
+    `meldestand`, `aufgaben.liste`, `/aufgaben`-POSTs. *Geschrieben und gegen PostgreSQL 16
+    gelaufen mit SI-5 (Ergebnis unter „Prüfung des Codes“); der Abschlusslauf steht aus.*
   - Danach den Container entfernen.
 - [ ] **Docker-Handprobe**, eigenes Compose-Projekt `accounti-test-p2`, Speichergrenzen wie oben,
   schreibgeschütztes `config/`:
@@ -2232,7 +2244,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
   Danach `docker compose -p accounti-test-p2 down -v`.
 - [ ] **Lasttest** einmal mit Ergebnis (Schritt 16). `alembic heads` ist unverändert.
-- [ ] **Gegnerische Prüfung** (ein frischer Prüfer ohne Vorwissen, gegen Plan, Spec und Diff):
+- [x] **Gegnerische Prüfung** (ein frischer Prüfer ohne Vorwissen, gegen Plan, Spec und Diff):
   - Rechte je Rolle (AK9, A15); jede Zahl ein Link mit gleicher Liste (AK10).
   - Gleichlauf CLI ↔ Web (AK14, AK62, AK64, A126).
   - 409 ohne Codeverbrauch vor dem Code; nach dem Code 409 mit verbrauchtem Code (D9).
@@ -2326,7 +2338,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | A43 | Herkunft sichtbar: Abweichung Datei/Datenbank in „Einrichtung & Betrieb“ | 7 | `test_uebersicht.py::test_einrichtung_nur_mit_verwalten_und_befehlshinweis` |
 | A120 | Fristenliste 12 Monate, Stand, `faellige_fristen`, alle überfälligen | 2, 3, 10 | `test_steuer_fristenliste.py` (u. a. `::test_fenster_beginnt_bei_untergrenze`, `::test_ohne_meldeweg_neutral`, `::test_vor_der_untergrenze_neutral_auch_kuenftig`, `::test_fenster_obergrenze_offen`), `test_cli_fristen.py`, `test_api_fristen.py` |
 | A125 | „wartet auf eine zweite Person“ (Übersicht, Fristen, Freigaben), wirksamer Schalter | 2, 6, 7, 10, 13 | `test_elster_meldestand.py::test_vermerk_und_eine_person_ist_eine_von_zwei`, `::test_schalter_an_alte_freigabe_ohne_vermerk_ist_vorbereitet`, `::test_gleich_offene_freigabe`, `test_steuer_fristenliste.py::test_fristwerte_wirksamer_schalter`, `test_cli_fristen.py::test_wirksamer_schalter_aus_der_datenbank`, `test_uebersicht.py::test_zweite_person_mit_namen_lauf_und_ustva`, `test_api_fristen.py::test_vorbereitet_und_eine_von_zwei_verlinken_freigaben`, `test_api_freigaben_unterwegs.py::test_vier_augen_wartet_auf_zweite_person_mit_namen` |
-| A126 | `/freigaben` unterwegs | 5, 13, 17 | `test_api_freigaben_unterwegs.py` (u. a. `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_freigegeben_nicht_uebermittelt_abschnitt`, `::test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen`, `::test_pruefregeln_nachgeladen_nicht_beim_oeffnen` (D-1)), Browserprobe AK101 (nach dem Nachladen gemessen) |
+| A126 | `/freigaben` unterwegs | 5, 13, 17 | `test_api_freigaben_unterwegs.py` (u. a. `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_freigegeben_nicht_uebermittelt_abschnitt`, `::test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen`, `::test_pruefregeln_nachgeladen_nicht_beim_oeffnen` (D-1), `::test_betrag_im_kartenkopf_ist_beschriftet` (GA-5), `::test_sperrender_befund_nach_der_freigabe_statt_des_befehls` (FA-3)), Browserprobe AK101 (nach dem Nachladen gemessen) |
 | A127 | Seitenleiste, `/menue`, Aufgaben-Platz | 9 | `test_api_navigation.py::test_aufgaben_auf_menue_in_der_gruppe_bereiche`, `::test_menue_gruppen_wie_leinwand` (:335) |
 | A128 | Zähler-Schnittstelle (P8) | 9 | unverändert `Zaehler`; `zaehler_fuer` optional, Übergabe P8 |
 | A129 | Steuern-Reiter (P16) | 10 | keine Reiter; Grenze |
@@ -2538,7 +2550,9 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
 - **Periodenwerte tragen fort** (F6): Ein Wert nur für 2026 gilt auch 2027 ff.
 - **Meldestand ohne Rechnung:**
   - „freigegeben“ prüft nicht, ob die Werte noch stimmen; das zeigt erst `/freigaben` (D7, D22).
-    Der Zähler sieht geänderte Werte nach vollständiger Freigabe nicht (T4).
+    Der Zähler sieht geänderte Werte nach vollständiger Freigabe nicht (T4). Ebenso zeigt
+    ein freigegebener Zeitraum außerhalb der zwei Karten mit Werten erst über „Werte
+    ansehen“, dass ein Befund die Abgabe sperrt (FA-3).
   - Eine Berichtigung nach der Abgabe, für die es noch keine Freigabe gibt, zeigt nur
     `bereite_vor` (F15).
 - **„Gesehen“** umfasst die Werte, nicht die Befunde. Eine Warnung, die zwischen Anzeige und
@@ -2564,6 +2578,8 @@ Einstellungen-Datenbank (Abschnitt `elster`); alte Stände laden unverändert
   da sind, hat sie nicht gesehen; sie stehen trotzdem bei der Freigabe (wie F21).
 - **Startseite ohne lesbare Einstellungen** zeigt nur einen Teil (D21a); `/freigaben`,
   `/steuern/fristen` und `/aufgaben` bleiben dann 500.
+- **Fehlende Kontenrahmen-Datei:** Der feste Text „… accounti einstellungen pruefen“ (FA-4)
+  führt dann nicht zur Ursache; sie nennt nur `accounti pruefen`.
 
 ## Risiken
 
@@ -3556,6 +3572,9 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
     Zeilen: Angaben „Zahllast laut Freigabe vom …“ und „Freigegeben von“, Befehl. Mit
     Vorbereitung (innerhalb der Obergrenze) stehen die Kennziffern zugeklappt da; Befunde
     nur bei geänderten Werten; außerhalb ein Link „Werte ansehen“ (`?zeitraum=`).
+    *Berichtigt nach der Gesamtprüfung (FA-3):* Befunde stehen auch da, wenn bei gleichen
+    Werten einer die Abgabe sperrt (etwa eine Buchung ohne Steuerschlüssel nach der
+    Freigabe) — mit „Abgabe gesperrt — erst klären, dann übermitteln“ statt des Befehls.
   - W72 (D22) Der Abschnitt „Umsatzsteuer-Voranmeldung“ steht für alle (bisher nur mit
     `STEUER_FREIGEBEN`); ohne Recht je Karte `hinweis("info")` mit `RECHT_TEXT`, die
     Zeilen verlinken mit „Ansehen“.
@@ -4016,7 +4035,7 @@ Testlücken mit Mutationsnachweis (Mutation zurückgenommen, Datei per SHA-256 g
 
 | Nr | Schwere | Urteil | Befund | Umgang | Commit |
 |---|---|---|---|---|---|
-| D-1 | Mittel | bestätigt | `GET /freigaben` 27,3 s statt ≤ 1 000 ms (Q25); der Rückfall aus Q25 nicht gebaut, in P2 keine Abhilfe; N2 nur in W86 | **Erweiterter Rückfall gebaut** (W97): `GET /freigaben` bereitet ohne Prüfregeln vor (Werte, Hash, sperrende Befunde, Codefeld, Knopf sofort), jede Karte lädt die Befunde der Prüfregeln über `GET /freigaben/ustva/{zeitraum}/pruefregeln` nach (htmx `load` in `role="status"`; ohne JS Link auf dieselbe Adresse als ganze Seite mit Rückweg); `LESEN`, 422 bei unbekanntem Zeitraum, `KonfigurationError` fail-closed. Gemessen (50 000 Buchungen): 27 s → 3,2 s, Nachladen 12,4 s je Karte, POST 19,8 s. Ziel bleibt verfehlt → **Q34** (ausdrückliche Abweichung von Q25 zur Entscheidung), dazu „Offene Punkte“, „Übergabe“ (Baustein 6/7), „Risiken“, „Grenzen“, Spec-Nachtrag 11. Tests `test_api_freigaben_unterwegs.py::test_pruefregeln_nachgeladen_nicht_beim_oeffnen`, `::test_pruefregeln_nachgeladen_konfiguration_kaputt` (zuerst rot: `pruef_befunde` lief zweimal, Route 404); umgestellt `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_ustva_karte_werte_gleich_cli_json`, `::test_freigegebene_auf_der_seite_ohne_pruefregeln`; Lasttest `::test_freigaben_struktur` prüft das Nachladen, `::test_freigaben_pruefregeln_nachgeladen` misst | 3549c9d, ad4fbb9 (Doku) |
+| D-1 | Mittel | bestätigt | `GET /freigaben` 27,3 s statt ≤ 1 000 ms (Q25); der Rückfall aus Q25 nicht gebaut, in P2 keine Abhilfe; N2 nur in W86 | **Erweiterter Rückfall gebaut** (W97): `GET /freigaben` bereitet ohne Prüfregeln vor (Werte, Hash, sperrende Befunde, Codefeld, Knopf sofort), jede Karte lädt die Befunde der Prüfregeln über `GET /freigaben/ustva/{zeitraum}/pruefregeln` nach (htmx `load` in `role="status"`; ohne JS Link auf dieselbe Adresse als ganze Seite mit Rückweg); `LESEN`, 422 bei unbekanntem Zeitraum, `KonfigurationError` fail-closed. Gemessen (50 000 Buchungen): 27 s → 3,2 s, Nachladen 12,4 s je Karte (*Nachtrag GA-3:* gilt für einen Abruf; zwei zugleich je rund 29 s, seit GA-3 nacheinander: 12 s und 24 s), POST 19,8 s. Ziel bleibt verfehlt → **Q34** (ausdrückliche Abweichung von Q25 zur Entscheidung), dazu „Offene Punkte“, „Übergabe“ (Baustein 6/7), „Risiken“, „Grenzen“, Spec-Nachtrag 11. Tests `test_api_freigaben_unterwegs.py::test_pruefregeln_nachgeladen_nicht_beim_oeffnen`, `::test_pruefregeln_nachgeladen_konfiguration_kaputt` (zuerst rot: `pruef_befunde` lief zweimal, Route 404); umgestellt `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_ustva_karte_werte_gleich_cli_json`, `::test_freigegebene_auf_der_seite_ohne_pruefregeln`; Lasttest `::test_freigaben_struktur` prüft das Nachladen, `::test_freigaben_pruefregeln_nachgeladen` misst | 3549c9d, ad4fbb9 (Doku) |
 | D-2 | Mittel | bestätigt | Bildvergleich meldete nur `benutzer[0]` (jan, nur lesbar) an — `/freigaben` ohne Codefeld und Knopf, Aussage „LA14 gesehen“ unbelegt | `VERGLEICH`-Einträge mit `benutzer` (`/freigaben` als fritz), `vergleich()` je Person, vor den Abläufen (sie geben Lauf und USt-VA frei), `networkidle` (W100). Bilder neu erzeugt (`ergebnisse/2026-12-22-vergleich/`, alte nach `nach-pruef-d/vergleich-alt-bd0966c`), Satz in Schritt 17 berichtigt | 8c32197 |
 | D-3 | Niedrig | bestätigt | Handbuch: Zähler „Aufgaben“ „an Sie“, Jahresabschluss „bis gebucht“, „Einstellungen nicht lesbar“ in „Einrichtung & Betrieb“, Meldestand „berichtigt“ | Alle vier an Code und Hilfe angeglichen (`11-weboberflaeche.md`, `08-steuern.md`, dazu `glossar.md` mit demselben „berichtigt“). Doku-lesende Tests (12 Dateien) 302 passed | ad4fbb9 |
 | D-4 | Niedrig | bestätigt | CHANGELOG: 409 „ohne den Code zu verbrauchen“ gilt nur vor der Code-Prüfung | CHANGELOG und Handbuch (Freigaben) ergänzt: nach der Code-Prüfung ist der Code verbraucht, keine Freigabe (D9/T15) | ad4fbb9 |
@@ -4125,4 +4144,50 @@ der Spalte „Umgang“.
 
 ### Prüfung des Codes (Schritt 19)
 
-(wird in Schritt 19 gefüllt: Befund · Schwere · Umgang · Commit)
+Drei unabhängige Prüfer (Fachlogik FA, Sicherheit und Technik SI, Ganzes gegen Plan, Spec
+und Doku GA) fanden 21 Befunde; je Sicht prüfte ein Gegenprüfer jeden Befund am Code
+(Belege und Urteile: `/opt/accounti/.claude/arbeit/p2/gesamt/befunde.json`). Die Schwere ist
+die der Gegenprüfung: 7 „Mittel“, 14 „Niedrig“, keiner „Hoch“; 17 bestätigt, 4 teilweise.
+Alle sind behoben. Tests zuerst rot im Verhalten, wo nicht anders vermerkt. Dateien:
+`unterwegs` = `test_api_freigaben_unterwegs.py`, `doku` = `test_doku_p2.py` (neu).
+
+| Nr | Schwere | Urteil | Befund | Behebung | Commit | Test |
+|---|---|---|---|---|---|---|
+| FA-1, GA-1 | Mittel | bestätigt | Laufende Berichtigung nach der Frist: „in -40 Tagen · übermittelt“ auf `/` und in `accounti uebersicht` | „Frist war am …“, „heute fällig“, Stand „übermittelt · Berichtigung 1 von 2“ bzw. „… freigegeben, noch nicht übermittelt“; Web, CLI, Englisch | 2fce334 | `test_uebersicht.py::test_fristen_karte_nennt_berichtigung_und_vergangene_frist`, `::test_fristen_karte_berichtigung_vor_und_nach_der_frist`, `test_cli_uebersicht.py::test_berichtigung_nach_der_frist_mit_stand`, `test_api_uebersicht.py::test_berichtigung_nach_der_frist_auf_der_startseite` |
+| FA-2 | Niedrig | bestätigt | Eine Prüfregel, die mit einer anderen Ausnahme abbricht, macht die Freigabe erst nach dem Einmalcode zu 500 | Jede Ausnahme einer Regel wird Warnung mit Typnamen; nur Datenbankfehler und nicht lesbare Einstellungen gehen weiter | 0e91d89 | `unterwegs::test_pruefregel_wirft_sperrt_nicht`, `test_cli_kontenrahmen_datei.py`, `test_pruefung_regeln.py::test_beschaedigtes_pdf_im_archiv_kostet_nur_seine_angaben` |
+| SI-3 | Mittel | bestätigt | wie FA-2, etwa ein nicht lesbares Original im Archiv | mit FA-2 | 0e91d89 | wie FA-2 |
+| FA-3 | Niedrig | bestätigt | Freigegebene Karte verschweigt einen sperrenden Befund, der nach der Freigabe entstand (W71) | Befund und „Abgabe gesperrt …“ statt des Befehls; W71, Grenze, Hilfe | 005346d | `unterwegs::test_sperrender_befund_nach_der_freigabe_statt_des_befehls` |
+| FA-4 | Niedrig | teilweise | Ungültiger Abschnitt `pruefung`: Fehlertext mit Serverpfad für jede Person mit `LESEN` | Fester Text ohne Pfad und Ursache auf Karte, in Hinweisen und CLI; Typname im Protokoll | 19364bc | `unterwegs::test_pruefregeln_abschnitt_pruefung_ungueltig_ohne_ursache`, `test_cli_kontenrahmen_datei.py::test_ustva_json_mit_warnung_ohne_pfad` |
+| SI-6 | Niedrig | bestätigt | wie FA-4 | mit FA-4 | 19364bc | wie FA-4 |
+| FA-5, GA-8 | Niedrig | bestätigt | `accounti uebersicht` nennt in „Fristen“ keinen Zeitraum | Zeitraum am Titel, JSON unverändert | 275b857 | `test_cli_uebersicht.py::test_fristen_text_nennt_den_zeitraum` |
+| SI-1 | Mittel | bestätigt | Änderung einer Aufgabe zwischen Prüfung und Schreiben wird überschrieben | Die geprüfte Aufgabe geht weiter, `finde_aufgabe` vergleicht die Version (D11b) | d186b26 | `test_api_aufgaben.py::test_aenderung_zwischen_pruefung_und_schreiben_409`, unter PostgreSQL `::test_gleichzeitige_zuweisung_unter_postgresql` |
+| SI-2 | Mittel | bestätigt | Nachgeladene Prüfläufe ohne Grenze im gemeinsamen Threadpool | Höchstens zwei je App (`app.state.prueflaeufe`), keiner für eine verlassene Seite | b1f1473 | `unterwegs::test_pruefregeln_hoechstens_zwei_gleichzeitig`, `::test_pruefregeln_verlassene_seite_rechnet_nicht` |
+| SI-4 | Niedrig | bestätigt | PostgreSQL: Nummer über 32 Bit und NUL im Formular ergeben 500 | `ascii_zahl` bis 2^31-1 (404), NUL in jedem Formular 400 | 5ead198 | `test_api_aufgaben.py::test_ascii_zahl_hoechstens_32_bit`, `::test_nul_im_formular_400_ohne_schreiben` |
+| SI-5 | Niedrig | bestätigt | Kein P2-Test lief gegen PostgreSQL | Sechs Tests mit `@mit_postgresql` (unten); `webwelt(db=…)`. Kein weiterer Fehler gefunden | 978909e | unten |
+| SI-7 | Niedrig | bestätigt | Gesperrte Datenbank belegt den Zählthread je Zähler neu | Antwortet sie nicht, entfallen die übrigen Zähler; Zeitlimit der Zählquelle (D14) | 44e5a0a | `test_api_lesezugriff.py::test_gesperrte_datenbank_belegt_thread_nur_einmal` |
+| GA-2 | Niedrig | bestätigt | Handbuch 6, 7, 8 beschreiben die Oberfläche vor P2; CHANGELOG verschweigt den Wegfall (D21) | Vier Stellen angeglichen, Wegfall und Ersatz im CHANGELOG | 7e5f153 | `doku::test_handbuch_ohne_die_oberflaeche_vor_p2`, `::test_changelog_nennt_den_wegfall_der_alten_uebersicht` |
+| GA-3 | Mittel | teilweise | „Rund 12 s je Karte“ gilt nur für einen Abruf; zwei zugleich dauerten je 29 s | `hx-sync`: Karten laden nacheinander. Nachgemessen: 12,0 s, zweite nach 23,9 s; Handbuch, „Leistung“, „Grenzen“, Q34 | b1f1473, 1cb2d6c | `unterwegs::test_pruefregeln_nachgeladen_nicht_beim_oeffnen`, `test_uebersicht_last.py::test_freigaben_pruefregeln_nachgeladen` (Messung, ohne Ziel) |
+| GA-4 | Niedrig | teilweise | Schon übermittelter Zeitraum bietet das Formular ohne Hinweis auf Kz 10 an | Meldezeile vor dem Formular, Knopf „Berichtigte Voranmeldung freigeben“, Titel „Berichtigung …“. Das Formular bleibt (wie CLI) | 7dd344b | `unterwegs::test_schon_uebermittelt_nennt_die_berichtigung` |
+| GA-5 | Mittel | bestätigt | Betrag im Kartenkopf ohne Bezeichnung (A126) | „Zahllast (Kz 83)“ bzw. „Überschuss (Kz 83)“, `karte(summe_text=…)` | 418fbad | `unterwegs::test_betrag_im_kartenkopf_ist_beschriftet`, Browserprobe (unten) |
+| GA-6 | Niedrig | bestätigt | Ab dem dritten Zeitraum fehlt die Zahllast, auf die die Übersicht verlinkt (D5, AK10) | Zeile mit „Zahllast laut Freigabe vom …“; AK10-Test vergleicht Beträge am Ziel | 97929cf | `unterwegs::test_zeile_nennt_die_zahllast_laut_freigabe`, `test_api_uebersicht.py::test_ak10_jede_zahl_ist_link_mit_gleicher_liste` |
+| GA-7 | Niedrig | teilweise | Sechs Texte in Hilfe, Handbuch, CHANGELOG und Auswahl passen nicht zum Code | Texte angeglichen; „Anderer Zeitraum …“ springt zu `#ustva-titel`. Abgelehnt: Pille „1 von 2“ auf der Karte (A126) und andere Reihenfolge (D22, W78) | 28aecaa | `test_api_hilfe.py::test_hilfe_nennt_was_die_seiten_zeigen`, `doku::test_doku_nennt_was_die_seiten_zeigen`, `unterwegs::test_anderer_zeitraum_per_auswahl` |
+| GA-9 | Niedrig | bestätigt | `TZ` in `.env` erreicht den Container nicht | `betrieb.md` nennt den Block `environment`; Compose-Datei unverändert (Q27) | 7ee9e5c | `doku::test_betriebsanleitung_sagt_wie_tz_in_den_container_kommt` |
+
+- **PostgreSQL (SI-5):** `test_api_lesezugriff.py::test_zaehler_fuer_unter_postgresql`,
+  `test_elster_meldestand.py::test_geschichte_und_stand_unter_postgresql`,
+  `test_aufgaben_liste.py::test_filter_und_anzahl_unter_postgresql`,
+  `test_api_aufgaben.py::test_posts_unter_postgresql` und
+  `::test_gleichzeitige_zuweisung_unter_postgresql` (2 Fälle),
+  `test_api_uebersicht.py::test_alle_karten_unter_postgresql`. Die Behebungen lagen schon vor,
+  darum waren sie sofort grün; dass sie greifen, zeigen Mutationen in einer Kopie: ohne
+  32-Bit-Grenze 500 statt 404, ohne NUL-Prüfung 500 statt 400, ohne Versionsvergleich zweimal
+  303, ohne Zeitlimit der Zählquelle Zeitüberschreitung. Lauf gegen PostgreSQL 16: alle
+  20 Dateien mit PG-Tests, 699 passed, keiner übersprungen.
+  Der CI-Job `postgresql` ruft `pytest` ohne Dateiliste auf und nimmt die Tests von selbst mit.
+- **Browserprobe nach GA-5** (Chromium, `/freigaben`, 1440, 390 und 320 px, hell und dunkel,
+  alle Personen, mit Abläufen): 48 Messungen, 0 Befunde (AK1 bei 390 und 320 px, AK2 bei 1440
+  und 390 px — axe läuft bei 320 px nicht). AK101 bei 390 × 844:
+  Knopf mit Lauf 622–666, ohne Lauf 694–738, Leiste ab 780 (vorher ohne Lauf 693–737). Bei
+  320 px (AK1 mit und ohne Lauf ohne Befund) liegt der Knopf unter dem ersten Bild
+  (320 × 568); AK101 gilt nur für 390 × 844. Nach GA-7 (nur 390 × 844, mit Lauf)
+  „Anderer Zeitraum …“ geprüft: Der Abschnitt steht direkt unter der Kopfleiste.
