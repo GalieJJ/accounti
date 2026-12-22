@@ -281,9 +281,14 @@ def brotkrumen(
 
 
 def zurueck_pfad(request: Request, a: Angemeldet | None) -> str:
-    """Weg zurück von einer Fehlerseite: der Start des aktiven Bereichs, sonst ``/``."""
+    """Weg zurück von einer Fehlerseite: ``request.state.zurueck``, wenn die Route ihn
+    vorgibt (nur Pfade, die sie selbst bildet), sonst der Start des aktiven Bereichs,
+    sonst ``/``."""
     if a is None:
         return "/"
+    vorgabe: str | None = getattr(request.state, "zurueck", None)
+    if vorgabe is not None:
+        return vorgabe
     punkte: Sequence[Navigationspunkt] = getattr(request.app.state, "navigation", [])
     aktiv = _aktiver_bereich(punkte, a.rechte, request.url.path)
     gewaehlt = bereichspunkte(punkte, a.rechte)

@@ -289,7 +289,8 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
    Prüfregeln nicht geladen“, denselben Link öffnen oder die Seite neu laden. Die Befunde
    sperren die Freigabe nicht.
 2. Werte und Befunde prüfen: Freigegeben wird **genau der gesehene Inhalt** (Werte-Hash im
-   Formular); ändern sich die Werte vor dem Absenden, lehnt accounti ab (409).
+   Formular); ändern sich die Werte vor dem Absenden, lehnt accounti ab (409) und „Zurück“
+   führt auf die Karte dieses Zeitraums mit den neuen Werten.
 3. Code eingeben, „Voranmeldung freigeben“.
 
 accounti prüft Zeitraum, Werte und Befunde, bevor es den Code verbraucht; ein fachlicher

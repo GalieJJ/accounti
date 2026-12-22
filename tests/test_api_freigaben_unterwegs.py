@@ -774,6 +774,47 @@ def test_werte_geaendert_409_ohne_freigabe_und_ohne_codeverbrauch(uwelt):
     assert len(uwelt.freigaben("2026-08")) == 1
 
 
+def _zurueck(html: str) -> str:
+    treffer = re.search(r'<a href="([^"]+)">Zurück</a>', html)
+    assert treffer is not None, html
+    return treffer.group(1)
+
+
+def test_zurueck_fuehrt_auf_die_karte_des_zeitraums(uwelt):
+    """Gesamtprüfung N-4 (GA-7): Hilfe und Handbuch sagen „nach „Zurück“ stehen die
+    neuen Werte da“ — auch für einen über „Anderer Zeitraum …“ gewählten Zeitraum, der
+    ohne Wahl nicht auf ``/freigaben`` steht. Ebenso nach einem falschen Code; ein
+    unverständlicher Zeitraum führt auf ``/freigaben``."""
+    uwelt.gemeldet("2026-07")
+    uwelt.gemeldet("2026-08")
+    chef = uwelt.angemeldet("chef")
+    assert 'id="ustva-2026-08"' not in chef.get("/freigaben").text
+    seite = chef.get("/freigaben?zeitraum=2026-08").text
+    gesehen = _hash_auf_karte(_karte(_main(seite), "ustva-2026-08"))
+    assert gesehen is not None
+    daten = {
+        "csrf": csrf(chef, "/freigaben"),
+        "zeitraum": "2026-08",
+        "werte_hash": gesehen,
+        "einmalcode": "falsch",
+    }
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 403
+    assert _zurueck(r.text) == "/freigaben?zeitraum=2026-08#ustva-2026-08"
+
+    uwelt.buchen()
+    r = chef.post("/freigaben/ustva", data=daten)
+    assert r.status_code == 409 and "Inzwischen geändert" in r.text
+    assert _zurueck(r.text) == "/freigaben?zeitraum=2026-08#ustva-2026-08"
+    neu = _hash_auf_karte(
+        _karte(_main(chef.get(_zurueck(r.text)).text), "ustva-2026-08")
+    )
+    assert neu is not None and neu != gesehen
+
+    r = chef.post("/freigaben/ustva", data={**daten, "zeitraum": '"><b>2026-08'})
+    assert r.status_code == 422 and _zurueck(r.text) == "/freigaben"
+
+
 def test_ohne_werte_hash_409(uwelt):
     """D22: ``werte_hash`` ist Pflicht — ohne ihn 409 vor dem Code."""
     uwelt.gemeldet("2026-07")

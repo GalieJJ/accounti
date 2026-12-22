@@ -856,6 +856,19 @@ def _ustva_freigeben(
     return {"titel": ERGEBNIS, "ergebnis": ergebnis, "zurueck": "/freigaben"}
 
 
+def _zurueck_zur_karte(request: Request, zeitraum_text: str) -> None:
+    """„Zurück“ jeder Fehlerseite der Freigabe führt auf die Karte des Zeitraums, auch
+    wenn er über „Anderer Zeitraum …“ gewählt war (Gesamtprüfung N-4); ist er
+    unverständlich, bleibt ``/freigaben``."""
+    from accounti.steuer.zeitraum import Zeitraum, ZeitraumError
+
+    try:
+        z = Zeitraum.lies(zeitraum_text)
+    except ZeitraumError:
+        return
+    request.state.zurueck = f"/freigaben?zeitraum={z}#ustva-{z}"
+
+
 @router.post("/freigaben/ustva", response_class=HTMLResponse)
 async def ustva_freigeben(
     request: Request,
@@ -872,6 +885,7 @@ async def ustva_freigeben(
         raise HTTPException(
             422, Text("Zeitraum unverständlich — erwartet z.B. 2026-08, 2026-Q3")
         )
+    _zurueck_zur_karte(request, zeitraum)
     # Zeitraum, Werte, Hash und Befunde zur Probe ohne Prüfregeln (422/409 ohne
     # verbrauchten Code), dann unter der Freigabesperre erneut, Einmalcode, Freigabe
     # mit Prüfregeln (gw-storno N3, Runde 3; Plan P2, D8, D9)
