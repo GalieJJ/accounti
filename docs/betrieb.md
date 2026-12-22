@@ -91,7 +91,10 @@ bisheriger Standard (`sqlite:///accounti.db`, `archiv/belege`, `config/accounti.
 **Zeitzone:** Der Server rechnet „heute“ (Fristen, Übersicht, Begrüßung) in der Ortszeit des
 Prozesses. Im Container ohne `TZ` ist das UTC; zwischen 0 und 2 Uhr deutscher Zeit gilt dann
 noch der Vortag. Abhilfe: `TZ=Europe/Berlin` in der Umgebung setzen (das Abbild braucht dafür
-`tzdata`).
+`tzdata`). Mit der mitgelieferten `docker-compose.yml` genügt `.env` nicht, denn sie reicht
+nur die aufgezählten Variablen durch: `TZ: Europe/Berlin` im Block `environment` (unter
+`x-accounti`) eintragen, dann `docker compose up -d`; prüfen mit
+`docker compose exec app date`.
 
 **Lasttest:** `ACCOUNTI_TEST_LAST=1 python -m pytest -q -s tests/test_uebersicht_last.py`
 misst `/`, den Zähler der Navigation und `/freigaben` mit 50 000 Buchungen (SQLite); ohne

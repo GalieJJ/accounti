@@ -88,3 +88,14 @@ def test_changelog_nennt_den_wegfall_der_alten_uebersicht():
     text = _text("CHANGELOG.md")
     assert "Liste „Fällige offene Posten“ auf `/` entfallen" in text
     assert "`accounti opos liste`" in text
+
+
+def test_betriebsanleitung_sagt_wie_tz_in_den_container_kommt():
+    """GA-9: ``docker-compose.yml`` reicht nur aufgezählte Variablen durch; solange
+    ``TZ`` nicht dazugehört (Q27), genügt ``.env`` nicht — das muss dastehen."""
+    if "TZ:" in (WURZEL / "docker-compose.yml").read_text(encoding="utf-8"):
+        return
+    text = _text("docs/betrieb.md")
+    absatz = text[text.index("**Zeitzone:**") : text.index("**Lasttest:**")]
+    assert "genügt `.env` nicht" in absatz
+    assert "`environment`" in absatz and "`TZ: Europe/Berlin`" in absatz
