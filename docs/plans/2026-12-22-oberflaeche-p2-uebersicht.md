@@ -3081,7 +3081,9 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
     `zaehlquelle` hält kurz `Dienste._sperre`; liefe das in den Koroutinen nach dem ersten
     `await`, verbände ein Pool-Thread der vorigen Gesellschaft, während die Sperre gehalten
     wird. `tests/test_bindung_web.py::test_binden_ohne_init_db_und_ohne_globale_sperre` hat
-    genau das gefunden (rot, danach dreimal grün).
+    genau das gefunden (rot, danach dreimal grün). *Überholt durch Prüfung B, B1:*
+    `zaehlquelle` nimmt jetzt nur `Dienste._quellensperre`, die nie über I/O gehalten
+    wird; die Kontexte entstehen weiter vor dem ersten Zählen.
   - W32 Die Seiten `/steuern/fristen` und `/aufgaben` zeigen bis Schritt 10/11 einen
     Platzhalter mit Leerzustand. `/aufgaben` nennt bei aktiven Aufgaben deren Zahl und den
     Befehl `accounti aufgaben`, damit die Seite nicht „keine Aufgabe“ sagt, während der
@@ -3099,7 +3101,8 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
     `::test_fehlende_hilfe_wird_gemeldet` mit dem Stub „Bank & Zahlungen“ statt Steuern),
     `test_api_gesellschaften::test_kaputte_datenbank_ist_nicht_erreichbar` (die Tabelle
     `aufgaben` fällt mit weg, sonst bliebe der Aufgaben-Zähler und die Gesellschaft wäre
-    erreichbar), `test_api_app::test_navigation_nur_mit_recht` (Betrachter sieht jetzt
+    erreichbar — *zurückgenommen in Prüfung B, B4:* der Test steht wieder wie in P1, das
+    Verhalten ist wiederhergestellt), `test_api_app::test_navigation_nur_mit_recht` (Betrachter sieht jetzt
     auch Steuern und Aufgaben), `test_cli_uebersicht::test_text_ausgabe_nennt_ziele`
     („Erledigt: Fristen, Aufgaben & Rückfragen, Prüfhinweise“, weil beide Ziele jetzt
     registriert sind).
@@ -3132,6 +3135,48 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
     `test_api_anmeldung`, `test_api_csrf`, `test_api_belege`, `test_api_buchungen`,
     `test_design_token`, `test_api_schema`) grün.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Prüfung des Abschnitts B (Schritte 5–9)
+
+Eine unabhängige Prüfung des Abschnitts B ergab fünf Befunde (B1–B5; drei „Mittel“,
+zwei „Niedrig“, keiner „Hoch“). Jeder Befund wurde am Code nachgeprüft: die Proben der
+Prüfung als Tests im Repo (zuerst rot), die überlebenden Mutanten im Worktree erneut
+(`/opt/accounti/.claude/arbeit/p2/nach-pruef-b/`, Skript `mutiere.py`, Ergebnisse
+`b5-vorher.txt`/`b5-nachher.txt`). Alle fünf treffen zu. Behoben wurde testgetrieben:
+Code-Änderungen mit Test zuerst rot (im Verhalten), reine Testlücken mit
+Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
+
+| Nr | Schwere | Urteil | Befund | Umgang | Commit |
+|---|---|---|---|---|---|
+| B1 | Mittel | bestätigt (Fehler) | `geruest()` und `gesellschaften_mit_zaehlern` bildeten den Zählkontext im Event-Loop; `Dienste.zaehlquelle` nahm dabei die globale `Dienste._sperre`, die `_fabrik` über `init_db` und den Verbindungsaufbau hält. Hielt ein Arbeitsthread sie, stand der ganze Server (auch `/statisch`). Der Kontext entstand auch ohne Zählen (Fragmente, Fehlerseiten) | `Dienste._quellensperre` nur für `_quellen`/`_zaehlquellen`, nie über I/O gehalten (`DatenbankQuelle(…)` verbindet nicht); `quelle`, `zaehlquelle`, `schliesse` nehmen sie statt `_sperre`. `geruest()` bildet den Kontext nur, wenn es zählt (nicht für Fragmente und Fehlerseiten, nicht nach `ZAHLEN_AKTIV`). Tests `test_bindung_web.py::test_seite_nimmt_die_sperre_der_dienste_nicht_im_event_loop` (Spion auf `_sperre`; `/konto`, `/gesellschaft`, `/menue`, `/hilfe`; vorher `[False, False, True]`), `::test_gehaltene_sperre_haelt_andere_anfragen_nicht_auf` (`/konto`, `/hilfe`: gehaltene Sperre, `/statisch/accounti.css` < 0,5 s; vorher 2,81 s), `test_api_navigation.py::test_zaehlkontext_nur_wenn_gezaehlt_wird` (vorher `['a', 'a']` für Fragment und 404) — alle zuerst rot | 29141c5 |
+| B2 | Mittel | bestätigt (Fehler) | Gesellschaftszeile (Makro) und CLI zeigten „nichts offen“, wenn eine Zahl fehlte (Freigaben-Zähler in der Frist, D14) — fail-open bei Freigaben, gegen D15; der Komponententest schrieb das fest | `AndereGesellschaft.erlaubt` (die Bereiche, deren Zähler die Rechte erlauben), `vollstaendig` und `nichts_offen` (jede Zahl der Zeile — Prüfen, Freigaben, soweit erlaubt — da und 0); `GesellschaftsZeile.nichts_offen`; das Makro zeigt „nichts offen“ nur damit, sonst nur die Knöpfe der Zahlen über 0 (D15: fehlt eine Zahl, entfällt nur ihr Knopf). CLI: „nichts offen“ nur mit `nichts_offen`, fehlt eine Zahl „Zahlen unvollständig“ (W34). Tests `test_api_gesellschaften.py::test_nichts_offen_nur_mit_allen_zahlen_der_zeile` (hängende Zählquelle von b, Frist 0,5 s; Freigeber und Buchhalter), `test_cli_uebersicht.py::test_andere_haengender_freigaben_zaehler_ist_nicht_nichts_offen`, `test_komponenten.py::test_gesellschaftszeile_formular_mit_knoepfen_je_ziel` umgedreht — alle zuerst rot; Matrix `test_api_gesellschaften.py::test_andere_gesellschaft_erreichbar_und_nichts_offen` (9 Fälle); Mutant „nichts_offen ohne vollstaendig“ getötet | abde663 |
+| B3 | Mittel | bestätigt (Testlücke) | Ohne Benutzer schützt nur das abschließende `gib_frei(…, gesehen=)` in `befehle/ustva.py` das Versprechen von `--gesehen`; ebenso das Fenster zwischen Probe und Einmalcode; leerer Hash. Mutanten M15 (ohne `gesehen=`) und M14 (`if gesehen and`) überlebten (86 passed) | `test_cli_ustva.py::test_freigeben_ohne_benutzer_mit_gesehen_abweichend` (`0…0` und `""`: Exit 1, „geändert“, keine Freigabe), `::test_freigeben_werte_aendern_sich_nach_der_probe` (echtes `befehlsrecht_oder_ende` mit Probe und Einmalcode, danach Spätbuchung: Exit 1, keine Freigabe), `test_elster_vier_augen.py::test_gib_frei_mit_leerem_gesehen_schreibt_nichts`; M15 von jedem der beiden CLI-Tests allein getötet, M14 von den Tests mit leerem Hash | dfa01a4 |
+| B4 | Niedrig | bestätigt (Fehler) | Seit dem Aufgaben-Zähler (Schritt 9) galt eine Gesellschaft als erreichbar, wenn nur er gelang — die Zeile auf `/gesellschaft` stand still leer (Rückschritt zu P1 N2); der N2-Test war angepasst statt das Verhalten erhalten | `AndereGesellschaft.erreichbar`: nur mit mindestens einer Zahl der Zeile (Prüfen, Freigaben), die die Rechte zeigen; `GesellschaftsZeile.erreichbar` daraus. Der N2-Test `test_api_gesellschaften.py::test_kaputte_datenbank_ist_nicht_erreichbar` steht wieder ohne `DROP TABLE aufgaben` (zuerst rot: Zeile b ohne „nicht erreichbar“); Mutant „erreichbar wie vorher“ getötet. Die Zahlen der aktiven Gesellschaft für die Navigation (`ZAHLEN_AKTIV`) bleiben alle gezählten, auch Aufgaben | abde663 |
+| B5 | Niedrig | bestätigt (Testlücken) | Mutanten überlebten: Prüfen-Knopf nur mit `BUCHEN` (M28), Rückfragen ohne Statusfilter (M4), `<` statt `<=` bei `BALD_TAGE` (M40), unbekannte `--person` erhält alle Gesellschaften (M46), Zählquelle mit `QUELLE_WARTEN` (M1), CLI-Zählquelle ohne Wartezeit (M3), `schliesse` ohne Zählquellen (M37), `vorbereitungen` mit `heute=None` (M17), `registrierte_ziele` mit POST (M35) — vorher alle überlebt, M3 inzwischen nur zufällig durch den B2-Test getötet | `test_uebersicht.py::test_ak9_karten_je_rolle` (Freigeber: „Prüfen starten“), `::test_rueckfrage_nur_offen_ist_neu`, `::test_stufe_bald_bis_einschliesslich_sieben_tage` (Funktion und Karte); `test_cli_uebersicht.py::test_andere_ohne_rolle_nicht` (`--person niemand` → `[]`), `::test_andere_zaehlquelle_wartet_kurz` (gesperrte Datei, Schnappschuss < 2 s); `test_api_navigation.py::test_zaehlquelle_wartet_kurz_und_eigen`, `::test_schliesse_gibt_alle_quellen_frei`, `::test_registrierte_ziele_nur_navigation_und_get`; `test_elster_ustva.py::test_vorbereitungen_mit_heute`. Alle neun Mutanten getötet, M1, M3 und M37 auch gezielt nur vom neuen Test | c4e2a55 |
+
+- **Abweichungen dazu:**
+  - W34 (B2) Für die CLI legt D15 keinen Text bei fehlender Zahl fest. Sie zeigt die
+    Zahlen über 0 und „Zahlen unvollständig“, nie „nichts offen“ (wie das Web: keine
+    Entwarnung). Das JSON bleibt gleich (`pruefen`/`freigaben` `null` = unbekannt oder
+    ohne Recht, `erreichbar` nach B4).
+  - W35 (B2, B4) Schnittstelle ergänzt: `AndereGesellschaft(gesellschaft, zahlen,
+    erlaubt)` mit `vollstaendig` und `nichts_offen`, `GesellschaftsZeile.nichts_offen`,
+    `geruest.ZEILENZAHLEN`, `Dienste._quellensperre`. Das Muster `/muster`
+    (`AndereBeispiel`) trägt `nichts_offen=False`.
+  - W36 (B1) Die Effekt-Probe läuft nur für `/konto` und `/hilfe`: Auf `/gesellschaft`
+    wartet die Seite zuerst im Threadpool (`dienste.system()` unter `_sperre`), der
+    Event-Loop bleibt dort schon vorher frei; den Kern deckt der Spion für alle vier
+    Seiten.
+- **Tests danach** (Endlauf, `schwer`, in drei Teilen; Dateiliste
+  `/opt/accounti/.claude/arbeit/p2/nach-pruef-b/testdateien.txt`): 85 Dateien — die
+  Abschnittsdateien der Schritte 5–9, die Nachbarliste der Prüfung und die Prüfblöcke
+  aus Schritt 9 — 1 943 passed, 8 skipped, mit und ohne `GITHUB_ACTIONS=true` (je
+  596 + 508 + 839). Neue bzw. umgestellte Fälle: `test_bindung_web` +6,
+  `test_api_navigation` +4, `test_api_gesellschaften` +10 (1 umgestellt zurück),
+  `test_komponenten` 1 umgestellt, `test_cli_uebersicht` +2 (1 erweitert),
+  `test_cli_ustva` +3, `test_elster_vier_augen` +1, `test_uebersicht` +2 (1 erweitert),
+  `test_elster_ustva` +1.
+- `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 
