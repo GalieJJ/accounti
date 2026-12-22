@@ -84,6 +84,25 @@ def test_fenster_zwoelf_monate_ueber_die_jahresgrenze(s):
     assert [e.frist.zeitraum for e in kurz] == ["2026-11", "2026-12"]
 
 
+def test_fenster_obergrenze_offen(s):
+    """D6 (Prüfung A, F6): künftig heißt ``heute ≤ faellig_am < heute + 12 Monate`` —
+    eine Frist genau zwölf Monate nach heute fehlt; ohne und mit Meldeweg, ZM ebenso."""
+    heute = date(2026, 12, 10)
+    ohne = ustva(fristenliste(s, heute, werte()))
+    assert "2027-10" in ohne and "2027-11" not in ohne  # fällig 10.12.2027
+    frei(s, "2026-10", "anna")
+    mit = ustva(fristenliste(s, heute, werte()))
+    assert mit["2027-10"].meldeweg
+    assert "2027-11" not in mit
+    zm = [
+        e.frist.zeitraum
+        for e in fristenliste(s, date(2026, 11, 25), werte(zm="monat"))
+        if e.frist.art == "ZM"
+    ]
+    assert zm[0] == "2026-10"  # heute fällig
+    assert "2027-09" in zm and "2027-10" not in zm  # fällig 25.11.2027
+
+
 def test_ak64_dauerfrist_2026_und_quartal_2027(s):
     """AK64: Dezember 2026 mit Dauerfrist am 10.02.2027 (Mittwoch); das 1. Quartal
     2027 ohne Dauerfrist endet gesetzlich am 10.04.2027, einem Samstag — fällig am
@@ -366,6 +385,12 @@ def test_sondervorauszahlung_mit_dauerfrist_protokoll(s):
     assert (svz.frist.zeitraum, svz.frist.faellig_am) == ("2027", date(2027, 2, 10))
     assert svz.stand is Meldestand.VORBEREITET and svz.meldeweg
     assert svz.ziel == "/freigaben#dauerfrist-2027"
+    # gleiches Datum aus zwei Kalenderjahren: nach ``(faellig_am, art)`` (F6)
+    assert [
+        (e.frist.art, e.frist.zeitraum)
+        for e in liste
+        if e.frist.faellig_am == date(2027, 2, 10)
+    ] == [("Sondervorauszahlung", "2027"), ("UStVA", "2026-12")]
     assert svz in bereite_meldungen(liste)
     frei(s, "2027", "anna", art=Meldeart.DAUERFRIST)
     (svz,) = [
@@ -508,6 +533,20 @@ def test_offene_fristen_d6a(s):
         ("UStVA", "2026-09"),  # freigegeben, in 5 Tagen
     ]
     assert ("ZM", "2026-10") not in offen  # fällig 25.11., nicht bald
+    # D5, D14, A125 (Prüfung A, F3): die Berichtigung „1 von 2“ wartet auf Freigabe,
+    # mit dem Namen der ersten Person
+    bereit = bereite_meldungen(liste)
+    assert art_zeitraum(bereit) == [
+        ("UStVA", "2026-07"),
+        ("UStVA", "2026-08"),
+        ("UStVA", "2026-05"),
+    ]
+    mai = bereit[2]
+    assert (mai.stand, mai.berichtigung, mai.erste_person) == (
+        Meldestand.UEBERMITTELT,
+        Meldestand.EINE_VON_ZWEI,
+        "anna",
+    )
     nah = fristenliste(s, date(2026, 11, 20), w)
     assert ("ZM", "2026-10") in art_zeitraum(offene_fristen(nah))
     assert ("UStVA", "2026-11") not in art_zeitraum(offene_fristen(nah))  # läuft
