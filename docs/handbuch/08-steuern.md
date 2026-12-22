@@ -159,7 +159,8 @@ Nummer nicht, bricht die Übermittlung mit dem Grund ab (siehe
    ([unten](#vier-augen-prinzip-für-steuermeldungen)).
 
    **Im Browser:** **Freigaben** (`/freigaben`) → Abschnitt „Umsatzsteuer-Voranmeldung“:
-   Zeitraum eingeben (`2026-09` oder `2026-Q3`), Einmalcode eingeben, **Werte freigeben**.
+   Karte des Zeitraums öffnen oder ihn unter „Anderer Zeitraum …“ wählen, Einmalcode
+   eingeben, **Voranmeldung freigeben**.
    Die Seite meldet „Umsatzsteuer-Voranmeldung … freigegeben von … — Kz 83 … €“. Sind genau
    diese Werte schon freigegeben, meldet sie „nichts zu tun“; der Code wird bei fachlichen
    Fehlern nicht verbraucht. Die Karte zeigt vorher Kennziffern, Zahllast und Befunde;

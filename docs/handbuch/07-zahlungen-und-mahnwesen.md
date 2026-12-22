@@ -18,7 +18,7 @@ Grundlage sind die offenen Posten aus [Kapitel 6](06-rechnungen-kontakte-opos.md
 |----------|-----|---------|
 | Zahlungsvorschlag, Lauf anlegen, prüfen, SEPA-Datei, Storno, Sperre | `accounti zahlung …` | — |
 | Zahlungslauf freigeben | `accounti zahlung freigeben` | **Freigaben** (`/freigaben`), mit Einmalcode |
-| Zahlungsläufe im Entwurf zählen | `accounti zahlung liste --status entwurf` | Übersicht (`/`): Karte „Zahlungsläufe im Entwurf“, Zähler an „Freigaben“ |
+| Zahlungsläufe im Entwurf zählen | `accounti zahlung liste --status entwurf` | Übersicht (`/`): Karte „Wartet auf Freigabe“, Zähler an „Freigaben“ (beide mit Freigaberecht, samt Voranmeldungen) |
 | Mahnlauf, Mahnschreiben, Versand, Mahnsperre | `accounti mahnwesen …` | — |
 | Kassenbuch | `accounti kasse …` | — |
 

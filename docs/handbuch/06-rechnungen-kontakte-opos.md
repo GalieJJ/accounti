@@ -20,7 +20,7 @@ Verbindlichkeiten im Abschluss ([Kapitel 9](09-abschluss-und-gobd.md)).
 | USt-IdNr. beim BZSt bestätigen, Protokoll | `accounti kontakte pruefe-ustid`, `ustid-protokoll` | — |
 | Ausgangsrechnung schreiben, ausstellen, senden | `accounti rechnung …` | — |
 | Rechnungen auf Personenkonten buchen | `accounti opos verbuchen` | — |
-| Offene Posten anzeigen | `accounti opos liste`, `opos staffel` | Übersicht (`/`): Kennzahl „Offene Posten“ und Liste „Fällige offene Posten“ (nur lesen) |
+| Offene Posten anzeigen | `accounti opos liste`, `opos staffel` | — (**geplant** mit 10b Teil 2) |
 | Zahlungen zuordnen, Vorschläge entscheiden, verrechnen | `accounti opos zuordnen`, `vorschlaege`, `bestaetigen`, `ablehnen`, `verrechnen` | — |
 | Offene Posten für Fremdsysteme | — | REST-API `GET /api/v1/offene-posten` ([Kapitel 10](10-integrationen.md)) |
 
@@ -673,8 +673,8 @@ Verbindlichkeiten im Abschluss) und stimmt mit der Summen- und Saldenliste desse
 § 239 Abs. 2 HGB). Abweichungen meldet die Abschlussprüfung
 ([Kapitel 9](09-abschluss-und-gobd.md)).
 
-**Im Browser:** Die Übersicht (`/`) zeigt die Zahl und Summe aller offenen Posten und bis zu 20
-fällige Posten (Fällig, Kontakt, Beleg, Rest). Bearbeiten lässt sich dort nichts.
+**Im Browser:** noch nicht. Die OPOS-Auswertung kommt mit Baustein 10b, Teil 2; bis dahin zeigt
+`accounti opos liste` die offenen Posten.
 
 ### Zahlungen zuordnen
 

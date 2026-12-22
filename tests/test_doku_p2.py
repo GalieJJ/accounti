@@ -60,3 +60,31 @@ def test_doku_nennt_was_die_seiten_zeigen(datei, falsch, richtig):
     text = _text(datei)
     assert falsch not in text
     assert richtig in text
+
+
+@pytest.mark.parametrize(
+    "falsch",
+    [
+        "Werte freigeben",
+        "Fällige offene Posten",
+        "Kennzahl „Offene Posten“",
+        "Karte „Zahlungsläufe im Entwurf“",
+        "zeigt die Zahl und Summe aller offenen Posten",
+        "Zeitraum eingeben (`2026-09`",
+    ],
+)
+def test_handbuch_ohne_die_oberflaeche_vor_p2(falsch):
+    """GA-2: Kennzahlen und Posten der alten Übersicht und das alte Formular der
+    Voranmeldung gibt es nicht mehr."""
+    dateien = sorted((WURZEL / "docs" / "handbuch").glob("*.md"))
+    assert dateien
+    treffer = [d.name for d in dateien if falsch in _text(str(d.relative_to(WURZEL)))]
+    assert treffer == []
+
+
+def test_changelog_nennt_den_wegfall_der_alten_uebersicht():
+    """GA-2, D21: Wer die offenen Posten bisher auf ``/`` sah, erfährt vom Wegfall und
+    vom Ersatz."""
+    text = _text("CHANGELOG.md")
+    assert "Liste „Fällige offene Posten“ auf `/` entfallen" in text
+    assert "`accounti opos liste`" in text

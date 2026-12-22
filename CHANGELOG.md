@@ -553,6 +553,12 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Geändert
 
+- **Übersicht ohne Kennzahlen und offene Posten** (Paket P2, D21): Die vier Zahlen (offene
+  Posten, Buchungen und Belege zur Prüfung, Zahlungsläufe im Entwurf) und die Liste „Fällige
+  offene Posten“ auf `/` entfallen. Buchungen zur Prüfung und Läufe stehen jetzt in den Karten
+  „Prüfen“ und „Wartet auf Freigabe“; offene Posten zeigt bis zur Auswertung im Browser
+  (Baustein 10b, Teil 2) nur `accounti opos liste`, Belege zur Prüfung
+  `accounti belege liste --status pruefung`.
 - **USt-VA-Freigabe im Browser** (Paket P2, D8): Der Browser zeigt die Warnungen und
   Hinweise der Prüfregeln wie die CLI und speichert sie mit der Freigabe; er sperrt nicht
   strenger als die CLI. Das Formular verlangt den Werte-Hash der gesehenen Karte
