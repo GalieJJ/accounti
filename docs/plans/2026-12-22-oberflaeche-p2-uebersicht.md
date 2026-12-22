@@ -2311,8 +2311,8 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 | A20 | Fachfunktion + CLI Gleichlauf | 7, 12 | `test_cli_uebersicht.py`, `test_api_uebersicht.py::test_ak14_cli_json_gleich_seite` |
 | A21 | Handy: Hauptaktion volle Breite, 44 px | 8, 17 | `test_api_p2_querschnitt.py::test_hauptaktion_44px_regel` (Knopf und Link), Browserprobe 390 px |
 | A43 | Herkunft sichtbar: Abweichung Datei/Datenbank in „Einrichtung & Betrieb“ | 7 | `test_uebersicht.py::test_einrichtung_nur_mit_verwalten_und_befehlshinweis` |
-| A120 | Fristenliste 12 Monate, Stand, `faellige_fristen`, alle überfälligen | 2, 3, 10 | `test_steuer_fristenliste.py` (u. a. `::test_fenster_beginnt_bei_untergrenze`, `::test_ohne_meldeweg_neutral`), `test_cli_fristen.py`, `test_api_fristen.py` |
-| A125 | „wartet auf eine zweite Person“ (Übersicht, Fristen, Freigaben), wirksamer Schalter | 2, 6, 7, 10, 13 | `test_elster_meldestand.py::test_vermerk_und_eine_person_ist_eine_von_zwei`, `::test_schalter_an_alte_freigabe_ohne_vermerk_ist_vorbereitet`, `::test_gleich_offene_freigabe`, `test_uebersicht.py::test_zweite_person_mit_namen_lauf_und_ustva`, `test_api_fristen.py::test_vorbereitet_und_eine_von_zwei_verlinken_freigaben`, `test_api_freigaben_unterwegs.py::test_vier_augen_wartet_auf_zweite_person_mit_namen` |
+| A120 | Fristenliste 12 Monate, Stand, `faellige_fristen`, alle überfälligen | 2, 3, 10 | `test_steuer_fristenliste.py` (u. a. `::test_fenster_beginnt_bei_untergrenze`, `::test_ohne_meldeweg_neutral`, `::test_vor_der_untergrenze_neutral_auch_kuenftig`, `::test_fenster_obergrenze_offen`), `test_cli_fristen.py`, `test_api_fristen.py` |
+| A125 | „wartet auf eine zweite Person“ (Übersicht, Fristen, Freigaben), wirksamer Schalter | 2, 6, 7, 10, 13 | `test_elster_meldestand.py::test_vermerk_und_eine_person_ist_eine_von_zwei`, `::test_schalter_an_alte_freigabe_ohne_vermerk_ist_vorbereitet`, `::test_gleich_offene_freigabe`, `test_steuer_fristenliste.py::test_fristwerte_wirksamer_schalter`, `test_cli_fristen.py::test_wirksamer_schalter_aus_der_datenbank`, `test_uebersicht.py::test_zweite_person_mit_namen_lauf_und_ustva`, `test_api_fristen.py::test_vorbereitet_und_eine_von_zwei_verlinken_freigaben`, `test_api_freigaben_unterwegs.py::test_vier_augen_wartet_auf_zweite_person_mit_namen` |
 | A126 | `/freigaben` unterwegs | 5, 13, 17 | `test_api_freigaben_unterwegs.py` (u. a. `::test_pruefregel_warnung_auf_karte_und_in_cli_json`, `::test_freigegeben_nicht_uebermittelt_abschnitt`, `::test_hoechstens_zwei_karten_mit_werten_rest_als_zeilen`), Browserprobe AK101 |
 | A127 | Seitenleiste, `/menue`, Aufgaben-Platz | 9 | `test_api_navigation.py::test_aufgaben_auf_menue_in_der_gruppe_bereiche`, `::test_menue_gruppen_wie_leinwand` (:335) |
 | A128 | Zähler-Schnittstelle (P8) | 9 | unverändert `Zaehler`; `zaehler_fuer` optional, Übergabe P8 |
@@ -2669,6 +2669,21 @@ nannte „Oberfläche P2: “).
   - W11: Eine **künftige** Frist steht immer in der Liste, auch wenn ihr Zeitraum vor der
     Untergrenze liegt. Die Untergrenze begrenzt nur abgelaufene Fristen; der Satz „Fristen
     davor stehen nicht in der Liste“ steht in D6 unter „Überfällig“.
+    - *Nach Prüfung A (F2):* Ein solcher Zeitraum hat keinen Stand über accounti. Er steht
+      neutral da wie ohne Meldeweg (D6b): `OFFEN`, Stufe `UEBRIG`, `meldeweg` aus, ohne
+      Ziel — also weder in `bereite_meldungen` noch in `offene_fristen`. Nach der Frist
+      fehlt er wie jede Frist vor der Untergrenze.
+    - Vorher stand er (nur mit Dauerfrist möglich, z. B. September am 05.11. nach der
+      ersten Freigabe für Oktober) als „vorbereitet“, Stufe bald, mit Ziel `/freigaben`
+      in „Wartet auf Freigabe“. Am Tag nach der Frist verschwand er still, ohne je
+      „überfällig“ zu werden.
+  - W13 (Prüfung A, F2): `Fristeintrag.meldeweg` gilt **je Eintrag**: Meldeart aktiv
+    (D6b) **und** Zeitraum ab der Untergrenze (D6). Die Zeile der Schnittstelle („Meldeart
+    über accounti aktiv“) ist so zu lesen.
+    - Ob eine Meldeart überhaupt einen Meldeweg hat (Meldezeile auf `/steuern/fristen`,
+      Schritt 10; Zeile „noch keine Freigabe …“ der CLI), ergibt sich aus den Meldearten,
+      bei denen **kein** Eintrag `meldeweg` hat — bzw. aus `Meldegeschichte.aktiv`.
+    - Ein Eintrag vor der Untergrenze darf diese Zeile nicht auslösen.
   - Bei `UEBERMITTELT` ohne Berichtigung bleiben `personen`, `zahllast`, `freigabe_am` und
     `freigabe_hash` leer. Sie gehören zur zählenden Freigabe (D7), und nach der Abgabe
     zählt nur eine Berichtigung.
@@ -2721,6 +2736,12 @@ nannte „Oberfläche P2: “).
       Freigabe oder Übermittlung über accounti“).
   - Die Liste öffnet die Datenbank wie die anderen Befehle (`init_db`). Der Kalender
     öffnet sie weiterhin nicht.
+  - *Nach Prüfung A (F5):* Auch der Kalender liest `elster.zm_zeitraum`, `--zm`
+    überschreibt es (D6). Vorher las nur die Liste das Feld, die Hilfe zu `--zm` nannte
+    es aber für beide Formen. Das Feld ist neu in P2; ohne Angabe bleibt der Kalender
+    ohne ZM wie bisher.
+  - *Nach Prüfung A (F2, W13):* Die Zeile „noch keine Freigabe oder Übermittlung über
+    accounti“ nennt nur Meldearten, bei denen kein Eintrag einen Meldeweg hat.
   - Zusätzliche Tests:
     - `test_ab_ungueltig_ist_fehler`;
     - `test_monate_und_jahr_zusammen_ist_fehler` über `--monate`, `--ab` und `--json`
@@ -2756,6 +2777,9 @@ nannte „Oberfläche P2: “).
   - `--filter` ist ein Text mit eigener Prüfung, kein Typer-Enum. So lädt das Modul
     `befehle/aufgaben.py` die Fachmodule weiter erst beim Aufruf.
   - `--person` ersetzt `wer_bin_ich` für die Filter und für `--zustaendig ich`.
+    - *Nach Prüfung A (F7):* `--person` gilt nur mit `--filter an-mich`, `--filter
+      an-meine-rolle` oder `--zustaendig ich`; sonst Exit 2 (wie W9). Vorher wurde es
+      still übergangen: `aufgaben liste --person bert` zeigte alle aktiven Aufgaben.
   - `--stichtag` gilt für `ueberfaellig`, für `--faellig` (bisher immer heute) und für
     die rote Fälligkeit in der Tabelle.
   - JSON:
@@ -2776,6 +2800,37 @@ nannte „Oberfläche P2: “).
     - `test_cli_aufgaben`, `test_aufgaben_liste`, `test_aufgaben_zustaendigkeit`,
       `_erzeugung`, `_einstellungen`, `_repository`, `_erinnerung`: 96 passed;
     - `test_aufgaben_benachrichtigung`, `test_cli_nachfordern`: 55 passed.
+
+### Prüfung des Abschnitts A (Schritte 0–4)
+
+Eine unabhängige Prüfung des Abschnitts A ergab sieben Befunde (F1–F7, keiner „Hoch“).
+Jeder Befund wurde am Code nachgeprüft (Proben und Mutanten unter
+`/opt/accounti/.claude/arbeit/p2/pruef-A/`); alle sieben treffen zu. Behoben wurde
+testgetrieben: Code-Änderungen mit Test zuerst rot, reine Testlücken mit
+Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
+`/opt/accounti/.claude/arbeit/p2/nach-a/mutiere.py`).
+
+| Nr | Schwere | Urteil | Befund | Umgang | Commit |
+|---|---|---|---|---|---|
+| F1 | Mittel | bestätigt (Testlücke) | Kein Test prüft, dass `Fristwerte.vier_augen` der **wirksame** Schalter aus der Datenbank-Version ist (T1/F4); der Mutant `vier_augen=einstellungen.vier_augen` überlebte | `test_steuer_fristenliste.py::test_fristwerte_wirksamer_schalter` (Datei mit `quelle: datei` bzw. `festgelegt: [elster]` und `vier_augen: false`, Version an, parametrisiert) und `test_cli_fristen.py::test_wirksamer_schalter_aus_der_datenbank` (`einstellungen setzen elster.vier_augen true`, eigene Konfiguration, Freigabe ohne Vermerk → „vorbereitet“); Mutant rot | 4feab69 |
+| F2 | Mittel | bestätigt (Fehler) | Künftiger Zeitraum vor der Untergrenze als „vorbereitet/bald/wartet auf Freigabe“, verschwindet nach der Frist still (fail-open) | wie ohne Meldeweg: `OFFEN`, `UEBRIG`, `meldeweg` aus, ohne Ziel (W11 ergänzt, W13 neu); CLI-Zeile „noch keine Freigabe“ nur für Meldearten ganz ohne Meldeweg. Tests `test_steuer_fristenliste.py::test_vor_der_untergrenze_neutral_auch_kuenftig`, `test_cli_fristen.py::test_vor_der_untergrenze_neutral_ohne_meldezeile` (beide zuerst rot) | 4c7b808 |
+| F3 | Niedrig | bestätigt (Testlücke) | Berichtigung „1 von 2“ in `bereite_meldungen` und erste Person dazu ungetestet | Prüfungen in `test_offene_fristen_d6a`; Mutanten (ohne `berichtigung`-Zweig, `_erste_person` nur für `stand`) rot | 1776abd |
+| F4 | Niedrig | bestätigt (Testlücke) | Listenform: `--dauerfrist`, `--oss` (Standard `mandant.oss`), `--bundesland`, 12 Monate als Standard, Stand-Text „1 von 2 (Person)“/„Berichtigung …“ und Farben ungetestet | fünf CLI-Tests (`test_ab_und_json_ohne_monate_sind_zwoelf`, `test_dauerfrist_und_bundesland_fuer_alle_jahre`, `test_oss_aus_mandant_je_quartal_ohne_option`, `test_stand_text_mit_erster_person_und_berichtigung`, `test_farben_ueberfaellig_rot_heute_gelb` mit fest farbiger Konsole); alle acht Mutanten rot | 07626a4 |
+| F5 | Niedrig | bestätigt (Abweichung) | Kalender las `elster.zm_zeitraum` nicht, Hilfe zu `--zm` sagte es für beide Formen | Kalender liest das Feld (D6), Hilfe stimmt jetzt; `test_cli_fristen.py::test_kalender_liest_zm_zeitraum` (zuerst rot) | 30da7b3 |
+| F6 | Niedrig | bestätigt (Testlücke) | Offene Obergrenze `faellig_am < heute + 12 Monate` und Nebensortierung nach Art über Jahre ungetestet | `test_fenster_obergrenze_offen` (ohne/mit Meldeweg, ZM), Reihenfolge am 10.02.2027 in `test_sondervorauszahlung_mit_dauerfrist_protokoll`; Mutanten (`<= ende`, `> ende` in beiden Zweigen, Sortierung ohne `art`) rot | 1776abd |
+| F7 | Niedrig | bestätigt (Testlücke + Fehler) | `--faellig --stichtag` ungetestet; `--person` ohne passenden Filter still übergangen | `test_cli_aufgaben.py::test_faellig_mit_stichtag` (Mutant `date.today()` rot); `--person` sonst Exit 2, Hilfe nennt den Geltungsbereich; `::test_person_ohne_passenden_filter_ist_fehler` (sieben Fälle, zuerst rot) | 5e2e078 |
+
+- **Tests danach:** `test_steuer_fristenliste` 33, `test_cli_fristen` 21,
+  `test_cli_aufgaben` 30, `test_aufgaben_liste` 12, `test_elster_meldestand` 25.
+- **Prüfblock mit Nachbarn** (26 Dateien: die fünf, `test_steuer_fristen`,
+  `test_cli_einstellungsquelle`, `test_erweiterungen`, `test_cli_gesellschaft`,
+  `test_lader_golden`, `test_lader_umbau`, `test_einstellungen_inventar`,
+  `test_elster_konfiguration`, `test_elster_vier_augen(_schalter)`, `test_elster_ustva`,
+  `test_elster_dauerfrist`, `test_elster_uebermittlung`, `test_elster_protokoll`,
+  `test_aufgaben_zustaendigkeit`, `_erzeugung`, `_einstellungen`, `_repository`,
+  `_erinnerung`, `_benachrichtigung`, `test_cli_nachfordern`): 631 passed, mit und ohne
+  `GITHUB_ACTIONS=true`.
+- `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 
