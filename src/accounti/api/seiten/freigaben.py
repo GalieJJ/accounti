@@ -24,7 +24,8 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from anyio import CapacityLimiter
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -552,14 +553,23 @@ async def pruefregeln(
     a: Annotated[Angemeldet, Depends(erfordert(Recht.LESEN))],
     s: Annotated[Session, Depends(gesellschaft_db)],
     zeitraum: str,
-) -> HTMLResponse:
+) -> Response:
     """Befunde der Prüfregeln einer USt-VA-Karte (Prüfung D, D-1): mit htmx der
     Block ``befunde`` (die Karte lädt ihn mit ``hx-trigger="load"`` nach), ohne
-    JavaScript eine ganze Seite mit Rückweg zur Karte."""
+    JavaScript eine ganze Seite mit Rückweg zur Karte.
+
+    Höchstens zwei Prüfläufe je App zugleich (``app.state.prueflaeufe``); die übrigen
+    warten im Event-Loop, ohne Platz im gemeinsamen Threadpool und ohne
+    Datenbankverbindung (Gesamtprüfung SI-2). Hat der Browser die Seite inzwischen
+    verlassen, entfällt der Lauf — die leere Antwort liest niemand mehr."""
     dienste = dienste_von(request)
-    daten = await run_in_threadpool(
-        lade_pruefregelbefunde, s, a, zeitraum, dienste.uhr().date()
-    )
+    plaetze: CapacityLimiter = request.app.state.prueflaeufe
+    async with plaetze:
+        if await request.is_disconnected():
+            return Response(status_code=204)
+        daten = await run_in_threadpool(
+            lade_pruefregelbefunde, s, a, zeitraum, dienste.uhr().date()
+        )
     return await seite(
         request,
         "freigaben_pruefregeln.html",

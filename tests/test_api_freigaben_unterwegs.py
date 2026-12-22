@@ -8,8 +8,11 @@ nach dem Code mit verbrauchtem.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,12 +20,14 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from markupsafe import escape
 from sqlalchemy import text as sql
 from typer.testing import CliRunner
 
 from accounti import i18n
+from accounti.api.app import erstelle_app
 from accounti.api.dienste import Dienste, einzelne_gesellschaft
 from accounti.cli import app as cli
 from accounti.db import session_factory
@@ -30,7 +35,15 @@ from accounti.db.repo_elster import lade_freigaben
 from accounti.db.repository import speichere_buchung
 from accounti.models.auth import Rolle
 from accounti.models.elster import Meldeart
-from tests.api_hilfe import Uhr, Webwelt, csrf, freigabe_hash, webwelt, werte_hash
+from tests.api_hilfe import (
+    BASIS,
+    Uhr,
+    Webwelt,
+    csrf,
+    freigabe_hash,
+    webwelt,
+    werte_hash,
+)
 from tests.auth_hilfe import SCHLUESSEL, billige_hashes
 from tests.gesellschaft_hilfe import zahlungslauf
 from tests.meldestand_hilfe import frei, gemeldet
@@ -910,9 +923,14 @@ def test_pruefregeln_nachgeladen_nicht_beim_oeffnen(uwelt, monkeypatch):
     adresse = "/freigaben/ustva/2026-08/pruefregeln"
     assert re.search(
         rf'<div class="nachladen" id="pruefregeln-2026-08" role="status" '
-        rf'hx-get="{adresse}" hx-trigger="load" hx-swap="innerHTML">',
+        rf'hx-get="{adresse}" hx-trigger="load" '
+        rf'hx-sync="closest .seite:queue all" hx-swap="innerHTML">',
         karte,
     ), karte
+    # zwei Karten laden nacheinander, nicht zugleich (Gesamtprüfung SI-2, GA-3)
+    html = _main(chef.get("/freigaben").text)
+    assert _karten_ids(html) == ["ustva-2026-08", "ustva-2026-09"]
+    assert html.count('hx-sync="closest .seite:queue all"') == 2
     assert f'<a href="{adresse}">Befunde der Prüfregeln ansehen</a>' in karte
     assert "hier nicht gelaufen" not in karte
     assert ">Voranmeldung freigeben</button>" in karte
@@ -1045,6 +1063,112 @@ def test_pruefregeln_abschnitt_pruefung_ungueltig_ohne_ursache(uwelt, caplog, ar
     assert f"warnung: {satz}" in json.loads(f.hinweise)
     assert not [v for v in verraeter if v in f.hinweise]
     assert "KonfigurationError" in caplog.text and "4711" not in caplog.text
+
+
+def _prueflauf_langsam(monkeypatch) -> tuple[threading.Event, dict[str, int]]:  # noqa: ANN001
+    """``pruef_befunde`` wartet auf das Ereignis; dazu Zähler."""
+    from accounti.elster import ustva
+
+    weiter = threading.Event()
+    sperre = threading.Lock()
+    zahl = {"aufrufe": 0, "laufend": 0, "hoechstens": 0}
+
+    def langsam(*_a: Any, **_kw: Any) -> list[Any]:
+        with sperre:
+            zahl["aufrufe"] += 1
+            zahl["laufend"] += 1
+            zahl["hoechstens"] = max(zahl["hoechstens"], zahl["laufend"])
+        weiter.wait(20)
+        with sperre:
+            zahl["laufend"] -= 1
+        return []
+
+    monkeypatch.setattr(ustva, "pruef_befunde", langsam)
+    return weiter, zahl
+
+
+async def _bis(bedingung: Callable[[], bool], sekunden: float = 10) -> None:
+    ende = time.monotonic() + sekunden
+    while not bedingung() and time.monotonic() < ende:
+        await asyncio.sleep(0.02)
+
+
+ABRUF = "/freigaben/ustva/2026-08/pruefregeln"
+
+
+def test_pruefregeln_hoechstens_zwei_gleichzeitig(uwelt, monkeypatch):
+    """Gesamtprüfung SI-2: Höchstens zwei nachgeladene Prüfläufe rechnen zugleich, die
+    übrigen warten im Event-Loop — auch mit mehr Abrufen als Plätzen im gemeinsamen
+    Threadpool (40) antwortet jede andere Seite. Am Ende sind alle da."""
+    weiter, zahl = _prueflauf_langsam(monkeypatch)
+    app = erstelle_app(uwelt.web.dienste)
+    kopf = {
+        "Cookie": "; ".join(
+            f"{c.name}={c.value}" for c in uwelt.angemeldet("bea").cookies.jar
+        ),
+        "HX-Request": "true",
+    }
+
+    async def ablauf() -> tuple[int, list[int]]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url=BASIS, headers=kopf
+        ) as c:
+            abrufe = [asyncio.create_task(c.get(ABRUF)) for _ in range(45)]
+            try:
+                await _bis(lambda: zahl["laufend"] >= 2)
+                konto = await asyncio.wait_for(c.get("/konto"), 10)
+            finally:
+                weiter.set()
+            return konto.status_code, [
+                r.status_code for r in await asyncio.gather(*abrufe)
+            ]
+
+    konto, status = asyncio.run(ablauf())
+    assert konto == 200
+    assert status == [200] * 45
+    assert zahl == {"aufrufe": 45, "laufend": 0, "hoechstens": 2}
+
+
+def test_pruefregeln_verlassene_seite_rechnet_nicht(uwelt, monkeypatch):
+    """SI-2: Hat der Browser die Verbindung geschlossen, während sein Abruf auf einen
+    Platz wartete, läuft der Prüflauf nicht mehr — verlassene und neu geladene Seiten
+    verbrauchen keine Rechenzeit; der Platz wird frei."""
+    weiter, zahl = _prueflauf_langsam(monkeypatch)
+    app = erstelle_app(uwelt.web.dienste)
+    kopf = {
+        "Cookie": "; ".join(
+            f"{c.name}={c.value}" for c in uwelt.angemeldet("bea").cookies.jar
+        ),
+        "HX-Request": "true",
+    }
+
+    async def huelle(scope: Any, receive: Any, send: Any) -> None:
+        async def getrennt() -> dict[str, str]:
+            return {"type": "http.disconnect"}  # so meldet es uvicorn
+
+        verlassen = (b"x-verlassen", b"1") in scope["headers"]
+        await app(scope, getrennt if verlassen else receive, send)
+
+    async def ablauf() -> int:
+        transport = httpx.ASGITransport(app=huelle)
+        async with httpx.AsyncClient(
+            transport=transport, base_url=BASIS, headers=kopf
+        ) as c:
+            laufend = [asyncio.create_task(c.get(ABRUF)) for _ in range(2)]
+            await _bis(lambda: zahl["laufend"] == 2)
+            verlassen = [
+                asyncio.create_task(c.get(ABRUF, headers={"X-Verlassen": "1"}))
+                for _ in range(5)
+            ]
+            danach = asyncio.create_task(c.get(ABRUF))
+            await asyncio.sleep(0.3)
+            weiter.set()
+            await asyncio.gather(*laufend, *verlassen)
+            return (await danach).status_code
+
+    assert asyncio.run(ablauf()) == 200
+    assert zahl["aufrufe"] == 3
 
 
 def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):

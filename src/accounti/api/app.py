@@ -15,6 +15,7 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import quote
 
+from anyio import CapacityLimiter
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -122,6 +123,11 @@ def _ist_api(request: Request) -> bool:
     return request.url.path.startswith("/api/")
 
 
+# Ein Prüflauf über das Journal rechnet bei vielen Buchungen Sekunden (N2): mehr als
+# zwei zugleich bremsen sich nur und belegten den gemeinsamen Threadpool
+PRUEFLAEUFE_GLEICHZEITIG = 2
+
+
 def erstelle_app(dienste: Dienste) -> FastAPI:
     @asynccontextmanager
     async def lebenszeit(_: FastAPI) -> AsyncIterator[None]:
@@ -140,6 +146,8 @@ def erstelle_app(dienste: Dienste) -> FastAPI:
     # Zähler der Navigation: nur lesend, eigene Fristen und eigener Pool (Plan P1, B14)
     lesezugriff = Lesezugriff()
     app.state.lesezugriff = lesezugriff
+    # nachgeladene Prüfläufe auf /freigaben: je App höchstens zwei (SI-2, GA-3)
+    app.state.prueflaeufe = CapacityLimiter(PRUEFLAEUFE_GLEICHZEITIG)
     seitenmodule = routermodule(seiten)
     app.state.navigation = navigation(seitenmodule)
     # innen der Stand der Einstellungen je Anfrage, außen Sicherheit mit der 500-Seite
