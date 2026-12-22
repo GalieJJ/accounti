@@ -12,7 +12,13 @@ from accounti.db.tabellen_elster import (
     SteuermeldungFreigabeRow,
     SteuermeldungProtokollRow,
 )
-from accounti.models.elster import Freigabe, Meldeart, Modus, Uebermittlung
+from accounti.models.elster import (
+    Freigabe,
+    Meldeart,
+    Modus,
+    Uebermittlung,
+    UebermittlungKurz,
+)
 from accounti.steuer.kennziffern import Belegpartner
 
 
@@ -73,6 +79,31 @@ def lade_uebermittlungen(
     if modus is not None:
         query = query.filter(SteuermeldungProtokollRow.modus == modus.value)
     return [_row_zu_uebermittlung(r) for r in query.all()]
+
+
+def lade_uebermittlungen_kurz(
+    session: Session, art: Meldeart, zeitraum: str | None = None
+) -> list[UebermittlungKurz]:
+    """Das Protokoll einer Meldeart ohne Datensatz-XML und Prüfbericht — eine Abfrage
+    für Meldestand, Fristenliste und verbrauchte Freigaben (Baustein 10c P2, D7, T6)."""
+    r = SteuermeldungProtokollRow
+    query = (
+        session.query(r.zeitraum, r.modus, r.erfolgreich, r.freigabe_id, r.zeitpunkt)
+        .filter(r.art == art.value)
+        .order_by(r.nr)
+    )
+    if zeitraum is not None:
+        query = query.filter(r.zeitraum == zeitraum)
+    return [
+        UebermittlungKurz(
+            zeitraum=z,
+            modus=Modus(modus),
+            erfolgreich=bool(erfolgreich),
+            freigabe_id=UUID(freigabe) if freigabe else None,
+            zeitpunkt=zeitpunkt,
+        )
+        for z, modus, erfolgreich, freigabe, zeitpunkt in query.all()
+    ]
 
 
 def letzte_uebermittlung(session: Session) -> Uebermittlung | None:

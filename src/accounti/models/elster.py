@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -32,6 +33,18 @@ class Freigabe(BaseModel):
     werte: str = Field(description="freigegebene Formularwerte (JSON)")
     freigegeben_von: str
     hinweise: str = Field(default="[]", description="gesehene Warnungen (JSON)")
+
+
+@dataclass(frozen=True)
+class UebermittlungKurz:
+    """Ein Protokolleintrag ohne Datensatz und Prüfbericht — genug für Meldestand und
+    verbrauchte Freigaben (Baustein 10c P2, D7, T6)."""
+
+    zeitraum: str
+    modus: Modus
+    erfolgreich: bool
+    freigabe_id: UUID | None
+    zeitpunkt: datetime
 
 
 class Uebermittlung(BaseModel):

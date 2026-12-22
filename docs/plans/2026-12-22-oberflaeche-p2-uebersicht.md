@@ -1422,7 +1422,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 2 — Meldestand und Fristenliste (Fachfunktionen, A120, AK11, AK64)
 
-- [ ] *Tests* `tests/test_elster_meldestand.py` (neu; Freigaben und Protokoll über
+- [x] *Tests* `tests/test_elster_meldestand.py` (neu; Freigaben und Protokoll über
   `speichere_freigabe`/`speichere_uebermittlung`, `db/repo_elster.py:19`, `:48`):
   - `::test_ohne_freigabe_vorbereitet`
   - `::test_eine_freigabe_ohne_schalter_ist_freigegeben`
@@ -1444,7 +1444,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_aktiv_nur_mit_freigabe_oder_echter_uebermittlung` (D6b)
   - `::test_unverbrauchte_unveraendert` — `elster.freigabe.unverbrauchte` gibt mit der reinen
     Hilfsfunktion dasselbe wie vorher (Bestandstests von `unverbrauchte` grün)
-- [ ] *Tests* `tests/test_steuer_fristenliste.py` (neu; `heute` fest, Periodenwerte über
+- [x] *Tests* `tests/test_steuer_fristenliste.py` (neu; `heute` fest, Periodenwerte über
   `Fristwerte`):
   - `::test_fenster_zwoelf_monate_ueber_die_jahresgrenze`
   - `::test_ak64_dauerfrist_2026_und_quartal_2027`: Werte `dauerfristverlaengerung: {2026: true,
@@ -1474,14 +1474,14 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_offene_fristen_d6a` (F1) — Stufe ≤ BALD oder (Meldeweg und vorbereitet/1 von
     2/freigegeben); ZM/OSS nur in der 7-Tage-Spanne
   - `::test_freigegebene_meldungen_fuer_freigaben_seite`
-- [ ] *Tests* (bestehend, erweitert):
+- [x] *Tests* (bestehend, erweitert):
   - `tests/test_elster_konfiguration.py::test_zm_zeitraum_optional` (Standard `None`,
     `monat`/`quartal`, sonst Fehler);
   - `tests/test_lader_golden.py`: `NEUE_FELDER["lade_elster"]` **und**
     `NEUE_FELDER["lade_elster_konten"]` um `"zm_zeitraum": None` (:41–45, T13);
   - `tests/test_einstellungen_inventar.py` bleibt grün; `zm_zeitraum` ist K1 (nicht in
     `K2_FELDER`).
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `elster/meldestand.py` (D7).
   - `lade_uebermittlungen_kurz` in `db/repo_elster.py`; reine Hilfsfunktion `_unverbrauchte`
     in `elster/freigabe.py` (D7).
@@ -1491,7 +1491,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     (D29).
   - `Stufe` steht vorläufig in `steuer/fristenliste.py`; Schritt 7 verschiebt sie nach
     `uebersicht` und importiert zurück.
-- [ ] Prüfblock mit den vier Dateien plus `tests/test_steuer_fristen.py tests/test_lader_golden.py
+- [x] Prüfblock mit den vier Dateien plus `tests/test_steuer_fristen.py tests/test_lader_golden.py
   tests/test_einstellungen_inventar.py`; `mypy src/`. Commit „Oberfläche P2: Fristenliste mit
   Stand (Fachfunktion)“.
 
@@ -2651,6 +2651,53 @@ nannte „Oberfläche P2: “).
   `test_api_statisch` und die übrigen Leser der CSS (`test_komponenten`, `test_api_geruest`,
   `test_api_gesellschaften`, `test_api_belege`, `test_symbole`, `test_abhaengigkeiten`):
   263 passed.
+
+### Schritt 2
+
+- **Gebaut:**
+  - `elster/meldestand.py`: `Meldestand`, `Meldegeschichte` (`aktiv`, `erster_zeitraum`),
+    `MeldestandInfo`, `lade_geschichte`, `meldestand`.
+  - `db/repo_elster.lade_uebermittlungen_kurz`.
+  - `elster/freigabe._unverbrauchte`; `unverbrauchte` nutzt sie mit der kurzen Abfrage.
+  - `steuer/fristenliste.py`: `Fristwerte`, `fristwerte`, `jahre_im_fenster`,
+    `lade_meldegeschichten`, `Fristeintrag`, `fristenliste`, `bereite_meldungen`,
+    `freigegebene_meldungen`, `offene_fristen`, vorläufig `Stufe`.
+  - Feld `elster.zm_zeitraum` (K1).
+- **Abweichungen:**
+  - W10: Die Schnittstelle nennt `UebermittlungKurz.freigabe_id: int | None`. Freigaben
+    haben eine UUID (`models/elster.py`), also `UUID | None`.
+  - W11: Eine **künftige** Frist steht immer in der Liste, auch wenn ihr Zeitraum vor der
+    Untergrenze liegt. Die Untergrenze begrenzt nur abgelaufene Fristen; der Satz „Fristen
+    davor stehen nicht in der Liste“ steht in D6 unter „Überfällig“.
+  - Bei `UEBERMITTELT` ohne Berichtigung bleiben `personen`, `zahllast`, `freigabe_am` und
+    `freigabe_hash` leer. Sie gehören zur zählenden Freigabe (D7), und nach der Abgabe
+    zählt nur eine Berichtigung.
+  - `zahllast` ist Kz 83; eine Freigabe der Dauerfrist hat keine, dort ist sie `None`.
+  - `bereite_meldungen` und `freigegebene_meldungen` nehmen USt-VA **und**
+    Sondervorauszahlung (D5 „Dauerfrist-Antrag fällig“, D14 „+ fällige Dauerfrist“). Wer
+    nur USt-VA braucht (D22), filtert nach `frist.art`.
+  - Hilfsmodul `tests/meldestand_hilfe.py` (Freigaben und Protokoll für beide
+    Testdateien).
+  - Zusätzliche Tests:
+    - `test_steuer_fristenliste.py::test_fristwerte_ueberschreiben_alle_jahre` (F23,
+      `mandant.oss` je Quartal, Fehler);
+    - `::test_fehlendes_jahr_ist_ein_fehler` (W4);
+    - `test_elster_meldestand.py::test_dauerfrist_zeitraum_ist_das_jahr`.
+- **Tests:**
+  - `test_elster_meldestand.py`: 25 passed. Rot gesehen gegen ein Gerüst (immer
+    `VORBEREITET`, Geschichte über die volle Abfrage mit `datensatz`).
+    `test_unverbrauchte_unveraendert` ist ein Umbautest mit Mutationsnachweis: ohne die
+    Zeitbedingung bzw. ohne den Filter auf `ECHT` rot, zurückgenommen.
+  - `test_steuer_fristenliste.py`: 29 passed. Rot gesehen gegen ein Gerüst (leere
+    Listen).
+  - `test_elster_konfiguration.py::test_zm_zeitraum_optional`: rot (Feld fehlt), dann
+    grün.
+  - `test_lader_golden.py` `NEUE_FELDER`: Mutationsnachweis — ohne `zm_zeitraum` bei
+    `lade_elster_konten` 4 failed, zurückgenommen.
+  - Prüfblock samt Nachbarn: 333 passed. Dateien: die vier neuen bzw. erweiterten,
+    `test_steuer_fristen`, `test_lader_golden`, `test_einstellungen_inventar`,
+    `test_elster_vier_augen(_schalter)`, `test_elster_ustva`, `test_elster_dauerfrist`,
+    `test_elster_uebermittlung`, `test_elster_protokoll`, `test_cli_fristen`.
 
 ---
 

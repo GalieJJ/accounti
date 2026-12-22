@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 
 from accounti.db.repo_elster import (
     lade_freigaben,
-    lade_uebermittlungen,
+    lade_uebermittlungen_kurz,
     speichere_freigabe,
 )
 from accounti.einstellungen.leser import (
@@ -43,7 +43,7 @@ from accounti.einstellungen.leser import (
     EinstellungsquelleFehlt,
     datenbank_version,
 )
-from accounti.models.elster import Freigabe, Meldeart, Modus
+from accounti.models.elster import Freigabe, Meldeart, Modus, UebermittlungKurz
 from accounti.steuer.plausibilitaet import Befund, Schweregrad
 from accounti.zahlung.freigabe import betriebssystem_benutzer
 
@@ -273,11 +273,23 @@ def unverbrauchte(session: Session, art: Meldeart, zeitraum: str) -> list[Freiga
     """Freigaben, die noch keine Abgabe getragen haben (D19, N15): Eine erfolgreiche
     Abgabe im Echtmodus verbraucht die genutzte Freigabe und jede derselben Werte bis
     zu ihrem Zeitpunkt — mit und ohne Vier-Augen-Prinzip."""
-    alle = lade_freigaben(session, art, zeitraum)
+    return _unverbrauchte(
+        lade_freigaben(session, art, zeitraum),
+        lade_uebermittlungen_kurz(session, art, zeitraum),
+    )
+
+
+def _unverbrauchte(
+    freigaben: Sequence[Freigabe], echte: Sequence[UebermittlungKurz]
+) -> list[Freigabe]:
+    """``unverbrauchte`` ohne Datenbank — dieselbe Regel für Abgabe und Meldestand
+    (Baustein 10c P2, D7). ``echte``: das Protokoll (zählt nur im Echtmodus); der Hash
+    einer Freigabe enthält Art und Zeitraum."""
+    alle = list(freigaben)
     nach_id = {f.id: f for f in alle}
     verbraucht: set[UUID] = set()
-    for u in lade_uebermittlungen(session, art, zeitraum, Modus.ECHT):
-        if not u.erfolgreich or u.freigabe_id is None:
+    for u in echte:
+        if u.modus is not Modus.ECHT or not u.erfolgreich or u.freigabe_id is None:
             continue
         verbraucht.add(u.freigabe_id)
         genutzt = nach_id.get(u.freigabe_id)
