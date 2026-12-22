@@ -20,7 +20,11 @@
 {%- macro ustva_titel(m) -%}{{ _("Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=m.zeitraum | zeitraum) }}{%- endmacro -%}
 {#- Werte, Befunde und Formular einer Karte mit Werten (bereit, gewählt, „Werte geändert“) -#}
 {%- macro mit_werten(m, befunde=true, freigabe=true) -%}
-{% if befunde %}{% for art, wort, text in m.befunde %}{% set befund %}<span lang="de">{{ text }}</span>{% endset %}{{ k.meldezeile(art, befund, wort=_(wort)) }}{% endfor %}{% endif %}
+{% if befunde %}{% for art, wort, text in m.befunde %}{% set befund %}<span lang="de">{{ text }}</span>{% endset %}{{ k.meldezeile(art, befund, wort=_(wort)) }}{% endfor %}
+{#- Prüfung D, D-1 (Q25, N2): die Prüfregeln laufen nicht beim Öffnen — ihre Befunde lädt die Karte nach; ohne JavaScript der Link -#}
+{%- set nachladen = "/freigaben/ustva/" ~ m.zeitraum ~ "/pruefregeln" %}
+<div class="nachladen" id="pruefregeln-{{ m.zeitraum }}" role="status" hx-get="{{ nachladen }}" hx-trigger="load" hx-swap="innerHTML"><p class="neben">{{ _("Die Prüfregeln laufen getrennt von den Werten.") }} <a href="{{ nachladen }}">{{ _("Befunde der Prüfregeln ansehen") }}</a></p></div>
+{% endif %}
 {% call k.aufklapper(_("Kennziffern ansehen"), art="karte") %}
 {% call k.tabelle(_("Kennziffern %(zeitraum)s", zeitraum=m.zeitraum | zeitraum), [Spalte(_("Kz")), Spalte(_("Bezeichnung")), Spalte(_("Wert"), zahl=true)], in_karte=true) %}
 {% for kz, bezeichnung, wert in m.kennziffern %}{% call k.zeile() %}{% call k.zelle(_("Kz")) %}{{ kz }}{% endcall %}{% call k.zelle(_("Bezeichnung")) %}<span lang="de">{{ bezeichnung }}</span>{% endcall %}{% call k.zelle(_("Wert"), zahl=true) %}{{ wert | betrag }}{% endcall %}{% endcall %}{% endfor %}

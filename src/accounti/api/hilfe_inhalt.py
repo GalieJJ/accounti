@@ -291,6 +291,14 @@ HILFE: dict[Hilfethema, Hilfe] = {
                         "damit Codefeld und Knopf auch auf dem Handy im ersten Bild "
                         "liegen."
                     ),
+                    N_(
+                        "Die Befunde der Prüfregeln lädt jede Karte getrennt nach, "
+                        "denn bei vielen Buchungen brauchen sie länger; Werte, "
+                        "Codefeld und Knopf stehen sofort da. Die Prüfregeln sperren "
+                        "die Freigabe nicht; ihre Befunde speichert accounti mit der "
+                        "Freigabe. Ohne JavaScript führt der Link „Befunde der "
+                        "Prüfregeln ansehen“ zu ihnen."
+                    ),
                 ),
             ),
             Abschnitt(

@@ -54,9 +54,12 @@ from accounti.models.zahlung import LaufStatus, Zahlungslauf
 from accounti.pruefung.person import geprueft_als
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from accounti.elster.meldestand import MeldestandInfo
     from accounti.elster.ustva import Vorbereitung
     from accounti.steuer.fristenliste import Fristeintrag
+    from accounti.steuer.plausibilitaet import Befund
     from accounti.zahlung.freigabe import LaufStand
 
 router = APIRouter()
@@ -118,6 +121,7 @@ NAVIGATION = [
 ]
 
 
+PRUEFREGELN = "pruefung"  # ``Befund.regel`` der Prüfregeln aus Baustein 7
 WAHL_MONATE = 24  # „Anderer Zeitraum …“: Voranmeldungszeiträume der letzten 24 Monate
 KARTEN_MIT_WERTEN = 2  # höchstens zwei Vorbereitungen je Seite (D22, T2)
 
@@ -214,9 +218,8 @@ def zeitraeume_zur_wahl(heute: date, periodenwert: Any) -> list[str]:
     return ergebnis
 
 
-def _befunde(v: Vorbereitung) -> tuple[tuple[str, str, str], ...]:
-    """Befunde als Meldezeilen: Fehler der Voranmeldung sperren (dann ohne
-    Formular), Warnungen und Hinweise der Prüfregeln sperren nie (B22)."""
+def _als_meldezeilen(befunde: Iterable[Befund]) -> tuple[tuple[str, str, str], ...]:
+    """Befunde als Meldezeilen ``(art, wort, text)``."""
     from accounti.steuer.plausibilitaet import Schweregrad
 
     art = {
@@ -224,7 +227,15 @@ def _befunde(v: Vorbereitung) -> tuple[tuple[str, str, str], ...]:
         Schweregrad.WARNUNG: ("warn", N_("Achtung:")),
         Schweregrad.HINWEIS: ("info", N_("Hinweis:")),
     }
-    return tuple((*art[b.schweregrad], b.text) for b in v.befunde)
+    return tuple((*art[b.schweregrad], b.text) for b in befunde)
+
+
+def _befunde(v: Vorbereitung) -> tuple[tuple[str, str, str], ...]:
+    """Befunde der Voranmeldung als Meldezeilen: ihre Fehler sperren (dann ohne
+    Formular). Die Prüfregeln laufen auf der Seite nicht (Prüfung D, D-1); ihr
+    Hinweis „hier nicht gelaufen“ entfällt, denn die Karte lädt ihre Befunde nach
+    (``/freigaben/ustva/{zeitraum}/pruefregeln``). Sie sperren nie (B22)."""
+    return _als_meldezeilen(b for b in v.befunde if b.regel != PRUEFREGELN)
 
 
 def _kennziffern(v: Vorbereitung) -> tuple[tuple[int, str, Decimal], ...]:
@@ -406,14 +417,15 @@ def _mit_ustva(
         if z not in reihenfolge:
             reihenfolge.append(z)
     mit_werten = reihenfolge[:KARTEN_MIT_WERTEN]
-    ohne = {Zeitraum.lies(z) for z in mit_werten if z in frei_ustva and z != gewaehlt}
+    # ohne Prüfregeln (Prüfung D, D-1; Q25, N2): sie kosten bei vielen Buchungen
+    # Sekunden je Zeitraum und sperren nie (B22) — die Karte lädt sie nach
     vorb = (
         vorbereitungen(
             s,
             [Zeitraum.lies(z) for z in mit_werten],
             pfad,
             heute=heute,
-            ohne_pruefregeln=ohne,
+            pruefregeln=False,
         )
         if mit_werten
         else {}
@@ -485,6 +497,73 @@ async def uebersicht(
         },
         status=422 if daten.zeitraum_fehler is not None else 200,
         teil="inhalt",
+    )
+
+
+@dataclass(frozen=True)
+class Pruefregelbefunde:
+    """Die nachgeladenen Befunde der Prüfregeln einer Karte (Prüfung D, D-1)."""
+
+    zeitraum: str
+    befunde: tuple[tuple[str, str, str], ...] = ()
+    lesbar: bool = True  # False: ungültige Fachkonfiguration (wie C-1, W76)
+
+
+def lade_pruefregelbefunde(
+    s: Session, a: Angemeldet, zeitraum_text: str, heute: date
+) -> Pruefregelbefunde:
+    """Die Prüfregeln (Baustein 7) über einen Zeitraum — dieselbe Fachfunktion wie
+    ``bereite_vor`` mit ``konfiguration`` (``pruef_befunde``, Stichtag ``heute``,
+    T10), aber ohne die Voranmeldung: deren Werte und sperrende Befunde zeigt die
+    Karte schon. 422 bei unbekanntem Zeitraum; eine ungültige Fachkonfiguration
+    ergibt fail-closed keine Befunde und eine Meldezeile, die Ursache nur als
+    Typname im Protokoll."""
+    from accounti import konfiguration
+    from accounti.elster.ustva import pruef_befunde
+    from accounti.steuer.zeitraum import Zeitraum, ZeitraumError
+
+    try:
+        if not zeitraum_text.isascii():
+            raise ZeitraumError(zeitraum_text)
+        zeitraum = Zeitraum.lies(zeitraum_text)
+    except ZeitraumError as fehler:
+        raise HTTPException(
+            422, Text("Diesen Zeitraum gibt es nicht — erwartet z.B. 2026-08, 2026-Q3")
+        ) from fehler
+    pfad = a.gesellschaft.konfiguration
+    try:
+        buchhaltung = konfiguration.lade_buchhaltung(pfad)
+        befunde = pruef_befunde(s, zeitraum, buchhaltung, pfad, heute)
+    except konfiguration.KonfigurationError as fehler:
+        LOG.warning(
+            "Freigaben: Prüfregeln ohne gültige Konfiguration (%s)",
+            type(fehler).__name__,
+        )
+        return Pruefregelbefunde(str(zeitraum), lesbar=False)
+    finally:
+        s.rollback()  # nur gelesen
+    return Pruefregelbefunde(str(zeitraum), _als_meldezeilen(befunde))
+
+
+@router.get("/freigaben/ustva/{zeitraum}/pruefregeln", response_class=HTMLResponse)
+async def pruefregeln(
+    request: Request,
+    a: Annotated[Angemeldet, Depends(erfordert(Recht.LESEN))],
+    s: Annotated[Session, Depends(gesellschaft_db)],
+    zeitraum: str,
+) -> HTMLResponse:
+    """Befunde der Prüfregeln einer USt-VA-Karte (Prüfung D, D-1): mit htmx der
+    Block ``befunde`` (die Karte lädt ihn mit ``hx-trigger="load"`` nach), ohne
+    JavaScript eine ganze Seite mit Rückweg zur Karte."""
+    dienste = dienste_von(request)
+    daten = await run_in_threadpool(
+        lade_pruefregelbefunde, s, a, zeitraum, dienste.uhr().date()
+    )
+    return await seite(
+        request,
+        "freigaben_pruefregeln.html",
+        {"titel": N_("Prüfregeln"), "p": daten},
+        teil="befunde",
     )
 
 

@@ -102,6 +102,10 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     ("POST", "/einstellungen/sprache"): ("weiterleitung", "308 auf /konto/vorlieben"),
     ("GET", "/"): ("fragment", "neue Seite (P2, Schritt 12): Block inhalt"),
     ("GET", "/freigaben"): ("fragment", "neue Seite (P2, Schritt 13): Block inhalt"),
+    ("GET", "/freigaben/ustva/{zeitraum}/pruefregeln"): (
+        "fragment",
+        "Befunde der Prüfregeln (Prüfung D, D-1): Block befunde",
+    ),
     # Ergebnis als Seite (meldung.html); Fehler als Seite, mit htmx als Fragment
     ("POST", "/freigaben/zahlungslauf/{nr}"): ("ganze_seite", "Ergebnis als Seite"),
     ("POST", "/freigaben/ustva"): ("ganze_seite", "Ergebnis als Seite"),

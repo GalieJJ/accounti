@@ -337,10 +337,17 @@ def test_zeitraum_parameter_hat_vorrang(uwelt):
 
 def test_ustva_karte_werte_gleich_cli_json(uwelt):
     """T10: Kennziffern, Befunde und Werte-Hash der Karte gleich ``accounti ustva
-    --json`` zum Stichtag der Web-Uhr."""
+    --json`` zum Stichtag der Web-Uhr.
+
+    Umgestellt (Prüfung D, D-1): Die Befunde der Prüfregeln stehen im nachgeladenen
+    Teil der Karte; Karte und Teil zusammen zeigen alle Befunde der CLI."""
     uwelt.gemeldet("2026-07")
-    html = _main(uwelt.angemeldet("chef").get("/freigaben").text)
+    chef = uwelt.angemeldet("chef")
+    html = _main(chef.get("/freigaben").text)
     karte = _karte(html, "ustva-2026-08")
+    nachgeladen = chef.get(
+        "/freigaben/ustva/2026-08/pruefregeln", headers={"HX-Request": "true"}
+    ).text
     r = CliRunner().invoke(
         cli,
         [
@@ -369,13 +376,18 @@ def test_ustva_karte_werte_gleich_cli_json(uwelt):
         assert zeile is not None, kz
         assert zeile.group(1) == i18n.betrag(Decimal(wert)), kz
     assert daten["befunde"]
+    assert any(b["regel"] == "pruefung" for b in daten["befunde"])
     for b in daten["befunde"]:
-        assert str(escape(b["text"])) in karte, b
+        assert str(escape(b["text"])) in karte + nachgeladen, b
 
 
 def test_pruefregel_warnung_auf_karte_und_in_cli_json(uwelt, monkeypatch):
     """T3, B22: ein Fehler einer Prüfregel ist auf der Karte und in der CLI eine
-    Warnung; das Formular bleibt."""
+    Warnung; das Formular bleibt.
+
+    Umgestellt (Prüfung D, D-1): Die Befunde der Prüfregeln lädt die Karte nach
+    (``/freigaben/ustva/{zeitraum}/pruefregeln``, Block ``befunde``) — die Warnung
+    steht im nachgeladenen Teil der Karte."""
     from accounti.models.pruefung import Schwere
     from accounti.pruefung import regeln
 
@@ -387,13 +399,16 @@ def test_pruefregel_warnung_auf_karte_und_in_cli_json(uwelt, monkeypatch):
 
     monkeypatch.setattr(regeln, "fuehre_regeln_aus", bericht)
     uwelt.gemeldet("2026-07")
-    karte = _karte(
-        _main(uwelt.angemeldet("chef").get("/freigaben").text), "ustva-2026-08"
-    )
+    chef = uwelt.angemeldet("chef")
+    karte = _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
     satz = "Prüfbefund beleg_fehlt: Beleg fehlt zu Test"
-    # umgestellt (Plan P2, Schritt 14): Befunde der Fachschicht mit lang="de" (A112)
-    assert f'<strong>Achtung:</strong> <span lang="de">{satz}</span>' in karte
     assert ">Voranmeldung freigeben</button>" in karte
+    assert 'hx-get="/freigaben/ustva/2026-08/pruefregeln"' in karte
+    teil = chef.get(
+        "/freigaben/ustva/2026-08/pruefregeln", headers={"HX-Request": "true"}
+    ).text
+    # umgestellt (Plan P2, Schritt 14): Befunde der Fachschicht mit lang="de" (A112)
+    assert f'<strong>Achtung:</strong> <span lang="de">{satz}</span>' in teil
     r = CliRunner().invoke(
         cli,
         [
@@ -858,10 +873,11 @@ def test_lauf_freigabe_mit_der_uhr_der_dienste(lwelt):
 
 
 def test_freigegebene_auf_der_seite_ohne_pruefregeln(uwelt, monkeypatch):
-    """C-5 (D22, W68): Von den beiden Zeiträumen mit Werten läuft der freigegebene
-    ohne Prüfregeln — ein GET mit einer bereiten Karte und einer freigegebenen ruft
-    ``pruef_befunde`` genau einmal (für die bereite); über ``?zeitraum=`` gewählt
-    läuft auch der freigegebene mit Prüfregeln (er kann neu freigegeben werden)."""
+    """C-5 (D22, W68): Die freigegebene Karte zeigt ihre Werte ohne Prüfregeln.
+
+    Umgestellt (Prüfung D, D-1): ``GET /freigaben`` ruft ``pruef_befunde`` gar nicht
+    mehr — auch nicht für die bereite oder eine über ``?zeitraum=`` gewählte Karte;
+    deren Befunde der Prüfregeln kommen nachgeladen."""
     from accounti.elster import ustva
 
     uwelt.gemeldet("2026-07")
@@ -872,10 +888,81 @@ def test_freigegebene_auf_der_seite_ohne_pruefregeln(uwelt, monkeypatch):
     assert _karten_ids(html) == ["ustva-2026-09"]
     teil = _abschnitt(html, "freigegeben-titel")
     assert '<code class="werte-hash">' in _karte(teil, "ustva-2026-08")
-    assert len(aufrufe) == 1
-    aufrufe.clear()
+    assert "/pruefregeln" not in _karte(teil, "ustva-2026-08")  # Befunde: keine
     chef.get("/freigaben?zeitraum=2026-08")
-    assert len(aufrufe) == 2
+    assert aufrufe == []
+
+
+def test_pruefregeln_nachgeladen_nicht_beim_oeffnen(uwelt, monkeypatch):
+    """Prüfung D, D-1 (Q25, N2): ``GET /freigaben`` lässt die Prüfregeln (Baustein 7)
+    nicht laufen — Werte, Befunde der Voranmeldung, Codefeld und Knopf stehen
+    sofort. Die Befunde der Prüfregeln lädt je Karte ein eigener Abruf nach
+    (htmx ``load``, ``role="status"``); ohne JavaScript führt ein Link auf dieselbe
+    Adresse, die dann eine ganze Seite mit Rückweg liefert. Der Hinweis „hier nicht
+    gelaufen“ steht nicht auf der Karte."""
+    from accounti.elster import ustva
+
+    uwelt.gemeldet("2026-07")
+    aufrufe = _zaehle(monkeypatch, ustva, "pruef_befunde")
+    chef = uwelt.angemeldet("chef")
+    karte = _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
+    assert aufrufe == []
+    adresse = "/freigaben/ustva/2026-08/pruefregeln"
+    assert re.search(
+        rf'<div class="nachladen" id="pruefregeln-2026-08" role="status" '
+        rf'hx-get="{adresse}" hx-trigger="load" hx-swap="innerHTML">',
+        karte,
+    ), karte
+    assert f'<a href="{adresse}">Befunde der Prüfregeln ansehen</a>' in karte
+    assert "hier nicht gelaufen" not in karte
+    assert ">Voranmeldung freigeben</button>" in karte
+
+    teil = chef.get(adresse, headers={"HX-Request": "true"})
+    assert teil.status_code == 200 and "<html" not in teil.text
+    assert len(aufrufe) == 1
+    assert "Prüfbefund steuerschluessel_konto" in teil.text  # Befund der Welt
+
+    seite = chef.get(adresse)
+    assert seite.status_code == 200 and "<html" in seite.text
+    main = _main(seite.text)
+    assert "<h1>Prüfregeln: Umsatzsteuer-Voranmeldung August 2026</h1>" in main
+    assert "Prüfbefund steuerschluessel_konto" in main
+    assert 'href="/freigaben?zeitraum=2026-08#ustva-2026-08"' in main
+
+    # ohne Befund sagt der Teil es ausdrücklich (sonst sähe er aus wie nicht geladen)
+    from accounti.pruefung import regeln
+
+    monkeypatch.setattr(
+        regeln, "fuehre_regeln_aus", lambda _k: SimpleNamespace(befunde=[])
+    )
+    teil = chef.get(adresse, headers={"HX-Request": "true"}).text
+    assert "Prüfregeln ohne Befund im Zeitraum" in teil
+
+    # Rechte wie die Seite (``LESEN``); ein unbekannter Zeitraum ist 422
+    assert uwelt.angemeldet("bea").get(adresse).status_code == 200
+    falsch = chef.get("/freigaben/ustva/2026-13/pruefregeln")
+    assert falsch.status_code == 422
+    assert "Diesen Zeitraum gibt es nicht" in falsch.text
+
+
+def test_pruefregeln_nachgeladen_konfiguration_kaputt(uwelt, monkeypatch, caplog):
+    """D-1 wie C-1 (W76): Ist die Fachkonfiguration ungültig, zeigt der nachgeladene
+    Teil die Meldezeile „Einstellungen nicht lesbar“ — die Ursache nur als Typname im
+    Protokoll."""
+    from accounti import konfiguration
+    from accounti.konfiguration import KonfigurationError
+
+    def kaputt(_pfad: object) -> object:
+        raise KonfigurationError("geheim: max_alter_tage kaputt")
+
+    monkeypatch.setattr(konfiguration, "lade_buchhaltung", kaputt)
+    r = uwelt.angemeldet("chef").get(
+        "/freigaben/ustva/2026-08/pruefregeln", headers={"HX-Request": "true"}
+    )
+    assert r.status_code == 200
+    assert "Einstellungen nicht lesbar — accounti einstellungen pruefen" in r.text
+    assert "geheim" not in r.text and "geheim" not in caplog.text
+    assert "KonfigurationError" in caplog.text
 
 
 def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):

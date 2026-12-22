@@ -45,6 +45,7 @@ UMGESTELLT: list[str] = [
     "/steuern/fristen",
     "/aufgaben",
     "/aufgaben/{nr}",  # Schritt 11
+    "/freigaben/ustva/{zeitraum}/pruefregeln",  # Prüfung D, D-1
 ]
 
 # Seiten mit Codefeld (A109) und der Hauptaktion je Seite (AK49 I12): Text des Knopfs

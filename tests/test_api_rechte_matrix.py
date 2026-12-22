@@ -33,6 +33,7 @@ SEITEN: dict[tuple[str, str], object] = {
     ("POST", "/gesellschaft"): ANGEMELDET,
     ("GET", "/"): Recht.LESEN,
     ("GET", "/freigaben"): Recht.LESEN,
+    ("GET", "/freigaben/ustva/{zeitraum}/pruefregeln"): Recht.LESEN,  # Prüfung D, D-1
     ("POST", "/freigaben/zahlungslauf/{nr}"): Recht.ZAHLUNG_FREIGEBEN,
     ("POST", "/freigaben/ustva"): Recht.STEUER_FREIGEBEN,
     ("POST", "/einstellungen/sprache"): ANGEMELDET,
@@ -234,6 +235,7 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
         .replace("{n:int}", "1")
         .replace("{n}", "1")
         .replace("{thema}", "pruefen")
+        .replace("{zeitraum}", "2026-09")
     )
     if methode == "GET":
         return client.get(pfad, headers=kopf, follow_redirects=False)

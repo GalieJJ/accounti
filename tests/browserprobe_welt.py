@@ -268,6 +268,7 @@ def _pfad(vorlage: str, ids: dict[str, str]) -> str:
         .replace("{n}", "1")
         .replace("{nr}", "1")
         .replace("{thema}", "pruefen")
+        .replace("{zeitraum}", "2026-09")
     )
 
 

@@ -468,12 +468,24 @@ def test_freigaben_struktur(lastwelt):
         assert anker in seite, anker
     assert seite.count('action="/freigaben/zahlungslauf/') == 2
     assert seite.count('action="/freigaben/ustva"') == 2
+    # Prüfung D, D-1: die Prüfregeln laden die Karten nach
+    for z in ("2026-09", "2026-10"):
+        assert f'hx-get="/freigaben/ustva/{z}/pruefregeln"' in seite, z
+
+
+@LAST
+def test_freigaben_pruefregeln_nachgeladen(lastwelt):
+    """Prüfung D, D-1: Die Befunde der Prüfregeln einer Karte (ein Abruf, htmx) —
+    gemessen und im Plan genannt; ohne Ziel (Baustein 7 über das ganze Journal)."""
+    client = lastwelt.web.angemeldet("alle")
+    tun = _get(client, "/freigaben/ustva/2026-10/pruefregeln")
+    _bericht("GET /freigaben/ustva/…/pruefregeln", [_dauer(tun)])
 
 
 @LAST
 def test_freigaben_get_p95(lastwelt):
     """T2, Q25: ``GET /freigaben`` mit zwei bereiten Zeiträumen (zwei Karten mit
-    Werten) und zwei Läufen, 20 Aufrufe, p95 ≤ 1 000 ms.
+    Werten, Prüfregeln nachgeladen, D-1) und zwei Läufen, 20 Aufrufe, p95 ≤ 1 000 ms.
 
     Offen (Plan P2, W86/N2): Liegt schon der erste gemessene Aufruf über 1 s, misst
     der Test nur drei Aufrufe, nennt die Zahlen und endet mit ``xfail`` statt 20-mal
@@ -486,7 +498,8 @@ def test_freigaben_get_p95(lastwelt):
         p50, _ = _bericht("GET /freigaben (verkürzt)", zeiten)
         pytest.xfail(
             f"offen (Plan P2, W86/N2): GET /freigaben p50 {p50:.1f} s über 1 s — "
-            "die Vorbereitung lädt alle Buchungen (Baustein 6)"
+            "die Vorbereitung lädt alle Buchungen (Baustein 6); die Prüfregeln laufen "
+            "seit D-1 nachgeladen"
         )
     zeiten = erste + [_dauer(tun) for _ in range(AUFRUFE - 1)]
     _, p95 = _bericht("GET /freigaben", zeiten)
