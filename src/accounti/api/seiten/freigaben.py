@@ -171,6 +171,14 @@ class Meldekarte:
             return self.info.personen[0]
         return None
 
+    @property
+    def abweichend(self) -> bool:
+        """Die Buchungen passen nicht mehr zur abgegebenen Voranmeldung (Befund
+        ``abgegeben_abweichend``)."""
+        return self.v is not None and any(
+            b.regel == "abgegeben_abweichend" for b in self.v.befunde
+        )
+
 
 @dataclass
 class Freigabeseite:

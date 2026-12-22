@@ -302,7 +302,9 @@ abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)).
 Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Mit Vier-Augen-Prinzip zeigt
 die Karte den Stand „1 von 2 Freigaben“ und wer schon freigab. Ändern sich die Werte nach
 einer Freigabe, steht sie unter „Freigegeben, noch nicht übermittelt“ mit „Werte geändert —
-neu freigeben“. Sperrt danach ein Fehler die Abgabe (etwa eine Buchung ohne
+neu freigeben“. Ist ein Zeitraum schon übermittelt, sagt die Karte vor dem Codefeld, dass
+eine Freigabe eine berichtigte Voranmeldung (Kz 10) erzeugt und ob sich die Zahllast
+geändert hat; der Knopf heißt dann „Berichtigte Voranmeldung freigeben“. Sperrt danach ein Fehler die Abgabe (etwa eine Buchung ohne
 Steuerschlüssel), nennt die Karte ihn mit „Abgabe gesperrt“ statt des Befehls. Die Dauerfristverlängerung zeigt die Seite nur an; freigegeben wird sie in
 der CLI (`accounti ustva dauerfrist`).
 

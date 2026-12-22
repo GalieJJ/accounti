@@ -17,7 +17,7 @@
 {%- else -%}{%- set art, wort = stand_text[(m.eintrag.stand if m.eintrag else m.info.stand).value] -%}{{ k.status(art, _(wort)) }}{% if m.info.berichtigung %} {% set b_art, b_wort = stand_text[m.info.berichtigung.value] %}{{ k.status(b_art, _("Berichtigung: %(stand)s", stand=_(b_wort))) }}{% endif %}
 {%- endif -%}
 {%- endmacro -%}
-{%- macro ustva_titel(m) -%}{{ _("Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=m.zeitraum | zeitraum) }}{%- endmacro -%}
+{%- macro ustva_titel(m) -%}{% if m.info.berichtigung %}{{ _("Berichtigung der Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=m.zeitraum | zeitraum) }}{% else %}{{ _("Umsatzsteuer-Voranmeldung %(zeitraum)s", zeitraum=m.zeitraum | zeitraum) }}{% endif %}{%- endmacro -%}
 {#- Werte, Befunde und Formular einer Karte mit Werten (bereit, gewählt, „Werte geändert“) -#}
 {%- macro mit_werten(m, befunde=true, freigabe=true) -%}
 {% if befunde %}{% for art, wort, text in m.befunde %}{% set befund %}<span lang="de">{{ text }}</span>{% endset %}{{ k.meldezeile(art, befund, wort=_(wort)) }}{% endfor %}
@@ -32,13 +32,16 @@
 <p class="neben">{{ _("Prüfsumme der Werte:") }} <code class="werte-hash">{{ m.werte_hash }}</code></p>
 {% endcall %}
 {% if m.formular %}
+{#- Gesamtprüfung GA-4: schon übermittelt — dieselbe Freigabe erzeugt eine berichtigte Anmeldung -#}
+{%- set berichtigt = m.v.voranmeldung.berichtigt -%}
+{% if berichtigt %}{% set schon %}{{ _("Dieser Zeitraum ist schon übermittelt — eine Freigabe erzeugt eine berichtigte Voranmeldung (Kz 10).") }}{% if not m.abweichend %} {{ _("Eine Änderung der Zahllast liegt nicht vor.") }}{% endif %}{% endset %}{{ k.meldezeile("info", schon) }}{% endif %}
 <p class="neben">{{ _("Freigegeben werden genau diese Werte (Prüfsumme %(kurz)s). Ändert sich bis zum Absenden eine Buchung, kommt eine Meldung und es entsteht keine Freigabe. Übermittelt wird danach in der Befehlszeile.", kurz=kurz(m.werte_hash)) }}</p>
 <form method="post" action="/freigaben/ustva" class="formular freigabe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="zeitraum" value="{{ m.zeitraum }}">
   <input type="hidden" name="werte_hash" value="{{ m.werte_hash }}">
   {% if mit_einmalcode %}{{ k.codefeld(code_variante, wechsel_href=code_wechsel, id="einmalcode-ustva-" ~ m.zeitraum, attribute={"required": true}) }}{% endif %}
-  <div class="knopfreihe">{{ k.knopf(_("Voranmeldung freigeben")) }}</div>
+  <div class="knopfreihe">{{ k.knopf(_("Berichtigte Voranmeldung freigeben") if berichtigt else _("Voranmeldung freigeben")) }}</div>
 </form>
 {% elif freigabe and not darf_steuer %}
 {% call k.hinweis("info") %}{{ _("Nur lesbar — freigeben dürfen Personen mit dem Recht „%(recht)s“.", recht=_(recht_steuer)) }}{% endcall %}

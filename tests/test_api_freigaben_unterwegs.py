@@ -46,7 +46,7 @@ from tests.api_hilfe import (
 )
 from tests.auth_hilfe import SCHLUESSEL, billige_hashes
 from tests.gesellschaft_hilfe import zahlungslauf
-from tests.meldestand_hilfe import frei, gemeldet
+from tests.meldestand_hilfe import T0, frei, gemeldet
 from tests.test_cli_ustva import buchung, umgebung
 
 T = datetime(2026, 10, 20, 9, 0)
@@ -565,6 +565,64 @@ def test_anderer_zeitraum_per_auswahl(uwelt):
         assert '<a href="#zeitraum">' in main
         assert '<select id="zeitraum"' in main and 'aria-invalid="true"' in main
         assert '<details class="aufklapper aufklapper-linie" open>' in main
+
+
+def _ohne_aufklapper(karte: str) -> str:
+    """Was auf der Karte steht, ohne einen Aufklapper zu öffnen."""
+    return re.sub(r"<details.*?</details>", "", karte, flags=re.S)
+
+
+def test_schon_uebermittelt_nennt_die_berichtigung(uwelt):
+    """Gesamtprüfung GA-4: Ein schon übermittelter Zeitraum über „Anderer Zeitraum …“
+    sagt vor dem Formular, dass eine Freigabe eine berichtigte Voranmeldung erzeugt,
+    und ob sich die Zahllast geändert hat; der Knopf und die Karte danach nennen die
+    Berichtigung."""
+    hinweis = (
+        "Dieser Zeitraum ist schon übermittelt — eine Freigabe erzeugt eine "
+        "berichtigte Voranmeldung (Kz 10)."
+    )
+    gleich = "Eine Änderung der Zahllast liegt nicht vor."
+    knopf = ">Berichtigte Voranmeldung freigeben</button>"
+    uwelt.gemeldet("2026-07")
+    chef = uwelt.angemeldet("chef")
+    karte = _ohne_aufklapper(
+        _karte(_main(chef.get("/freigaben").text), "ustva-2026-08")
+    )
+    assert hinweis not in karte and ">Voranmeldung freigeben</button>" in karte
+
+    _, r = _ustva(uwelt, "chef", "2026-08")
+    assert r.status_code == 200, r.text
+
+    def abgeben(s: Any) -> None:
+        freigabe = lade_freigaben(s, Meldeart.USTVA, "2026-08")[0]
+        nach_der_freigabe = int((freigabe.zeitpunkt - T0).total_seconds() // 60) + 1
+        gemeldet(s, "2026-08", freigabe, nach_der_freigabe)
+
+    uwelt.mit(abgeben)
+    adresse = "/freigaben?zeitraum=2026-08"
+    karte = _ohne_aufklapper(_karte(_main(chef.get(adresse).text), "ustva-2026-08"))
+    assert _angaben(karte)["Stand"] == "übermittelt"
+    assert f"{hinweis} {gleich}" in karte
+    assert knopf in karte and karte.index(hinweis) < karte.index("<form")
+    # ohne Freigaberecht kein Formular, also auch kein Hinweis auf die Freigabe
+    lesend = _main(uwelt.angemeldet("bea").get(adresse).text)
+    assert hinweis not in _karte(lesend, "ustva-2026-08")
+
+    # Werte geändert: die Warnung ``abgegeben_abweichend`` statt „keine Änderung“
+    uwelt.buchen()
+    karte = _ohne_aufklapper(_karte(_main(chef.get(adresse).text), "ustva-2026-08"))
+    assert hinweis in karte and gleich not in karte and knopf in karte
+
+    uwelt.web.uhr.weiter(300)
+    _, r = _ustva(
+        uwelt, "chef", "2026-08", werte_hash=werte_hash(chef, "2026-08") or ""
+    )
+    assert r.status_code == 200, r.text
+    teil = _abschnitt(_main(chef.get("/freigaben").text), "freigegeben-titel")
+    assert (
+        '<h3 class="karte-titel">Berichtigung der Umsatzsteuer-Voranmeldung August 2026'
+        in _karte(teil, "ustva-2026-08")
+    )
 
 
 def test_befund_fehler_sperrt_formular(uwelt):
