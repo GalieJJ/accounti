@@ -29,6 +29,7 @@ Gesellschaft wechseln: Switch company
 Wechseln zu: Switch to
 aktiv: active
 nicht erreichbar: not reachable
+nichts offen: nothing open
 "%(anzahl)s zu prüfen": "%(anzahl)s to review"
 "%(num)s Freigabe":
   one: "%(num)s approval"
@@ -522,6 +523,29 @@ zusammen 652,31 €: together €652.31
 Neuer Inhalt, per htmx geladen.: New content, loaded via htmx.
 "Spaltenköpfe mit Sortierung": "Column headers with sorting"
 "gesperrt": "locked"
+# P2 (Plan Schritt 8): Übersicht und Aufgaben
+"Übersicht und Aufgaben": "Overview and tasks"
+"Guten Morgen, Jana": "Good morning, Jana"
+"Überfällig: Fristen. Heute fällig: Wartet auf Freigabe.": "Overdue: Deadlines. Due today: Awaiting approval."
+"Prüfen starten": "Start review"
+"älteste seit 3 Tagen": "oldest for 3 days"
+"Fristen": "Deadlines"
+"Alle Fristen": "All deadlines"
+"Zusammenfassende Meldung 10/2026": "EC sales list 10/2026"
+"Saldo der Bankkonten": "Balance of the bank accounts"
+"Prüfen, Bank": "Review, Bank"
+"ACCOUNTI_SCHLUESSEL fehlt — einen Schlüssel erzeugt accounti bank schluessel": "ACCOUNTI_SCHLUESSEL missing — accounti bank schluessel creates a key"
+"Filter der Aufgaben": "Task filters"
+"An mich": "To me"
+"An meine Rolle": "To my role"
+"Alle": "All"
+"System · angelegt": "System · created"
+"Aufgabe angelegt": "Task created"
+"Jana · Kommentar": "Jana · Comment"
+"Der Beleg kommt per Post.": "The document comes by post."
+"Steuerbüro · Rückfrage": "Tax office · Query"
+"Welcher Monat ist gemeint?": "Which month is meant?"
+"an Buchhaltung": "to accounting"
 
 # --- Hilfe (Baustein 10c P1, Schritt 10) ---------------------------------------------
 "Alle Hilfethemen": "All help topics"

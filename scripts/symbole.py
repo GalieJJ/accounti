@@ -72,6 +72,8 @@ SYMBOLE = (
     "loader-circle",  # lädt (steht still)
     "x",
     "keyboard",  # Tastenkürzel
+    "clipboard-check",  # Aufgaben (Plan P2, GD N10)
+    "circle",  # Status „neutral“ (Plan P2, GD N8)
 )
 # Symbole, die die LICENSE im MIT-Teil (Feather) unter ihrem alten Namen führt
 FEATHER_NAMEN = {

@@ -98,6 +98,28 @@ class Beispiel:
     )
 
 
+@dataclass(frozen=True)
+class BeispielGesellschaft:
+    kuerzel: str
+    name: str
+
+
+@dataclass(frozen=True)
+class AndereBeispiel:
+    """Eine Zeile „In anderen Gesellschaften“ (P2, D15) mit erfundenen Zahlen."""
+
+    gesellschaft: BeispielGesellschaft
+    marke: Marke
+    pruefen: int | None = 3
+    freigaben: int | None = 1
+    erreichbar: bool = True
+
+
+ANDERE = AndereBeispiel(
+    BeispielGesellschaft(MARKEN[1].kuerzel, MARKEN[1].name), MARKEN[1]
+)
+
+
 # Ausschnitte von Seitenleiste und unterer Leiste (Gerüst aus Konstanten)
 GERUEST = Geruest(
     bereiche=(
@@ -134,6 +156,7 @@ async def muster(request: Request, a: LeseDep, theme: str | None = None) -> Resp
         "marken": MARKEN,
         "beispiel": Beispiel(),
         "beispiel_geruest": GERUEST,
+        "beispiel_andere": ANDERE,
     }
     if wahl is not None:
         werte |= {"darstellung": wahl, "color_scheme": DARSTELLUNGEN[wahl]}

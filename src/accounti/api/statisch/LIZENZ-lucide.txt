@@ -2,8 +2,8 @@ Lucide-Symbole in symbole.svg
 
 Herkunft: npm-Paket lucide-static 1.55.0
 Integrität: sha512-h18lunTFsIJWnY0FMRPjXeO9KcAtNi7fDqtqgWHOFbssfgUWsctn/pA7bpiyrd4g1DuBOJ24CsRnPfkYblwm/A==
-Symbole (36): house, square-check-big, file-text, landmark, receipt, calendar, chart-column, shield-check, settings, menu, circle-help, log-out, check, triangle-alert, circle-x, info, circle-alert, lock, arrow-right, chevron-down, chevron-right, chevron-left, external-link, search, upload, download, calendar-clock, sun, moon, monitor, arrow-up-down, arrow-up, arrow-down, loader-circle, x, keyboard
-Davon von Feather abgeleitet (MIT-Teil unten, 22): calendar, circle-help, log-out, check, triangle-alert, circle-x, info, circle-alert, lock, arrow-right, chevron-down, chevron-right, chevron-left, external-link, search, upload, download, moon, monitor, arrow-up, arrow-down, x
+Symbole (38): house, square-check-big, file-text, landmark, receipt, calendar, chart-column, shield-check, settings, menu, circle-help, log-out, check, triangle-alert, circle-x, info, circle-alert, lock, arrow-right, chevron-down, chevron-right, chevron-left, external-link, search, upload, download, calendar-clock, sun, moon, monitor, arrow-up-down, arrow-up, arrow-down, loader-circle, x, keyboard, clipboard-check, circle
+Davon von Feather abgeleitet (MIT-Teil unten, 23): calendar, circle-help, log-out, check, triangle-alert, circle-x, info, circle-alert, lock, arrow-right, chevron-down, chevron-right, chevron-left, external-link, search, upload, download, moon, monitor, arrow-up, arrow-down, x, circle
 Im MIT-Teil unter ihrem alten Feather-Namen: circle-help ← help-circle, triangle-alert ← alert-triangle, circle-x ← x-circle, circle-alert ← alert-circle
 Die Formen sind unverändert übernommen; Größe, Strich und Füllung setzt
 accounti.css. Erzeugt von scripts/symbole.py.

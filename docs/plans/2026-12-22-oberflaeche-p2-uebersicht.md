@@ -1684,7 +1684,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 8 — Komponenten und Symbole für P2 auf `/muster` (AK51)
 
-- [ ] **Sprite:**
+- [x] **Sprite:**
   - `scripts/symbole.py`: `clipboard-check` (Aufgaben) und `circle` (Status „neutral“) in
     `SYMBOLE`.
   - Sprite neu erzeugen aus dem Tarball (B15) in einem **eigenen, leeren Ordner** unter
@@ -1693,7 +1693,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `LIZENZ-lucide.txt` wird mit erzeugt.
   - *Test* `tests/test_symbole.py::test_sprite_budget_und_ids` (:103–106) von 36 auf **38**
     umgestellt.
-- [ ] **Makros und Klassen** (`api/vorlagen/_komponenten.html`, `accounti.css`), nach GD 4.2:
+- [x] **Makros und Klassen** (`api/vorlagen/_komponenten.html`, `accounti.css`), nach GD 4.2:
   - N1: `h1.begruessung`; die Regel `.mit-kopftitel #inhalt h1` (accounti.css:419) nimmt
     `:not(.begruessung)` an.
   - N3/N4: `karte(…, kennzahl=(zahl, satz, href))` und `karte(…, anzahl_ziel=href)` machen Zahl
@@ -1705,12 +1705,12 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - N9: `verlauf(eintraege)` als `ol.verlauf`.
   - Gesellschaftszeile (D15) mit `marke(klein=True)` und Formularknöpfen `.knopf-still`.
   - Handyregel `.karte-fuss .karte-aktion` unter 40rem (D2a, D25; F7).
-- [ ] *Tests:*
+- [x] *Tests:*
   - `tests/test_api_muster.py` (erweitert): `::test_p2_bausteine_auf_der_musterseite` — jedes
     neue Makro hell und dunkel; dazu eine Karte mit Navigationslink und eine mit Knopf.
   - `tests/test_api_vorlagen.py` bleibt grün (kein `style=`, kein Inline-Skript).
   - `tests/test_design_token.py::test_css_budget`.
-- [ ] Prüfblock; CSS-Größe notieren. Commit „Oberfläche P2: Bausteine Begrüßung, Meldezeile,
+- [x] Prüfblock; CSS-Größe notieren. Commit „Oberfläche P2: Bausteine Begrüßung, Meldezeile,
   Filterpillen, Verlauf, Status neutral“.
 
 ### Schritt 9 — Registry: Steuern, Aufgaben, Freigaben-Zähler mit USt-VA (A1, A2, A4, AK44, AK47)
@@ -2993,6 +2993,51 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
     `test_api_gesellschaften`, `test_auth_repo`, `test_cli_gesellschaft`,
     `test_cli_einstellungsquelle`, `test_erweiterungen`, `test_i18n_katalog`,
     `test_elster_meldestand`): 277 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 8
+
+- **Gebaut:**
+  - Sprite mit `clipboard-check` und `circle` (38 Symbole, 6 812 Bytes), erzeugt aus dem
+    Tarball in `$A/p2/lucide/` (eigener, leerer Ordner); `LIZENZ-lucide.txt` neu,
+    `THIRD-PARTY.md` nennt 38 Symbole.
+  - `_komponenten.html`: `status("neutral", …)` mit `circle`; `karte(…, kennzahl=(zahl, satz,
+    href), anzahl_ziel=href)`; neu `meldezeile`, `filterpillen`, `verlauf`,
+    `gesellschaftszeile`. Alle stehen hell und dunkel auf `/muster` im neuen Abschnitt
+    „Übersicht und Aufgaben“ (mit Begrüßung, Karte mit Knopf, Karte mit Navigationslink,
+    Kennzahl als Link).
+  - `accounti.css`: N1, N3, N5–N9 und die Handyregel `.karte-fuss .karte-aktion` (volle
+    Breite, 2,75rem) im 40rem-Block. Wo es ging, hängen die neuen Selektoren an
+    vorhandenen Regeln (Symbolfarben der Hinweise, `.knopf-primaer`, `.segment-pille`,
+    Nebentext, `.karte-liste`). **CSS: 37 001 → 38 173 Bytes** (+1 172; Grenze 40 960, frei
+    2 787).
+- **Abweichungen:**
+  - W26: `filterpillen(beschriftung, pillen, aktiv)` statt `filterpillen(pillen)`, wie
+    `reiter`: Eine `nav` braucht einen Namen (es gibt mehrere auf der Seite), und die aktive
+    Pille ergibt sich aus dem Schlüssel. `pillen` = `(schluessel, text, href[, anzahl])`.
+  - W27: N1 ist eine Klasse, kein Makro. `.begruessung` trägt ihre Größe selbst (28 px,
+    unter 64rem 22 px) und ihren Rand (`margin:0`), damit `/muster` sie in einem `h4` zeigen
+    kann, ohne ein zweites `h1` auf die Seite zu setzen.
+  - W28: `meldezeile(art, text=none, wort=none, element="p")`: zusätzlich die Art `info`
+    (neutrale Zeilen wie „älteste seit …“), Text auch als Aufruf (Befehlshinweis mit
+    Markup), `element="li"` für Kartenlisten. `gesellschaftszeile(z)` (D15/N6) ist ein
+    Makro: verstecktes `kuerzel`, drei Knöpfe `.knopf-still` mit `name="weiter"` (`/`,
+    `/pruefen`, `/freigaben`); das Lesen von `weiter` in POST `/gesellschaft` kommt mit der
+    Seite. `verlauf(eintraege)` nimmt `(art, kopf, zeit, text)`, `zeit` schon formatiert.
+  - W29: `circle` stammt von Feather; der Lizenztest zählt deshalb 23 statt 22 Symbole im
+    MIT-Teil (`test_symbole.py::test_lizenz_isc_und_mit_beigelegt`).
+  - Die msgids der Musterseite stehen in `i18n/en.yaml` (dort gelesen von
+    `test_i18n_katalog`), dazu „nichts offen“.
+- **Tests:**
+  - `test_komponenten.py`: 8 neu (Status neutral, Kennzahl/Anzahl als Link, Meldezeile,
+    Filterpillen, Verlauf, Gesellschaftszeile, Begrüßung auf dem Handy sichtbar, Kartenaktion
+    schmal) — alle 8 zuerst rot (fehlende Makros bzw. Parameter, Schlüssel `neutral`, CSS-Regeln
+    fehlten).
+  - `test_api_muster.py::test_p2_bausteine_auf_der_musterseite` neu, zuerst rot.
+  - `test_symbole.py::test_sprite_budget_und_ids` auf 38 umgestellt, zuerst rot.
+  - Prüfblock (`test_api_vorlagen`, `test_design_token`, `test_api_bestand_design`,
+    `test_komponenten`, `test_api_muster`, `test_symbole`, `test_i18n_katalog`,
+    `test_api_gesellschaften`): 223 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

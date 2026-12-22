@@ -103,7 +103,9 @@ def _ids() -> list[str]:
 def test_sprite_budget_und_ids():
     assert SPRITE.stat().st_size <= 15_360
     assert _ids() == list(ERZEUGER.SYMBOLE)
-    assert len(ERZEUGER.SYMBOLE) == 36 == len(set(ERZEUGER.SYMBOLE))
+    assert len(ERZEUGER.SYMBOLE) == 38 == len(set(ERZEUGER.SYMBOLE))
+    # P2 (Plan Schritt 8, GD N8/N10): Aufgaben und Status „neutral“
+    assert {"clipboard-check", "circle"} <= set(_ids())
 
 
 def test_sprite_ohne_skript_und_verweise():
@@ -131,7 +133,7 @@ def test_lizenz_isc_und_mit_beigelegt():
         "circle-alert": "alert-circle",
     }.items():
         assert f"{neu} ← {alt}" in text
-    assert "(MIT-Teil unten, 22)" in text
+    assert "(MIT-Teil unten, 23)" in text  # P2: „circle“ stammt von Feather
     dritte = (WURZEL / "THIRD-PARTY.md").read_text(encoding="utf-8")
     assert "lucide-static 1.55.0" in dritte and "LIZENZ-lucide.txt" in dritte
 
