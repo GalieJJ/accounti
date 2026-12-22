@@ -2223,7 +2223,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - Jeder Test von `main` ist noch da oder steht mit „umgestellt (Plan P2, Schritt N)“ in der
     Liste im PR.
   - Kein Test fehlt still.
-- [ ] **Ganze Suite wie in CI**, ohne `-m`: in 5 Gruppen nacheinander über `schwer`,
+- [x] **Ganze Suite wie in CI**, ohne `-m`: in 5 Gruppen nacheinander über `schwer`,
   `GITHUB_ACTIONS=true`, `--basetemp` je Gruppe. Gruppen nach Dateinamen:
   1. `tests/test_a*`
   2. `tests/test_b*–test_e*`
@@ -2231,22 +2231,36 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   4. `tests/test_p*–test_s*`
   5. Rest
 
-  Ergebnis (passed/skipped/failed) in den Plan.
-- [ ] **PostgreSQL:** eigener Container `accounti-test-p2-pg` (`postgres:16-alpine`,
+  Ergebnis (passed/skipped/failed) in den Plan. *Auf `bafcd33`: 7 321 passed, 60 skipped,
+  0 failed, zusammen die 7 381 gesammelten Tests. Gruppen 1 und 2 geteilt, weil Gruppe 1 mit
+  den neuen Dateien an die Grenze von 2,5 GB stieß (je Test nicht mehr Speicher als `main`).*
+- [x] **PostgreSQL:** eigener Container `accounti-test-p2-pg` (`postgres:16-alpine`,
   `--memory 512m --cpus 1`, Port nur `127.0.0.1`).
   - Lauf über `schwer` mit `ACCOUNTI_TEST_PG=…`, `tests/pg_hilfe.py`.
   - Die PG-Tests der berührten Bereiche: Lesezugriff/Zähler mit `zaehler_fuer`,
     `meldestand`, `aufgaben.liste`, `/aufgaben`-POSTs. *Geschrieben und gegen PostgreSQL 16
-    gelaufen mit SI-5 (Ergebnis unter „Prüfung des Codes“); der Abschlusslauf steht aus.*
+    gelaufen mit SI-5 (Ergebnis unter „Prüfung des Codes“). Abschlusslauf auf `bafcd33`: alle
+    20 Dateien mit PG-Tests, 699 passed, 0 skipped.*
   - Danach den Container entfernen.
-- [ ] **Docker-Handprobe**, eigenes Compose-Projekt `accounti-test-p2`, Speichergrenzen wie oben,
+- [x] **Docker-Handprobe**, eigenes Compose-Projekt `accounti-test-p2`, Speichergrenzen wie oben,
   schreibgeschütztes `config/`:
   - `/`, `/steuern/fristen`, `/aufgaben`, `/freigaben` im Browser öffnen;
   - eine Aufgabe erledigen;
   - USt-VA-Werte ansehen, aber **nicht** übermitteln; keine echten Bank- oder ELSTER-Wege.
 
   Danach `docker compose -p accounti-test-p2 down -v`.
-- [ ] **Lasttest** einmal mit Ergebnis (Schritt 16). `alembic heads` ist unverändert.
+
+  *Bestanden auf `bafcd33`* (Compose mit PostgreSQL, nur lesbares Abbild, `config/` `:ro`,
+  512 MB je Container, Chromium): alle vier Seiten und zwei Hilfeseiten 200; Aufgabe erledigt;
+  falscher Werte-Hash 409 ohne Codeverbrauch, der richtige mit demselben Code angenommen;
+  danach „Freigegeben, noch nicht übermittelt“ und Stand „freigegeben“ in Browser und CLI;
+  `--gesehen falsch` in der CLI Exit 1; Betrachter bei 390 px ohne Formulare; Protokoll ohne
+  Ausnahme, Passwort oder Betrag; kein Neustart. Der Server belegt im Leerlauf rund 330 MB
+  (Stand P4c ebenso); CLI-Befehle liefen darum in eigenen Containern.
+- [x] **Lasttest** einmal mit Ergebnis (Schritt 16). `alembic heads` ist unverändert.
+  *Auf `bafcd33`: 7 passed, 1 xfailed (`/freigaben`, Q34). `/` p95 108 ms, Zähler p95 28 ms,
+  `abweichungen` p95 6,2 ms, `GET /freigaben` p50 2,9 s (max 3,3 s), Prüfregeln 12,5 s und
+  12,1 s nacheinander, `POST /freigaben/ustva` 20,3 s. `alembic heads`: `7741b6c9930b`.*
 - [x] **Gegnerische Prüfung** (ein frischer Prüfer ohne Vorwissen, gegen Plan, Spec und Diff):
   - Rechte je Rolle (AK9, A15); jede Zahl ein Link mit gleicher Liste (AK10).
   - Gleichlauf CLI ↔ Web (AK14, AK62, AK64, A126).
