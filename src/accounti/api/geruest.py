@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from starlette.concurrency import run_in_threadpool
 
 from accounti.api.hilfe_inhalt import HILFE, Hilfethema
-from accounti.api.lesezugriff import Zaehler, zaehle
+from accounti.api.lesezugriff import Lesezugriff, Zaehler, zaehle
 from accounti.api.registry import UNTEN, Bereich, Navigationspunkt
 from accounti.api.sicherheit import FEHLER
 from accounti.auth.dienst import rechte_in
@@ -336,6 +336,54 @@ class GesellschaftsZeile:
     freigaben: int | None
     erreichbar: bool
     aktiv: bool
+
+
+@dataclass(frozen=True)
+class AndereGesellschaft:
+    """Zahlen einer Gesellschaft für „In anderen Gesellschaften“ (A17, D15) und den
+    Wechsel — Web und CLI (Plan P2, D30, T11). ``zahlen``: je Bereich, ``None``: die
+    Datenbank antwortete nicht (fehlt, Frist, alle Zähler gescheitert)."""
+
+    gesellschaft: Gesellschaft
+    zahlen: Mapping[str, int] | None
+
+    @property
+    def erreichbar(self) -> bool:
+        return self.zahlen is not None
+
+    @property
+    def pruefen(self) -> int | None:
+        return (self.zahlen or {}).get(Bereich.PRUEFEN.value)
+
+    @property
+    def freigaben(self) -> int | None:
+        return (self.zahlen or {}).get(Bereich.FREIGABEN.value)
+
+
+async def zaehle_andere(
+    lesezugriff: Lesezugriff,
+    punkte: Sequence[Navigationspunkt],
+    gesellschaften: Iterable[Gesellschaft],
+    rechte_je: Mapping[str, Collection[Recht]],
+) -> list[AndereGesellschaft]:
+    """Je Gesellschaft mit Rechten in ``rechte_je`` (Reihenfolge von
+    ``gesellschaften``) die Zähler der Registry — parallel über den Lesezugriff: nur
+    lesend, mit Frist; eine fehlende SQLite-Datei entsteht nicht, eine hängende hält
+    die anderen nicht auf. Ohne Recht in einer Gesellschaft fehlt sie (F9). Gemeinsamer
+    Kern von Web und ``accounti uebersicht`` (Plan P2, D30)."""
+
+    async def eine(g: Gesellschaft) -> AndereGesellschaft:
+        funktionen = zaehlfunktionen(punkte, rechte_je[g.kuerzel])
+        zahlen: dict[str, int] | None
+        try:
+            zahlen = await zaehle(lesezugriff, g.datenbank, funktionen)
+        except Exception as fehler:  # noqa: BLE001 - nur die Zahlen fehlen
+            FEHLER.warning("Zähler nicht verfügbar (%s)", type(fehler).__name__)
+            zahlen = None
+        return AndereGesellschaft(g, zahlen)
+
+    mit_rechten = [g for g in gesellschaften if rechte_je.get(g.kuerzel)]
+    return list(await asyncio.gather(*(eine(g) for g in mit_rechten)))
 
 
 async def gesellschaften_mit_zaehlern(

@@ -1605,7 +1605,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 7 — Fachmodul `uebersicht` und CLI `accounti uebersicht` (A12–A20, AK9–AK14)
 
-- [ ] *Tests* `tests/test_uebersicht.py` (neu; Testdaten über Fachfunktionen, `heute` und
+- [x] *Tests* `tests/test_uebersicht.py` (neu; Testdaten über Fachfunktionen, `heute` und
   `jetzt` fest):
   - `::test_ak9_karten_je_rolle` — parametrisiert über die vier Rollen (`ROLLEN_RECHTE`,
     `models/auth.py:58–82`):
@@ -1659,7 +1659,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_keine_teure_rechnung`: `bereite_vor`, `summen_und_salden`, `fuehre_prueflaeufe_aus`
     per `monkeypatch` auf Fehler setzen; die Übersicht lädt trotzdem (A19)
   - `::test_als_dict_stabil` — Schlüssel und Typen für die CLI
-- [ ] *Tests* `tests/test_cli_uebersicht.py` (neu, `GITHUB_ACTIONS=true`):
+- [x] *Tests* `tests/test_cli_uebersicht.py` (neu, `GITHUB_ACTIONS=true`):
   - `::test_json_aufbau_und_zahlen`
   - `::test_rolle_betrachter_ohne_hauptaktionen`
   - `::test_person_und_stichtag`
@@ -1670,7 +1670,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     Rolle der Person; ohne Systemdatenbank gilt `--rolle`
   - `::test_einstellungen_nicht_lesbar_exit_0`
   - `::test_text_ausgabe_nennt_ziele`
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - Paket `uebersicht/` (D1–D6a, D11a, D16–D21a fachlich).
   - `db/repo_auth.py`: `gibt_gesperrte` (D18).
   - `api/geruest.py`: `zaehle_andere` als gemeinsame Kernfunktion für Web und CLI (D30); das
@@ -1679,7 +1679,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `api/registry.py`: `registrierte_ziele` (ohne neuen Bereich; der folgt in Schritt 9).
   - Die Systemlage für das Web liest `api/seiten/start.py` in Schritt 12; die CLI liest sie
     hier.
-- [ ] Prüfblock mit beiden Dateien plus `tests/test_steuer_fristenliste.py`; `mypy src/`. Commit
+- [x] Prüfblock mit beiden Dateien plus `tests/test_steuer_fristenliste.py`; `mypy src/`. Commit
   „Oberfläche P2: Fachfunktion uebersicht und accounti uebersicht“.
 
 ### Schritt 8 — Komponenten und Symbole für P2 auf `/muster` (AK51)
@@ -2912,6 +2912,87 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
   - Prüfblock (`test_zahlung_freigabe`, `test_pruefschlange`, `test_cli_zahlung`,
     `test_opos_zahlungslauf`, `test_zahlung_pruefung`, `_sepa`, `_datei`,
     `test_api_pruefen`, `test_api_navigation`): 194 passed, 1 übersprungen.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 7
+
+- **Gebaut:**
+  - Paket `uebersicht/`: `__init__.py` (Datenklassen, `Stufe` — von `steuer/fristenliste`
+    hierher verschoben, dort weiter importierbar —, `stufe_zum`, `ziel_registriert`,
+    `lade_uebersicht`, `als_dict`), `karten.py` (eine Ladefunktion je Karte, `KARTEN`
+    in der Reihenfolge A13, `KENNZAHLEN = None`), `einstellungen.py`
+    (`Uebersichtseinstellungen`), `system.py` (`Systemlage`, `lade_systemlage`).
+  - `db/repo_auth.py`: `gibt_gesperrte` (eine `EXISTS`-Abfrage über Rollenzuordnung und
+    Benutzer, Browser- oder CLI-Sperre). `db/repository.py`: `anzahl_belege`.
+  - `api/registry.py`: `registrierte_ziele` (Pfade der Navigation und GET-Endpunkte,
+    Vorlagen bleiben). `api/geruest.py`: `AndereGesellschaft`, `zaehle_andere`.
+  - `befehle/uebersicht.py`: `accounti uebersicht [--json] [--rolle R]… [--person P]
+    [--stichtag D] [--db] [--config]`.
+- **Abweichungen:**
+  - W18: `Uebersichtseinstellungen` ist keine Datenklasse mit geladenen Werten, sondern
+    liest jeden Abschnitt erst, wenn eine Karte ihn braucht, und merkt ihn sich
+    (`aufgaben()`, `zahlung()`, `fristwerte(jahre)`, `wj_beginn()`); es gibt kein
+    `lade_uebersichtseinstellungen(pfad, heute)`. Grund: D21a verlangt, dass
+    `lade_uebersicht` die Lesefehler **je Karte** fängt — bei vorab geladenen Werten gäbe
+    es dort nichts zu fangen. Außerdem hängen die Fristwerte vom Fenster ab, das seit F14
+    die Geschichte der Datenbank kennt (`jahre_im_fenster(heute, 12, geschichte)`);
+    `(pfad, heute)` reicht dafür nicht. Als „nicht lesbar“ gilt zusätzlich ein
+    `KonfigurationError` (ungültiger Abschnitt): Die Startseite soll auch dann nicht mit
+    500 enden (Begründung von D21a); die Ursache steht nur im Protokoll (Typname).
+  - W19: `Eintrag` hat zusätzlich `stand: str | None` (msgid des Stands: Freigabe D5/D10,
+    Frist D6a, Kontozustand). `Uebersicht` hat `alles_erledigt` und `dringend` (Satz der
+    Begrüßung, D17: überfällige, dann heute fällige Karten, zusammen höchstens drei).
+    `ziel_registriert` (Pfad ohne Query und Anker; `{name}` steht für ein Pfadstück) und
+    `stufe_zum` liegen im Paket, damit Web und CLI dieselbe Regel nutzen.
+  - W20: `zaehle_andere(lesezugriff, punkte, gesellschaften, rechte_je)` ist `async` und
+    gibt für **jede** Gesellschaft mit Rechten `AndereGesellschaft(gesellschaft, zahlen)`
+    zurück, auch für die aktive: Das Web braucht deren Zahlen für die Navigation
+    (`ZAHLEN_AKTIV`). Die CLI lässt die aktive weg; sie ruft die Funktion mit
+    `asyncio.run` und eigenem `Lesezugriff`. `kontext_fuer` kommt mit `Zaehlkontext` in
+    Schritt 9.
+  - W21: Die Beleg-Teilzahl zählt mit `anzahl_belege` (eine `COUNT`-Abfrage) statt
+    `len(lade_belege(…))` (lädt alle Belege mit Positionen; A19).
+  - W22: Jahresabschluss: „längstens sechs Monate nach dem Ende“ heißt bis zum letzten Tag
+    des sechsten Monats danach (WJ bis 31.12.: 30.06.; bis 30.06.: 31.12.), wie § 264
+    HGB „in den ersten sechs Monaten des Geschäftsjahrs“. Der Beginn kommt aus
+    `lade_wirtschaftsjahr_beginn` (liest nur dieses Feld) statt `lade_datev` — eine
+    fehlerhafte Beraternummer hält die Übersicht nicht auf.
+  - W23: Fristen-Karte: Die vierte Zeile (AK11) ist die nächste **künftige**, nicht
+    übermittelte USt-VA; sonst wäre bei einer überfälligen USt-VA keine nächste dabei.
+    Füllzeilen überspringen übermittelte Fristen. `naechste_frist` ist die nächste
+    künftige, nicht übermittelte Frist jeder Art. Das Beispiel am 01.12.2026 (D6a,
+    `test_ak11_ustva_auch_hinter_zm_und_oss`) ergibt ZM 10/2026 (fällig 25.11., sechs
+    Tage überfällig, also offen), ZM 11 (28.12.), ZM 12 (25.01.2027) und als vierte Zeile
+    die USt-VA Q4 (10.02.2027); der Plan nannte statt ZM 10 die OSS Q4, ohne die überfällige
+    ZM zu sehen. Ohne offenen Eintrag steht die Karte in „Erledigt“.
+  - W24: Prüfhinweise: Die Zahlen brauchen das Ziel `/aufgaben` (A16), der
+    Jahresabschluss-Hinweis `/hilfe/{thema}`; fehlt beides, gibt es die Karte nicht. Die
+    Zahlen haben Stufe `UEBRIG` (überfällige Prüflauf-Aufgaben hebt schon die
+    Aufgaben-Karte). Titel ist `Prueflauf.beschreibung`, die Art steht in `werte["art"]`
+    für `ART_TEXT` der Seite (Schritt 11/12).
+  - W25: CLI: Die Systemlage liest sie über `systemsitzung` wie die anderen Befehle (legt
+    eine fehlende Systemdatenbank an); die anderen Gesellschaften nur lesend über den
+    Lesezugriff. In Schritt 7 sind `/steuern/fristen` und `/aufgaben` noch nicht
+    registriert, deshalb zeigt `accounti uebersicht` Fristen und Aufgaben erst ab Schritt 9;
+    die CLI-Tests prüfen bis dahin Prüfen, Freigabe, Prüfhinweise und Einrichtung.
+  - Die msgids der Übersicht stehen noch nicht in `i18n/en.yaml`: `test_i18n_katalog`
+    prüft nur `api/` und die Vorlagen, Einträge ohne Verwendung dort wären verwaist.
+    Schritt 12 (Seite) trägt sie mit ihrer Verwendung ein.
+- **Tests:**
+  - `test_uebersicht.py`: 43 passed (neu; Hilfen in `tests/uebersicht_hilfe.py`). Rot gegen
+    ein Gerüst (leere Übersicht, `NotImplementedError`, `gibt_gesperrte` = `False`): 42
+    von 43 im Verhalten; grün von Anfang an war `test_ziel_registriert_ohne_query_und_mit_vorlage`
+    (die Funktion stand schon im Gerüst) — Mutant „Vorlage passt auf mehrere Pfadstücke“
+    rot.
+  - `test_cli_uebersicht.py`: 8 passed (neu). Rot gegen ein Gerüst, das `{}` ausgibt: 8 von
+    8.
+  - Mutanten rot: Bankwarnung ab genau drei Tagen (1), Begrüßung mit „bald“ (1),
+    `gibt_gesperrte` ohne CLI-Sperre (1), Vorlage über mehrere Pfadstücke (1).
+  - Prüfblock (`test_uebersicht`, `test_cli_uebersicht`, `test_steuer_fristenliste`,
+    `test_cli_fristen`, `test_aufgaben_liste`, `test_api_navigation`, `test_api_geruest`,
+    `test_api_gesellschaften`, `test_auth_repo`, `test_cli_gesellschaft`,
+    `test_cli_einstellungsquelle`, `test_erweiterungen`, `test_i18n_katalog`,
+    `test_elster_meldestand`): 277 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

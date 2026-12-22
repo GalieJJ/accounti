@@ -308,6 +308,21 @@ def benutzer_mit_rolle(
     return [_zu_benutzer(z) for z in session.scalars(abfrage.distinct())]
 
 
+def gibt_gesperrte(session: Session, gesellschaft: str, jetzt: datetime) -> bool:
+    """Gibt es Benutzer mit Rolle in ``gesellschaft``, die im Browser oder in der CLI
+    gesperrt sind (``gesperrt_bis``/``cli_gesperrt_bis`` nach ``jetzt``)? Eine
+    Abfrage, ohne Namen — für „Einrichtung & Betrieb“ (Plan P2, D18, T17)."""
+    gesperrt = (
+        select(RollenzuordnungRow.id)
+        .join(BenutzerRow, BenutzerRow.id == RollenzuordnungRow.benutzer_id)
+        .where(
+            RollenzuordnungRow.gesellschaft == gesellschaft,
+            or_(BenutzerRow.gesperrt_bis > jetzt, BenutzerRow.cli_gesperrt_bis > jetzt),
+        )
+    )
+    return bool(session.scalar(select(gesperrt.exists())))
+
+
 # ---------------------------------------------------------------------------
 # Wiederherstellungscodes
 # ---------------------------------------------------------------------------

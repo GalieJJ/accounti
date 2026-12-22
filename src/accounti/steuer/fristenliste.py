@@ -26,7 +26,6 @@ und Uhr dazu.
 from __future__ import annotations
 
 import calendar
-import enum
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -46,6 +45,7 @@ from accounti.elster.meldestand import (
 from accounti.models.elster import Meldeart
 from accounti.steuer.fristen import Frist, faellige_fristen, fristenkalender
 from accounti.steuer.zeitraum import Zeitraum
+from accounti.uebersicht import Stufe  # Dringlichkeit (A14), Plan P2 Schritt 7
 
 __all__ = [
     "Fristeintrag",
@@ -68,15 +68,6 @@ MELDEARTEN = {"UStVA": Meldeart.USTVA, "Sondervorauszahlung": Meldeart.DAUERFRIS
 _BEREIT = (Meldestand.VORBEREITET, Meldestand.EINE_VON_ZWEI)
 _ZUR_FREIGABE = (*_BEREIT, Meldestand.FREIGEGEBEN)
 Meldezeitraum = Literal["monat", "quartal"]
-
-
-class Stufe(enum.IntEnum):
-    """Dringlichkeit (A14); Schritt 7 verschiebt sie nach ``uebersicht``."""
-
-    UEBERFAELLIG = 0
-    HEUTE = 1
-    BALD = 2
-    UEBRIG = 3
 
 
 @dataclass(frozen=True)

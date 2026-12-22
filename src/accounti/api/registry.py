@@ -14,7 +14,7 @@ from __future__ import annotations
 import enum
 import importlib
 import pkgutil
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from types import ModuleType
 
@@ -110,3 +110,14 @@ def endpunkte(module: list[ModuleType], praefix: str = "") -> list[Endpunkt]:
                         Endpunkt(methode, praefix + route.path, modul.__name__)
                     )
     return gefunden
+
+
+def registrierte_ziele(
+    navigation: Iterable[Navigationspunkt], endpunkte: Iterable[Endpunkt]
+) -> frozenset[str]:
+    """Die Ziele der Übersicht (Plan P2, D3, A16): Pfade der Navigationspunkte und der
+    GET-Endpunkte; Vorlagen wie ``/aufgaben/{nr}`` bleiben, wie sie sind
+    (``uebersicht.ziel_registriert`` prüft ein Ziel dagegen)."""
+    return frozenset(p.pfad for p in navigation) | frozenset(
+        e.pfad for e in endpunkte if e.methode == "GET"
+    )
