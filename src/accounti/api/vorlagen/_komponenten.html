@@ -255,12 +255,14 @@ feld{% if fehler %} feld-fehler{% elif warnung %} feld-warnung{% endif %}
 
 {#- Zeile einer anderen Gesellschaft (P2, D15, GD N6): ein POST-Formular auf
     /gesellschaft; Name, „n zu prüfen“ und „m Freigaben“ wechseln und führen über weiter
-    auf ihre Liste (A16). z: pruefen, freigaben (None = unbekannt), erreichbar, marke,
-    gesellschaft. Nur Zahlen über 0, sonst „nichts offen“. -#}
+    auf ihre Liste (A16). z: pruefen, freigaben (None = unbekannt), erreichbar,
+    nichts_offen, marke, gesellschaft. Nur Zahlen über 0; „nichts offen“ nur mit
+    nichts_offen (jede Zahl der Zeile da und 0) — fehlt eine Zahl, entfällt nur ihr
+    Knopf (Prüfung B, B2). -#}
 {% macro gesellschaftszeile(z) -%}
 <form class="meldezeile gesellschaftszeile" method="post" action="/gesellschaft"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kuerzel" value="{{ z.gesellschaft.kuerzel }}">{{ marke(z.marke, klein=true, mit_name=false) }}{{ knopf(z.gesellschaft.name, art="still", groesse="klein", name="weiter", wert="/") }}
 {%- if not z.erreichbar %}<span class="gesellschaftszeile-neben">{{ _("nicht erreichbar") }}</span>
-{%- elif z.pruefen or z.freigaben %}{% if z.pruefen %}{{ knopf(_("%(anzahl)s zu prüfen", anzahl=z.pruefen), art="still", groesse="klein", name="weiter", wert="/pruefen") }}{% endif %}{% if z.freigaben %}{{ knopf(ngettext("%(num)s Freigabe", "%(num)s Freigaben", z.freigaben), art="still", groesse="klein", name="weiter", wert="/freigaben") }}{% endif %}
+{%- elif not z.nichts_offen %}{% if z.pruefen %}{{ knopf(_("%(anzahl)s zu prüfen", anzahl=z.pruefen), art="still", groesse="klein", name="weiter", wert="/pruefen") }}{% endif %}{% if z.freigaben %}{{ knopf(ngettext("%(num)s Freigabe", "%(num)s Freigaben", z.freigaben), art="still", groesse="klein", name="weiter", wert="/freigaben") }}{% endif %}
 {%- else %}<span class="gesellschaftszeile-neben">{{ _("nichts offen") }}</span>{% endif %}</form>
 {%- endmacro %}
 

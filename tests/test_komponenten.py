@@ -822,13 +822,15 @@ def _zeile(**werte: object) -> object:
         "pruefen": 3,
         "freigaben": 1,
         "erreichbar": True,
+        "nichts_offen": False,
     }
     return SimpleNamespace(**(standard | werte))
 
 
 def test_gesellschaftszeile_formular_mit_knoepfen_je_ziel():
     """D15, GD N6: ein POST-Formular je Gesellschaft; Name, „n zu prüfen“ und
-    „m Freigaben“ führen über ``weiter`` auf ihre Liste (A16). Nur Zahlen über 0."""
+    „m Freigaben“ führen über ``weiter`` auf ihre Liste (A16). Nur Zahlen über 0;
+    „nichts offen“ nur mit ``nichts_offen`` (Prüfung B, B2)."""
     html = render("{{ k.gesellschaftszeile(z) }}", z=_zeile(), csrf="tok")
     assert html.startswith(
         '<form class="meldezeile gesellschaftszeile" method="post"'
@@ -850,9 +852,21 @@ def test_gesellschaftszeile_formular_mit_knoepfen_je_ziel():
     )
     assert "Freigabe" not in nur_pruefen and "3 zu prüfen" in nur_pruefen
     nichts = render(
-        "{{ k.gesellschaftszeile(z) }}", z=_zeile(pruefen=0, freigaben=None), csrf="t"
+        "{{ k.gesellschaftszeile(z) }}",
+        z=_zeile(pruefen=0, freigaben=0, nichts_offen=True),
+        csrf="t",
     )
     assert "nichts offen" in nichts and len(nur(nichts, "button")) == 1
+    # umgestellt (Prüfung B, B2): fehlt eine Zahl (D14, Frist), ist das keine
+    # Entwarnung — nur ihr Knopf entfällt, „nichts offen“ steht nicht da
+    teil = render(
+        "{{ k.gesellschaftszeile(z) }}", z=_zeile(pruefen=0, freigaben=None), csrf="t"
+    )
+    assert "nichts offen" not in teil and len(nur(teil, "button")) == 1
+    teil = render(
+        "{{ k.gesellschaftszeile(z) }}", z=_zeile(pruefen=None, freigaben=2), csrf="t"
+    )
+    assert "nichts offen" not in teil and "2 Freigaben" in teil
     weg = render(
         "{{ k.gesellschaftszeile(z) }}",
         z=_zeile(pruefen=None, freigaben=None, erreichbar=False),

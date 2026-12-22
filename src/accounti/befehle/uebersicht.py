@@ -359,11 +359,18 @@ def _text(u: Uebersicht, andere: Iterable[AndereGesellschaft]) -> None:
 
 
 def _offen(a: AndereGesellschaft) -> str:
+    """Wie die Zeile im Web (D15): nur Zahlen über 0; „nichts offen“ nur, wenn jede
+    Zahl da und 0 ist — fehlt eine (D14), steht „Zahlen unvollständig“ da (Prüfung
+    B, B2)."""
     if not a.erreichbar:
         return "nicht erreichbar"
+    if a.nichts_offen:
+        return "nichts offen"
     teile = []
     if a.pruefen:
         teile.append(f"{a.pruefen} zu prüfen")
     if a.freigaben:
         teile.append(f"{a.freigaben} Freigaben")
-    return ", ".join(teile) or "nichts offen"
+    if not a.vollstaendig:
+        teile.append("Zahlen unvollständig")
+    return ", ".join(teile)

@@ -348,12 +348,20 @@ async def geruest(
     )
 
 
+# Die Zahlen einer Gesellschaftszeile (/gesellschaft, /menue, „In anderen
+# Gesellschaften“; A17, D15): Prüfungen und Freigaben — Aufgaben zählt nur die
+# Navigation
+ZEILENZAHLEN = frozenset({Bereich.PRUEFEN.value, Bereich.FREIGABEN.value})
+
+
 @dataclass(frozen=True)
 class GesellschaftsZeile:
     """Eine Gesellschaft des Benutzers mit Marke und Zählern (``/gesellschaft``,
     ``/menue``; P2: „In anderen Gesellschaften“). Zähler nur mit dem Recht des Zählers
     in dieser Gesellschaft; ``erreichbar`` falsch, wenn ihre Datenbank nicht innerhalb
-    der Frist antwortet oder fehlt."""
+    der Frist antwortet oder fehlt oder keine Zahl der Zeile liefert;
+    ``nichts_offen`` nur, wenn jede Zahl der Zeile da und 0 ist
+    (``AndereGesellschaft``)."""
 
     gesellschaft: Gesellschaft
     marke: Marke
@@ -361,20 +369,49 @@ class GesellschaftsZeile:
     freigaben: int | None
     erreichbar: bool
     aktiv: bool
+    nichts_offen: bool
 
 
 @dataclass(frozen=True)
 class AndereGesellschaft:
     """Zahlen einer Gesellschaft für „In anderen Gesellschaften“ (A17, D15) und den
     Wechsel — Web und CLI (Plan P2, D30, T11). ``zahlen``: je Bereich, ``None``: die
-    Datenbank antwortete nicht (fehlt, Frist, alle Zähler gescheitert)."""
+    Datenbank antwortete nicht (fehlt, Frist, alle Zähler gescheitert). ``erlaubt``:
+    die Bereiche, deren Zähler die Rechte in dieser Gesellschaft erlauben — so viele
+    wurden gezählt; fehlt eine davon in ``zahlen``, scheiterte ihr Zähler oder lief in
+    die Frist (D14)."""
 
     gesellschaft: Gesellschaft
     zahlen: Mapping[str, int] | None
+    erlaubt: frozenset[str]
+
+    @property
+    def _gezeigt(self) -> frozenset[str]:
+        """Die Zahlen der Zeile, die die Rechte zeigen."""
+        return self.erlaubt & ZEILENZAHLEN
 
     @property
     def erreichbar(self) -> bool:
-        return self.zahlen is not None
+        """Antwortet die Datenbank mit mindestens einer Zahl der Zeile? Ein Zähler,
+        den die Zeile nicht zeigt (Aufgaben), genügt nicht — sonst stünde sie still
+        leer da (P1 Runde 2, N2; Prüfung B, B4)."""
+        if self.zahlen is None:
+            return False
+        gezeigt = self._gezeigt
+        return not gezeigt or any(b in self.zahlen for b in gezeigt)
+
+    @property
+    def vollstaendig(self) -> bool:
+        """Ist jede Zahl der Zeile da, die die Rechte zeigen?"""
+        return self.erreichbar and all(b in (self.zahlen or {}) for b in self._gezeigt)
+
+    @property
+    def nichts_offen(self) -> bool:
+        """„nichts offen“ (D15) nur, wenn jede Zahl der Zeile da und 0 ist. Fehlt eine
+        (D14, Teilergebnis), ist das keine Entwarnung — dort kann etwa eine USt-VA auf
+        Freigabe warten (Prüfung B, B2)."""
+        zahlen = self.zahlen or {}
+        return self.vollstaendig and not any(zahlen[b] for b in self._gezeigt)
 
     @property
     def pruefen(self) -> int | None:
@@ -411,7 +448,7 @@ async def zaehle_andere(
         except Exception as fehler:  # noqa: BLE001 - nur die Zahlen fehlen
             FEHLER.warning("Zähler nicht verfügbar (%s)", type(fehler).__name__)
             zahlen = None
-        return AndereGesellschaft(g, zahlen)
+        return AndereGesellschaft(g, zahlen, frozenset(funktionen))
 
     mit_rechten = [g for g in gesellschaften if rechte_je.get(g.kuerzel)]
     auftraege = [
@@ -448,7 +485,7 @@ async def gesellschaften_mit_zaehlern(
     rechte = await run_in_threadpool(rechte_lesen)
     alle = marken(dienste.gesellschaften)
     gezaehlt = {
-        x.gesellschaft.kuerzel: x.zahlen
+        x.gesellschaft.kuerzel: x
         for x in await zaehle_andere(
             lesezugriff,
             punkte,
@@ -459,17 +496,22 @@ async def gesellschaften_mit_zaehlern(
     }
     zeilen = []
     for g in a.gesellschaften:
-        zahlen = gezaehlt.get(g.kuerzel, {})  # ohne Recht: ohne Zähler, erreichbar
+        x = gezaehlt.get(g.kuerzel)  # ohne Recht: ohne Zähler, erreichbar
         zeilen.append(
             GesellschaftsZeile(
                 gesellschaft=g,
                 marke=alle[g.kuerzel],
-                pruefen=(zahlen or {}).get(Bereich.PRUEFEN.value),
-                freigaben=(zahlen or {}).get(Bereich.FREIGABEN.value),
-                erreichbar=zahlen is not None,
+                pruefen=x.pruefen if x is not None else None,
+                freigaben=x.freigaben if x is not None else None,
+                erreichbar=x is None or x.erreichbar,
                 aktiv=g.kuerzel == a.gesellschaft.kuerzel,
+                nichts_offen=x is not None and x.nichts_offen,
             )
         )
     aktiv = gezaehlt.get(a.gesellschaft.kuerzel)
-    setattr(request.state, ZAHLEN_AKTIV, dict(aktiv) if aktiv is not None else None)
+    setattr(
+        request.state,
+        ZAHLEN_AKTIV,
+        dict(aktiv.zahlen) if aktiv is not None and aktiv.zahlen is not None else None,
+    )
     return zeilen

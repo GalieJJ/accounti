@@ -217,6 +217,50 @@ def test_andere_zaehlen_ustva_mit_eigenen_einstellungen(tmp_path, monkeypatch):
     assert (b["kuerzel"], b["freigaben"], b["erreichbar"]) == ("b", 1, True)
 
 
+def test_andere_haengender_freigaben_zaehler_ist_nicht_nichts_offen(
+    tmp_path, monkeypatch
+):
+    """Prüfung B, B2 (D15): Läuft der Freigaben-Zähler von b in die Frist (D14), fehlt
+    seine Zahl — Prüfen 0 allein heißt dann nicht „nichts offen“ (dort wartet die USt-VA
+    10/2026 auf Freigabe)."""
+    import threading
+
+    from accounti.api import lesezugriff
+    from accounti.db import session_factory
+    from accounti.einstellungen import leser
+    from tests.meldestand_hilfe import frei, gemeldet
+
+    u = _registry(tmp_path, monkeypatch)
+    engine, fabrik = session_factory(u.db["b"])
+    with fabrik() as s:
+        gemeldet(s, "2026-09", frei(s, "2026-09", "anna"))
+        s.commit()
+    engine.dispose()
+    haengt = threading.Event()
+
+    class Haengend(leser.DatenbankQuelle):
+        """Nur die Zählquellen (kurze Wartezeit) hängen."""
+
+        def schnappschuss(self, stichtag=None):  # noqa: ANN001, ANN201
+            if self._wartezeit is not None:
+                haengt.wait(10)
+            return super().schnappschuss(stichtag)
+
+    monkeypatch.setattr(leser, "DatenbankQuelle", Haengend)
+    monkeypatch.setattr(lesezugriff, "FRIST", 0.5)
+    try:
+        d = als_json(
+            uebersicht(u.db["a"], u.config["a"], "--json", "--stichtag", "2026-11-20")
+        )
+        ausgabe = text(uebersicht(u.db["a"], u.config["a"], "--stichtag", "2026-11-20"))
+    finally:
+        haengt.set()
+    (b,) = d["andere_gesellschaften"]
+    assert (b["pruefen"], b["freigaben"], b["erreichbar"]) == (0, None, True)
+    assert "nichts offen" not in ausgabe
+    assert "Beta Rahmen KG: Zahlen unvollständig" in ausgabe
+
+
 def test_andere_fehlende_datei_bleibt_fehlend(tmp_path, monkeypatch):
     """T11: die fehlende SQLite-Datei einer anderen Gesellschaft entsteht nicht."""
     u = _registry(tmp_path, monkeypatch)

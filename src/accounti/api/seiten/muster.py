@@ -113,6 +113,7 @@ class AndereBeispiel:
     pruefen: int | None = 3
     freigaben: int | None = 1
     erreichbar: bool = True
+    nichts_offen: bool = False
 
 
 ANDERE = AndereBeispiel(

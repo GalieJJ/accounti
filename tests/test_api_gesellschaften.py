@@ -299,7 +299,9 @@ def test_fehlende_datenbankdatei_wird_nicht_angelegt(welt):
 def test_kaputte_datenbank_ist_nicht_erreichbar(welt, fall):
     """P1 Runde 2 (gp1-sicherheit N2): Ist die Datei keine SQLite-Datenbank oder fehlen
     die Tabellen, scheiterte jeder Zähler einzeln — die Zeile zeigte still nichts.
-    Scheitern alle Zähler einer Gesellschaft, gilt sie als „nicht erreichbar“."""
+    Scheitern alle Zähler einer Gesellschaft, gilt sie als „nicht erreichbar“.
+    Prüfung B, B4: Der Aufgaben-Zähler (Schritt 9), den die Zeile nicht zeigt, macht
+    sie allein nicht erreichbar — die Tabelle ``aufgaben`` bleibt hier stehen."""
     import sqlite3
     from pathlib import Path
 
@@ -310,12 +312,102 @@ def test_kaputte_datenbank_ist_nicht_erreichbar(welt, fall):
         v = sqlite3.connect(datei)
         v.execute("DROP TABLE buchungssaetze")
         v.execute("DROP TABLE zahlungslaeufe")
-        v.execute("DROP TABLE aufgaben")  # umgestellt (Plan P2, Schritt 9): Zähler
         v.commit()
         v.close()
     zeilen = _zeilen(welt.angemeldet("jan").get("/gesellschaft").text)
     assert "nicht erreichbar" in zeilen["b"], zeilen["b"]
     assert "nicht erreichbar" not in zeilen["a"] and "0 zu prüfen" in zeilen["a"]
+
+
+class _HaengendeQuelle:
+    """Zählquelle, deren Schnappschuss hängt (gesperrte Datenbank, D14, T5)."""
+
+    def __init__(self, echte, frei) -> None:  # noqa: ANN001
+        self.echte, self.frei = echte, frei
+        self.schluessel = echte.schluessel
+
+    def schnappschuss(self, stichtag=None):  # noqa: ANN001, ANN201
+        self.frei.wait(10)
+        return self.echte.schnappschuss(stichtag)
+
+
+def test_nichts_offen_nur_mit_allen_zahlen_der_zeile(welt, monkeypatch):
+    """Prüfung B, B2 (D15): „nichts offen“ nur, wenn jede Zahl der Zeile, die die
+    Rechte zeigen, da und 0 ist. Läuft der Freigaben-Zähler von b in die Frist (D14),
+    ist Prüfen 0 keine Entwarnung — dort kann eine USt-VA auf Freigabe warten. Ohne
+    Freigaberecht zählt nur Prüfen."""
+    import threading
+
+    from accounti.api import lesezugriff
+    from accounti.db import session_factory
+    from tests.meldestand_hilfe import frei, gemeldet
+    from tests.test_komponenten import nur, render
+
+    def zeile_b(client) -> object:  # noqa: ANN001
+        r = client.get("/gesellschaft")
+        assert r.status_code == 200, r.text
+        (z,) = [z for z in r.context["zeilen"] if z.gesellschaft.kuerzel == "b"]
+        return z
+
+    def html(z: object) -> str:
+        return render("{{ k.gesellschaftszeile(z) }}", z=z, csrf="t")
+
+    welt.rolle("ole", "b", Rolle.FREIGEBER)
+    ole = welt.angemeldet("ole")
+    assert "nichts offen" in html(zeile_b(ole))  # alles da, alles 0
+    jan = welt.angemeldet("jan")  # buchhalter: ohne Freigaben-Zahl
+    assert "nichts offen" in html(zeile_b(jan))
+    engine, fabrik = session_factory(welt.umgebung.db["b"])
+    with fabrik() as s:
+        gemeldet(s, "2026-08", frei(s, "2026-08", "anna"))  # 09/2026 ist bereit
+        s.commit()
+    engine.dispose()
+    haengt = threading.Event()
+    echte = welt.dienste.zaehlquelle
+    monkeypatch.setattr(
+        welt.dienste,
+        "zaehlquelle",
+        lambda k: _HaengendeQuelle(echte(k), haengt) if k == "b" else echte(k),
+    )
+    monkeypatch.setattr(lesezugriff, "FRIST", 0.5)
+    try:
+        z = zeile_b(ole)
+    finally:
+        haengt.set()
+    assert (z.erreichbar, z.pruefen, z.freigaben) == (True, 0, None)
+    zeile = html(z)
+    assert "nichts offen" not in zeile and "nicht erreichbar" not in zeile
+    assert len(nur(zeile, "button")) == 1  # nur der Name: Prüfen 0, Freigaben fehlt
+
+
+P, F, A = "pruefen", "freigaben", "aufgaben"
+
+
+@pytest.mark.parametrize(
+    ("zahlen", "erlaubt", "erwartet"),
+    [
+        (None, {P, F, A}, (False, False, False)),
+        ({A: 0}, {P, F, A}, (False, False, False)),  # B4: nur Aufgaben
+        ({A: 0}, {P, A}, (False, False, False)),
+        ({P: 0}, {P, F, A}, (True, False, False)),  # B2: Freigaben fehlt
+        ({F: 0, A: 0}, {P, F, A}, (True, False, False)),  # Prüfen fehlt
+        ({P: 0, F: 0, A: 3}, {P, F, A}, (True, True, True)),  # Aufgaben zählt nicht
+        ({P: 0, F: 1}, {P, F}, (True, True, False)),
+        ({P: 0, A: 0}, {P, A}, (True, True, True)),  # ohne Freigaberecht
+        ({P: 2, A: 0}, {P, A}, (True, True, False)),
+    ],
+)
+def test_andere_gesellschaft_erreichbar_und_nichts_offen(zahlen, erlaubt, erwartet):
+    """Prüfung B, B2 und B4: erreichbar mit mindestens einer Zahl der Zeile (Prüfen,
+    Freigaben), die die Rechte zeigen; „nichts offen“ nur, wenn jede davon da und 0
+    ist."""
+    from types import SimpleNamespace
+
+    from accounti.api.geruest import AndereGesellschaft
+
+    g = SimpleNamespace(kuerzel="b", name="Beta Rahmen KG")
+    x = AndereGesellschaft(g, zahlen, frozenset(erlaubt))  # type: ignore[arg-type]
+    assert (x.erreichbar, x.vollstaendig, x.nichts_offen) == erwartet
 
 
 def test_zaehler_anderer_gesellschaft_mit_eigenen_einstellungen(welt):
