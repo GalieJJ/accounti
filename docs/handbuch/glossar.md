@@ -10,6 +10,10 @@ nennen, wonach accounti sich richtet; sie ersetzen keine Steuerberatung.
 
 ## A
 
+**Abgabe im BZSt-Portal** — Stand einer Zusammenfassenden Meldung oder OSS-Meldung in der
+Fristenliste: accounti gibt diese Meldungen nicht selbst ab, sie gehen über das Portal des
+Bundeszentralamts für Steuern ([Kapitel 8](08-steuern.md#fristenliste-mit-stand)).
+
 **Abgrenzung (ARAP/PRAP)** — Rechnungsabgrenzungsposten bei Bilanzierung (§ 250 HGB, § 5
 Abs. 5 EStG): Eine Ausgabe (aktiv, ARAP) oder Einnahme (passiv, PRAP) vor dem Stichtag, die
 Aufwand bzw. Ertrag nach dem Stichtag ist, z. B. eine Versicherung für November bis Oktober.
@@ -286,6 +290,14 @@ Auftraggeber, einer Kontrolle des Zahlungsverkehrs oder am [Vier-Augen-Prinzip](
 Steuermeldungen (`elster.vier_augen`); die CLI zeigt sie an („Meldepflichtige Änderung: …“),
 eine Benachrichtigung aller Verwalter und Freigeber ist **geplant** (P5).
 
+**Meldestand** — wie weit eine Steuermeldung eines Zeitraums ist: offen, vorbereitet,
+„1 von 2 Freigaben“, freigegeben, übermittelt, berichtigt oder „Abgabe im BZSt-Portal“
+(`accounti fristen --monate`, `/steuern/fristen`; im Browser: „Stand“).
+
+**Meldeweg über accounti** — ab dem ersten Zeitraum, für den eine Meldeart über accounti
+läuft (erste echte Übermittlung bzw. erste Freigabe), zählt accounti ihre Fristen als
+überfällig; frühere Zeiträume gab der Betrieb anders ab.
+
 **MT940** — älteres SWIFT-Format für Kontoauszüge, von vielen Banken noch angeboten;
 accounti liest es und erzeugt es für den DATEV-Export der Kontoauszüge.
 
@@ -449,6 +461,10 @@ Dauerfristantrag, zwei Freigaben derselben Werte (`elster.vier_augen`,
 [Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)) — schaltbar; aktiv lässt es
 sich über einen [Antrag](#a) mit zweiter Person abschalten. Schaltet die Datenbank-Version
 den Schalter für Steuermeldungen ein, kann eine Konfigurationsdatei ihn nicht abschalten.
+
+**„1 von 2 Freigaben“** — Stand einer Voranmeldung unter dem [Vier-Augen-Prinzip](#v):
+eine Person hat die Werte freigegeben, eine zweite fehlt; die Freigabeseite nennt, wer schon
+freigab.
 
 **Vorschlag** — Kontierung, die accounti selbst gefunden hat, mit Sicherheit und
 Begründung (aus Beleg, Kontakt, Regel oder KI); wird erst mit der [Freigabe](#f) endgültig.

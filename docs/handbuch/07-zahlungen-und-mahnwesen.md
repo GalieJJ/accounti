@@ -22,8 +22,9 @@ Grundlage sind die offenen Posten aus [Kapitel 6](06-rechnungen-kontakte-opos.md
 | Mahnlauf, Mahnschreiben, Versand, Mahnsperre | `accounti mahnwesen …` | — |
 | Kassenbuch | `accounti kasse …` | — |
 
-**Geplant** (Baustein 10c, P2): Freigaben „unterwegs“ mit Karten, die vor der Freigabe die
-Zahlungen zeigen, und die Übersichtskarte „Zahlungen“ (fällige Verbindlichkeiten, auslaufendes
+**Im Browser** (Baustein 10c, P2): Freigaben „unterwegs“ mit Karten, die vor der Freigabe die
+Zahlungen zeigen ([Kapitel 11](11-weboberflaeche.md#zahlungslauf)). **Geplant:** die
+Übersichtskarte „Zahlungen“ (fällige Verbindlichkeiten, auslaufendes
 Skonto; erscheint erst mit 10b-2). Zahlungsvorschlag und Mahnwesen bleiben laut
 [Bauplan](../bauplan.md) vorerst CLI.
 

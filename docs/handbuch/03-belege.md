@@ -506,7 +506,7 @@ Erfassung unbedenklich; danach wird es Zeit nachzufordern.
 
 **Wo:** CLI. Die Aufgaben erscheinen auch in der Tagesübersicht per E-Mail oder Webhook
 (`aufgaben erinnern`, [Kapitel 5](05-pruefen-und-freigeben.md#zurückstellen-rückfragen-und-aufgaben)).
-Eine Aufgabenliste im Browser ist **geplant** (P2).
+Im Browser stehen die Aufgaben unter `/aufgaben` ([Kapitel 11](11-weboberflaeche.md#aufgaben)).
 
 1. Fehlende Belege als Aufgaben anlegen — für einen Monat oder alles:
 

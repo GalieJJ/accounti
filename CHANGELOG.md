@@ -8,6 +8,23 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Hinzugefügt
 
+- **Übersicht, Fristen, Aufgaben und Freigaben unterwegs im Browser** (Baustein 10c, Paket
+  P2): `/` zeigt „Heute zu tun“ als Karten nach Dringlichkeit (Steuerfristen, Freigaben,
+  Prüfen, Aufgaben, Bank, Einrichtung & Betrieb, „In anderen Gesellschaften“, Erledigt-Zeile
+  mit nächster Steuerfrist, „Alles erledigt“), gleich `accounti uebersicht`. Neu
+  `/steuern/fristen` (Fristenliste mit Meldestand), `/aufgaben` mit Filtern und
+  `/aufgaben/<nr>` mit Verlauf, Erledigen, „Mir zuweisen“ und Kommentieren (gleich `accounti
+  aufgaben liste --filter … --json` und den Befehlen der CLI). `/freigaben` zeigt Läufe und
+  Voranmeldungen als Karten mit Kennziffern, Zahllast, Befunden und „1 von 2 Freigaben“,
+  „Anderer Zeitraum …“ (24 Monate) und „Freigegeben, noch nicht übermittelt“. Die
+  Navigation zählt bei Freigaben auch die Voranmeldungen, die auf Freigabe warten. Hilfe und
+  Englisch für alle neuen Seiten.
+- **CLI:** `accounti fristen --monate N [--ab JJJJ-MM-TT] [--json]` (Fristen mit Stand und
+  überfälligen), `accounti aufgaben liste --filter … --person … --json`, `accounti ustva
+  freigeben --gesehen <werte_hash>` (gibt nur die geprüften Werte frei), `accounti ustva
+  --stichtag JJJJ-MM-TT` (nur lesend), `accounti uebersicht`. Neues Feld
+  `elster.zm_zeitraum` (`monat`/`quartal`) für die ZM-Fristen.
+
 - **Vier-Augen-Prinzip für Steuermeldungen** (Baustein 10c, Paket P4c; `elster.vier_augen`,
   Standard aus): USt-Voranmeldung und Dauerfristantrag brauchen dann zwei Freigaben derselben
   Werte von zwei verschiedenen Personen mit dem Recht „Steuermeldungen freigeben“
@@ -535,6 +552,15 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
   an der Abrechnung; die Befunde des Abgleichs nennen den Befehl mit der Umsatz-ID
 
 ### Geändert
+
+- **USt-VA-Freigabe im Browser** (Paket P2, D8): Der Browser zeigt die Warnungen und
+  Hinweise der Prüfregeln wie die CLI und speichert sie mit der Freigabe; er sperrt nicht
+  strenger als die CLI. Das Formular verlangt den Werte-Hash der gesehenen Karte
+  (`werte_hash`); weichen die Werte ab, lehnt accounti mit 409 ab, ohne den Code zu
+  verbrauchen.
+- **Zähler der Navigation** liefern Teilergebnisse: Läuft die Frist ab oder scheitert ein
+  Zähler, fehlt nur seine Zahl (`zaehle`, D14). Der Freigaben-Zähler liest die
+  Einstellungen der jeweiligen Gesellschaft.
 
 - **Eine erfolgreiche Abgabe verbraucht alle Freigaben derselben Werte bis zur genutzten**
   (USt-VA und Dauerfristantrag, P4c, D19) — auch ohne `elster.vier_augen`: Eine ältere, doppelte

@@ -2157,7 +2157,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 18 — Doku
 
-- [ ] **Handbuch** (`docs/handbuch/`):
+- [x] **Handbuch** (`docs/handbuch/`):
   - `11-weboberflaeche.md`:
     - neue Abschnitte „Übersicht“, „Steuern: Fristen“, „Aufgaben“ nach „Aufbau und Navigation“
       (:69);
@@ -2170,21 +2170,21 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     (D12).
   - `glossar.md`: „Meldestand“, „1 von 2 Freigaben“, „Abgabe im BZSt-Portal“, „Meldeweg über
     accounti“.
-- [ ] **`CHANGELOG.md`** (Abschnitt „Unreleased“):
+- [x] **`CHANGELOG.md`** (Abschnitt „Unreleased“):
   - neue Seiten und CLI-Optionen (`ustva --stichtag` nur lesend);
   - die Verhaltensänderung aus D8, berichtigt (T3): Der Browser zeigt die Warnungen und
     Hinweise der Prüfregeln wie die CLI und speichert sie mit der Freigabe; er sperrt nicht
     strenger;
   - `werte_hash` Pflicht im Formular;
   - `zaehle` liefert Teilergebnisse (D14).
-- [ ] **`docs/betrieb.md`:** neues Feld `elster.zm_zeitraum`; Lasttest-Schalter
+- [x] **`docs/betrieb.md`:** neues Feld `elster.zm_zeitraum`; Lasttest-Schalter
   `ACCOUNTI_TEST_LAST`; der Freigaben-Zähler liest Einstellungen je Gesellschaft (D14).
   - **Zeitzone** (F24, B24): Der Server rechnet „heute“ und die Begrüßung in der Ortszeit des
     Prozesses. Im Container ohne `TZ` ist das UTC; zwischen 0 und 2 Uhr deutscher Zeit gilt
     dann noch der Vortag. Hinweis: `TZ=Europe/Berlin` in der Umgebung setzen (das Image muss
     `tzdata` enthalten). Eine Änderung an Dockerfile oder Compose gehört nicht zu P2 (Q27).
-- [ ] **README/Bauplan:** Stand P2.
-- [ ] **Spec-Nachtrag** (Text für den Orchestrator, im PR):
+- [x] **README/Bauplan:** Stand P2.
+- [x] **Spec-Nachtrag** (Text für den Orchestrator, im PR):
   - A126 „Karten in allen Breiten“ (D22);
   - A10 Rechte (D12);
   - A20 Signatur (D1);
@@ -2196,7 +2196,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     „Alles erledigt“ (D6a, F1);
   - A13 Ende des Jahresabschluss-Hinweises (D20, F12);
   - A13 Startseite ohne lesbare Einstellungen (D21a, T9).
-- [ ] *Test* `tests/test_spec_rueckverfolgung.py` und die Doku-Tests (`test_doku_*`) grün.
+- [x] *Test* `tests/test_spec_rueckverfolgung.py` und die Doku-Tests (`test_doku_*`) grün.
   Commit „Oberfläche P2: Doku“.
 
 ### Schritt 19 — Abschluss: Prüfläufe und gegnerische Prüfung
@@ -3894,6 +3894,70 @@ Datei danach gleich, per SHA-256 geprüft).
   `test_api_p2_querschnitt.py` +1; Nachbarn der Stilregeln und Vorlagen (14 Dateien) 492
   passed, danach (Paare, Kennzahl) 8 Dateien 276 passed und 69 passed. `ruff`, `mypy` ×3
   grün. Server und Browser beendet (eigene PIDs).
+
+### Schritt 18
+
+- **Gebaut:**
+  - Handbuch: `11-weboberflaeche.md` neue Abschnitte „Übersicht“, „Steuern: Fristen“,
+    „Aufgaben“ nach „Aufbau und Navigation“; Navigationstabelle mit Aufgaben und Steuern;
+    „Freigaben“ mit Karten, Zeitraumwahl, gesehenem Inhalt, „1 von 2“, „Werte geändert —
+    neu freigeben“; „Handy und Tablet“ mit Freigaben unterwegs; „Geplant“ ohne die P2-Zeile;
+    „Grenzen“ und „Häufige Fehler“ nachgeführt. `08-steuern.md`: „Fristenliste mit Stand“
+    (`fristen --monate/--ab/--json`, Meldestand, Meldeweg), „Freigeben mit gesehenem
+    Inhalt“ (`ustva freigeben --gesehen`, `werte_hash`, `ustva --stichtag`),
+    `elster.zm_zeitraum` in der Tabelle; die Sätze „geplant (P2)“ ersetzt.
+    `05-pruefen-und-freigeben.md`: `aufgaben liste --filter/--person/--json`, Rechte im
+    Browser (D12). `glossar.md`: „Abgabe im BZSt-Portal“, „Meldestand“, „Meldeweg über
+    accounti“, „1 von 2 Freigaben“. Dazu die „geplant (P2)“-Stellen in `01-einstieg.md`,
+    `03-belege.md`, `07-zahlungen-und-mahnwesen.md`.
+  - `CHANGELOG.md` (Unreleased): Hinzugefügt (Seiten, CLI-Optionen, `elster.zm_zeitraum`),
+    Geändert (USt-VA-Freigabe im Browser nach D8/T3 mit `werte_hash`, Teilergebnisse der
+    Zähler, D14).
+  - `docs/betrieb.md`: `TZ` und `ACCOUNTI_TEST_LAST` in der Tabelle der Umgebungsvariablen,
+    Absatz „Zeitzone“ (F24, B24) und „Lasttest“, neuer Abschnitt „Neu mit P2:
+    `elster.zm_zeitraum` und die Zähler der Navigation“ (D14).
+  - `README.md` (Feature-Liste) und `docs/bauplan.md`: Stand P2.
+- **Spec-Nachtrag** (Text für den Orchestrator, im PR):
+  1. **A126** „Karten in allen Breiten“: `/freigaben` zeigt Läufe und Voranmeldungen auf
+     jeder Breite als Karte (Zusammenfassung, Einzelheiten im Aufklapper, Codefeld, Knopf);
+     höchstens zwei Voranmeldungen mit Werten, weitere als Zeile mit `?zeitraum=` (D22).
+  2. **A10 Rechte der Aufgaben:** lesen alle Rollen; erledigen, „Mir zuweisen“ und
+     kommentieren jede Rolle außer `betrachter`; „Beleg fehlt“ erledigen nur mit `buchen`
+     oder `buchung_freigeben` und mit Begründung (D12).
+  3. **A20 Signatur:** `lade_uebersicht(s, rechte, heute, einstellungen, *, person, ziele,
+     system=None, jetzt=None)` — `person` für „an mich“, `ziele` für A16, `system` für Daten
+     der Systemdatenbank (D1).
+  4. **ZM/OSS-Stand:** accounti gibt ZM und OSS nicht ab; ihr Stand ist „Abgabe im
+     BZSt-Portal“, sie sind nur bis 7 Tage nach der Fälligkeit offen (D6, D6a).
+  5. **A127** „Aufgaben“ ist ein eigener Bereich nach „Freigaben“ (D11).
+  6. **A120 Untergrenze und Fenster:** Die Fristenliste beginnt beim früheren von Vorjahr
+     und erstem Zeitraum mit Meldegeschichte; überfällig sind alle Zeiträume ab dieser
+     Untergrenze (D6, F14).
+  7. **A120/A13 Meldeweg über accounti:** Stand, „überfällig“, Karte und Zähler erst ab
+     einer Freigabe oder echten Übermittlung der Meldeart; davor neutrale Liste mit
+     Meldezeile (D6b, F3).
+  8. **A13/A14 Fristen-Karte:** nur mit offenen Einträgen; sonst „nächste: …“ in der
+     Erledigt-Zeile bzw. bei „Alles erledigt“ (D6a, F1).
+  9. **A13 Jahresabschluss-Hinweis:** ab dem letzten Monat des Wirtschaftsjahres bis zur
+     Sperre des Jahres, längstens sechs Monate nach dessen Ende (D20, F12).
+  10. **A13 Startseite ohne lesbare Einstellungen:** Die betroffenen Karten entfallen, eine
+      Meldezeile nennt `accounti einstellungen pruefen`; alle anderen Seiten bleiben
+      fail-closed (D21a, T9).
+  11. **A19/AK13 (neu aus Schritt 16, W86):** `/freigaben` erreicht mit 50 000 Buchungen
+      das Ziel p95 ≤ 1 000 ms nicht (27 s); Engpass in Voranmeldung und Prüfregeln
+      (Baustein 6/7). Vorschlag: Ziel für `/freigaben` an eine Datenmenge binden oder die
+      Verbesserung in Baustein 7 einplanen (N2).
+- **Abweichungen:**
+  - W95 Die Plan-Liste nennt „Doku-Tests (`test_doku_*`)“; solche Dateien gibt es nicht.
+    Geprüft wurden `test_spec_rueckverfolgung.py` und alle Tests, die Handbuch, CHANGELOG,
+    Betrieb oder Bauplan lesen (`grep`): erst 214 passed (zwei Dateien), am Ende 302 passed (zwölf Dateien).
+  - W96 Über den Plan hinaus wurden die „geplant (P2)“-Sätze in `01-einstieg.md`,
+    `03-belege.md`, `05-…`, `07-…` und `08-steuern.md` nachgeführt — sie wären mit P2
+    falsch. Die Handbuch-Grenze nennt jetzt die Dauer von `/freigaben` bei sehr vielen
+    Buchungen (W86).
+- **Tests:** 12 Dateien (die Tests, die Handbuch, CHANGELOG, Betrieb, Bauplan oder README lesen,
+  dazu `test_i18n_katalog`): 302 passed. Commit
+  „Übersicht P2: Doku“.
 
 ---
 

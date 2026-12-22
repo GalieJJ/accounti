@@ -72,13 +72,13 @@ die persönlichen Einstellungen; weitere Seiten folgen mit Baustein 10c.
 | Vorschläge prüfen, freigeben, korrigieren | ja (`review`, `bestaetige`, `korrigiere`) | ja: Prüfen (`/pruefen`) |
 | Storno und Korrektur freigegebener Buchungen | ja | ja: Buchung (`/buchungen/<ID>`) |
 | Zahlungslauf und USt-VA freigeben | ja | ja: Freigaben (`/freigaben`) |
-| Übersicht der Kennzahlen | — | ja: Übersicht (`/`); „Heute zu tun“ geplant (P2) |
+| Übersicht „Heute zu tun“ | `accounti uebersicht` | ja: Übersicht (`/`) |
 | Gesellschaft wechseln | `-g` | ja: Gesellschaft (`/gesellschaft`) |
 | Sprache, Darstellung, Tastenkürzel | — | ja: Mein Konto (`/konto`) |
 | Konfiguration und Einstellungen | Datei `config/accounti.yaml` und `einstellungen …` | geplant (P5) |
 | Benutzer, Rollen, zweiter Faktor | ja (`benutzer …`) | geplant (P6) |
 | Einrichtungsassistent | — | geplant (P7) |
-| Steuern, Abschluss, DATEV, Mahnwesen | ja | — (Fristenliste geplant: P2; weitere Ansichten nur als Entwurf, [Kapitel 11](11-weboberflaeche.md#geplant)) |
+| Steuern, Abschluss, DATEV, Mahnwesen | ja | Fristenliste (`/steuern/fristen`); weitere Ansichten nur als Entwurf ([Kapitel 11](11-weboberflaeche.md#geplant)) |
 
 Die Web-Oberfläche beschreibt [Kapitel 11](11-weboberflaeche.md).
 

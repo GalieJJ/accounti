@@ -79,23 +79,74 @@ Abmelden, bei Passwortwechsel, Sperre, Rollenänderung und neuem zweitem Faktor.
 |---------|------|--------|--------------|
 | Übersicht | `/` | — | alle |
 | Prüfen | `/pruefen` | offene Vorschläge (ohne zurückgestellte) | alle |
-| Freigaben | `/freigaben` | Zahlungsläufe im Entwurf | Rollen mit Freigaberecht (Zahlung oder Steuer) |
+| Freigaben | `/freigaben` | Zahlungsläufe im Entwurf und Voranmeldungen, die auf Freigabe warten | Rollen mit Freigaberecht (Zahlung oder Steuer) |
+| Aufgaben | `/aufgaben` | offene Aufgaben an Sie | alle |
+| Steuern | `/steuern/fristen` | — | alle |
 
-Weitere Bereiche (Belege, Bank, Rechnungen, Steuern, Auswertungen, Einstellungen) sind
-**geplant** und erscheinen erst, wenn es ihre Seiten gibt ([Geplant](#geplant)). Ein
-Bereich, den die Rolle nicht öffnen darf, fehlt in der Navigation.
-
-**Übersicht** (`/`): offene Posten (Anzahl und Summe), Buchungen und Belege zur Prüfung,
-Zahlungsläufe im Entwurf und eine Liste der fälligen offenen Rechnungen. Die geplante
-Übersicht „Heute zu tun“ (P2) ersetzt diese Kennzahlen.
+Weitere Bereiche (Belege, Bank, Rechnungen, Auswertungen, Einstellungen) sind **geplant**
+und erscheinen erst, wenn es ihre Seiten gibt ([Geplant](#geplant)). Ein Bereich, den die
+Rolle nicht öffnen darf, fehlt in der Navigation.
 
 **Gesellschaft wechseln:** Bei mehr als einer Gesellschaft führt ihr Name in der Kopfleiste
 zu `/gesellschaft` (auf dem Handy unter „Mehr“). Der Wechsel schaltet alle Seiten um;
 Rollen gelten je Gesellschaft, eine Gesellschaft ohne Rolle erscheint nicht.
 
-**Hilfe** (`/hilfe`, je Bereich `/hilfe/<thema>`): Anleitung zu Übersicht, Prüfen,
+**Hilfe** (`/hilfe`, je Bereich `/hilfe/<thema>`): Anleitung zu Übersicht, Prüfen, Steuern, Aufgaben,
 Freigaben, Anmeldung und Mein Konto sowie eine Liste der Begriffe (Alltagswort ↔
 Fachbegriff). Die Hilfe ist auch ohne Anmeldung erreichbar und enthält keine Daten.
+
+## Übersicht
+
+**Wo:** Browser, `/` („Heute zu tun“). CLI: `accounti uebersicht` (dieselben Karten, mit
+`--json` maschinenlesbar).
+
+Die Übersicht zeigt nur, was zu tun ist — als **Karten**, die dringendste zuerst:
+überfällige Steuerfristen, Freigaben, Prüfen, Aufgaben, Bank, Einrichtung & Betrieb. Jede
+Karte sagt, was offen ist und wohin es geht; der Knopf bzw. Link unten führt zur Arbeit.
+Was erledigt ist, steht in einer Zeile „Erledigt: …“ mit der nächsten Steuerfrist. Ist
+nichts offen, steht dort „Alles erledigt“.
+
+- **Rolle:** Jede Karte erscheint nur, wenn Ihre Rolle die Arbeit darf (Freigaben nur mit
+  Freigaberecht, „Einrichtung & Betrieb“ nur für die Verwaltung).
+- **In anderen Gesellschaften:** je Gesellschaft mit Rolle die Zahlen der anderen
+  Gesellschaften; ein Klick auf eine Zahl wechselt dorthin. „nichts offen“, „Zahlen
+  unvollständig“ (eine Zahl kam nicht rechtzeitig) oder „nicht erreichbar“.
+- **Beträge verbergen:** „Mein Konto“ → „Beträge verbergen“ blendet Beträge der Übersicht
+  aus (z. B. am Empfang). Freitexte wie Aufgabentitel bleiben; `/freigaben` zeigt Beträge
+  immer, denn dort wird über sie entschieden.
+- **Jahresabschluss:** Nach dem Ende des Wirtschaftsjahres erinnert ein Prüfhinweis an den
+  Abschluss, bis er gebucht ist.
+- **Einstellungen:** Kann accounti die Einstellungen der Gesellschaft nicht lesen, zeigt
+  die Übersicht das in „Einrichtung & Betrieb“ statt der Karten, die sie brauchen.
+
+## Steuern: Fristen
+
+**Wo:** Browser, `/steuern/fristen` (alle Rollen). CLI: `accounti fristen --monate 12`
+(`--ab`, `--json`; [Kapitel 8](08-steuern.md#fristenliste)).
+
+Die Liste nennt je Meldung (Voranmeldung, Dauerfristverlängerung, Zusammenfassende Meldung,
+OSS) Zeitraum, Fälligkeit (mit Wochenenden und Feiertagen verschoben, § 108 Abs. 3 AO),
+Resttage und **Stand**: offen, vorbereitet, „1 von 2 Freigaben“, freigegeben, übermittelt,
+berichtigt oder „Abgabe im BZSt-Portal“ (ZM und OSS gibt accounti nicht selbst ab).
+Überfällig ist eine Frist erst ab dem Zeitraum, ab dem die Meldung über accounti läuft
+(**Meldeweg über accounti**, ab der ersten echten Übermittlung bzw. der ersten Freigabe).
+Die ZM erscheint, wenn `elster.zm_zeitraum` gesetzt ist.
+
+## Aufgaben
+
+**Wo:** Browser, `/aufgaben` und `/aufgaben/<nr>`. CLI: `accounti aufgaben liste --filter
+… --person … --json` ([Kapitel 5](05-pruefen-und-freigeben.md#zurückstellen-rückfragen-und-aufgaben)).
+
+- **Filter:** „An mich“, „An meine Rolle“ (Rollen aus `aufgaben.rollen`), „Unzugewiesen“,
+  „Alle“, „Überfällig“ — mit Zahl. Erledigte Aufgaben zeigt nur die CLI.
+- **Detail:** Art, Objekt (mit Link auf Buchung, Beleg oder Lauf), zuständig, fällig, Stand
+  und der Verlauf mit Kommentaren und Rückfragen.
+- **Aktionen:** „Erledigen“, „Mir zuweisen“, „Kommentieren“ — mit jeder Rolle außer
+  `betrachter`. „Beleg fehlt“ erledigt nur, wer buchen oder Buchungen freigeben darf, und
+  nur mit Begründung (Belegprinzip).
+
+Hat jemand die Aufgabe seit dem Öffnen geändert, lehnt accounti ab („Inzwischen geändert“,
+409) und ändert nichts; neu laden und erneut versuchen.
 
 ## Prüfen
 
@@ -209,9 +260,12 @@ Neubuchung (§ 146 Abs. 4 AO):
 Freigaben mit Außenwirkung verlangen zusätzlich zur Sitzung einen **frischen Einmalcode**
 (`auth.einmalcode_bestaetigung`, Standard `true`) — eine offene Sitzung allein genügt nicht.
 
+Jede Freigabe steht als **Karte**: Zusammenfassung oben, Einzelheiten zum Aufklappen,
+Codefeld und Knopf unten — auf dem Handy wie am Schreibtisch.
+
 ### Zahlungslauf
 
-1. Unter „Zahlungsläufe im Entwurf“ den Lauf prüfen: Ausführungsdatum, Anzahl, wer ihn
+1. Auf der Karte des Laufs prüfen: Ausführungsdatum, Anzahl, wer ihn
    angelegt hat, und jede Zahlung mit Empfänger, IBAN, Betrag und Verwendungszweck.
 2. Code aus der Authenticator-App eingeben, „Freigeben“.
 
@@ -223,11 +277,12 @@ Buchhaltung in der CLI an (`accounti zahlung vorschlag`, `accounti zahlung anleg
 
 ### Umsatzsteuer-Voranmeldung
 
-1. Die Werte vorher prüfen — heute in der CLI (`accounti ustva pruefen …`,
-   [Kapitel 8](08-steuern.md)).
-2. Im Abschnitt „Umsatzsteuer-Voranmeldung“ den **Zeitraum** eingeben: Monat (`2026-09`)
-   oder Quartal (`2026-Q3`).
-3. Code eingeben, „Werte freigeben“.
+1. Jede Voranmeldung, die auf Freigabe wartet, steht als Karte da; höchstens zwei mit
+   Kennziffern, Zahllast und Befunden, weitere als Zeile mit „Ansehen und freigeben“.
+   „Anderer Zeitraum …“ wählt einen der letzten 24 Monate.
+2. Werte und Befunde prüfen: Freigegeben wird **genau der gesehene Inhalt** (Werte-Hash im
+   Formular); ändern sich die Werte vor dem Absenden, lehnt accounti ab (409).
+3. Code eingeben, „Voranmeldung freigeben“.
 
 accounti prüft Zeitraum, Werte und Befunde, bevor es den Code verbraucht; ein fachlicher
 Fehler kostet keinen Code. Mit `elster.vier_augen: true` meldet die erste Freigabe „Erste
@@ -237,8 +292,11 @@ Datenbank-Version ein: „… das Vier-Augen-Prinzip (Datenbank-Version, die Kon
 es nur einschalten) verlangt eine zweite Person.“); eine zweite Person gibt dieselben Werte
 mit ihrem eigenen Code frei, dieselbe Person ein zweites Mal wird
 abgewiesen ([Kapitel 8](08-steuern.md#vier-augen-prinzip-für-steuermeldungen)). Die
-Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Die Anzeige der Werte und des
-Stands „1 von 2 Freigaben“ auf der Freigabeseite ist **geplant** (P2).
+Übermittlung an ELSTER bleibt ein eigener Schritt in der CLI. Mit Vier-Augen-Prinzip zeigt
+die Karte den Stand „1 von 2 Freigaben“ und wer schon freigab. Ändern sich die Werte nach
+einer Freigabe, steht sie unter „Freigegeben, noch nicht übermittelt“ mit „Werte geändert —
+neu freigeben“. Die Dauerfristverlängerung zeigt die Seite nur an; freigegeben wird sie in
+der CLI (`accounti ustva dauerfrist`).
 
 ## Mein Konto: Sprache und Darstellung
 
@@ -270,8 +328,10 @@ Die Oberfläche passt sich der Bildschirmbreite an:
   Abmelden.
 
 Tabellen werden auf schmalen Bildschirmen zu Karten; Tastenkürzel spielen dort keine Rolle.
-Auf dem Handy taugt die Oberfläche heute für Freigaben unterwegs und einzelne
-Prüfentscheidungen; der Beleg öffnet sich über „Beleg in neuem Tab öffnen“. Eine eigene
+**Freigaben unterwegs:** Auf dem Handy liegen Zusammenfassung, Codefeld und Knopf der ersten
+Karte im ersten Bild; Knöpfe und Links unten auf Karten sind so breit wie die Karte und
+mindestens 44 px hoch. Auf dem Handy taugt die Oberfläche für Freigaben unterwegs, Aufgaben
+und einzelne Prüfentscheidungen; der Beleg öffnet sich über „Beleg in neuem Tab öffnen“. Eine eigene
 Belegvorschau für das Handy mit „PDF öffnen“ und Reitern Vorschlag/Beleg ist **geplant** (P3).
 
 ## Für Betreiber: Musterseite
@@ -291,7 +351,6 @@ Die folgenden Ansichten sind in Baustein 10c ([Spec](../specs/2026-10-26-oberfla
 
 | Paket | Ansicht | Zeichenfläche der Leinwand |
 |-------|---------|----------------------------|
-| P2 | Übersicht „Heute zu tun“ mit Fristen, Aufgaben, Kennzahlen, „In anderen Gesellschaften“; `/aufgaben`; `/steuern/fristen`; Freigaben unterwegs mit Werten vor der Freigabe | `Main`, `Handy-Uebersicht`, `Handy-Freigaben` |
 | P3 | Neue Prüfschlange: Ein-Klick-Freigabe, Gruppen gleicher Vorschläge, Massenfreigabe, Kontovorschläge und -suche, „Später klären“ mit Personenwahl, Belegvorschau auf dem Handy, Belege hochladen und Belegliste | `Pruefen-Liste`, `Pruefen-Arbeitsflaeche`, `Handy-Pruefen` |
 | P5 (Fachkern P4) | Einstellungen im Browser unter `/einstellungen`: Firma & Steuern, Bank & Zahlungen, Benutzer & Rollen, Belege & Anbindungen, Gesellschaften, Betrieb mit Sicherungsprotokoll; Änderungen mit Bestätigung durch eine zweite Person | `Einstellungen-Firma` |
 | P6 | Benutzerverwaltung: Einladung, Rollen, Sperren, API-Token, Anmeldeprotokoll, zweiter Faktor mit QR-Code | — |
@@ -299,7 +358,7 @@ Die folgenden Ansichten sind in Baustein 10c ([Spec](../specs/2026-10-26-oberfla
 | 10b Teil 2 | Auswertungen: BWA mit Vorjahr, Summen- und Saldenliste, Kontenblätter mit Absprung zum Beleg, OPOS-Auswertungen, CSV und PDF | — |
 | P8–P16 (Entwurf, noch nicht freigegeben) | Bankumsätze, Belege mit paperless-ngx, Buchungen/Journal, Rechnungen, Kontakte, Anlagen; Bank und Belege auf dem Handy | `Bank-Umsaetze`, `Belege-paperless`, `Buchungen`, `Rechnungen`, `Kontakt-Detail`, `Anlagen`, `Handy-Bank`, `Handy-Belege` |
 
-Bis dahin laufen Belegliste, Bank, Rechnungen, offene Posten, Zahlungsvorschlag, Aufgaben,
+Bis dahin laufen Belegliste, Bank, Rechnungen, offene Posten, Zahlungsvorschlag,
 Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
 
 ## Grenzen
@@ -308,7 +367,10 @@ Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
   [Kapitel 3](03-belege.md)).
 - Keine Massenfreigabe; jeder Vorschlag wird einzeln entschieden.
 - Keine Einrichtung, keine Benutzerverwaltung, keine Läufe, keine Auswertungen im Browser.
-- Die Voranmeldung zeigt vor der Freigabe im Browser keine Werte.
+- Zahlungsläufe anlegen, Aufgaben anlegen, erledigte Aufgaben ansehen, die
+  Dauerfristverlängerung freigeben und Meldungen übermitteln geht nur in der CLI.
+- Mit sehr vielen Buchungen (Zehntausende) dauert `/freigaben` lange, denn die
+  Voranmeldung rechnet samt Prüfregeln über alle Buchungen.
 - Der Browser prüft nicht, zu welcher Systemdatenbank eine Gesellschaft gehört; das legt
   der Betreiber beim Start von `accounti serve` fest ([Betrieb](../betrieb.md#benutzer-rollen-anmeldung)).
 
@@ -325,6 +387,9 @@ Prüfbefunde, Periodenabschluss, Auswertungen und Einstellungen über die CLI.
 | Hinter dem Proxy klappt die Anmeldung nicht | `server.vertrauenswuerdige_proxies` nennt die Adresse des Proxys nicht — dann gelten dessen `X-Forwarded-*`-Angaben nicht ([Betrieb › Reverse-Proxy](../betrieb.md#reverse-proxy-mit-tls)). |
 | „Diese Buchung ist nicht mehr in der Prüfung“ | Schon entschieden; Korrektur nur noch per Storno auf der Buchungsseite. |
 | Freigabe abgelehnt, Lauf neu angezeigt (409) | Der Zahlungslauf hat sich nach dem Öffnen geändert; neu prüfen und erneut freigeben. |
+| „Werte geändert — neu freigeben“ | Nach der Freigabe kam eine Buchung im Zeitraum hinzu; die Voranmeldung mit den neuen Werten erneut freigeben. |
+| „Inzwischen geändert“ bei einer Aufgabe (409) | Jemand hat die Aufgabe seit dem Öffnen geändert; neu laden. |
+| Steuerfrist ohne „überfällig“ | Vor dem Meldeweg über accounti (erste Übermittlung bzw. Freigabe) zählt accounti keine Frist als überfällig. |
 | „Freigaben“ fehlt in der Navigation | Die Rolle hat kein Freigaberecht; lesen geht über `/freigaben`. |
 | Tasten wirken nicht | Fokus steht in einem Eingabefeld (`Esc`), oder Tastenkürzel sind unter „Mein Konto“ ausgeschaltet. |
 | Gesellschaft fehlt im Wechsler | Keine Rolle in dieser Gesellschaft ([Kapitel 2](02-einrichtung.md#mehrere-gesellschaften)). |
