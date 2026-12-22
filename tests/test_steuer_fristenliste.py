@@ -153,6 +153,30 @@ def test_fristwerte_ueberschreiben_alle_jahre(tmp_path):
         fristwerte(datei, [2026], bundesland="XX")
 
 
+@pytest.mark.parametrize(
+    "festlegung",
+    ["einstellungen:\n  quelle: datei\n", "einstellungen:\n  festgelegt: [elster]\n"],
+)
+def test_fristwerte_wirksamer_schalter(tmp_path, s, festlegung):
+    """T1, F4 (Prüfung A, F1): ``vier_augen`` ist der wirksame Schalter — die Datei legt
+    ``elster`` fest und sagt aus, die jüngste Datenbank-Version sagt an. Eine Freigabe
+    ohne Vermerk zählt dann nicht: „vorbereitet“, nicht „freigegeben“."""
+    from accounti.einstellungen.leser import Schnappschuss, Zeile, mit_schnappschuss
+
+    datei = tmp_path / "accounti.yaml"
+    datei.write_text("elster:\n  vier_augen: false\n" + festlegung, encoding="utf-8")
+    assert fristwerte(datei, [2026]).vier_augen is False
+    zeile = Zeile("elster", 1, "h", {"vier_augen": True}, None, "chef", None)
+    heute = date(2026, 11, 20)
+    with mit_schnappschuss(Schnappschuss(versionen={"elster": zeile})):
+        w = fristwerte(datei, jahre_im_fenster(heute, 12))
+    assert w.vier_augen is True
+    frei(s, "2026-10", "anna")
+    eintrag = ustva(fristenliste(s, heute, w))["2026-10"]
+    assert eintrag.stand is Meldestand.VORBEREITET
+    assert eintrag in bereite_meldungen([eintrag])
+
+
 def test_fehlendes_jahr_ist_ein_fehler(s):
     w = Fristwerte(
         {2026: "monat"}, {2026: False}, {2026: frozenset()}, None, None, False

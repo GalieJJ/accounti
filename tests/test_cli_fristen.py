@@ -233,6 +233,43 @@ def test_ab_ungueltig_ist_fehler(umgebung):
     assert "JJJJ-MM-TT" in ausgabe
 
 
+def test_wirksamer_schalter_aus_der_datenbank(umgebung, tmp_path, monkeypatch):
+    """T1, F4 (Prüfung A, F1): ``elster.vier_augen`` als Version in der Datenbank; eine
+    eigene Konfiguration legt ``elster`` fest und sagt aus. Eine Freigabe ohne Vermerk
+    trägt dann nicht — „vorbereitet“ wie in Freigabe und Abgabe."""
+    for name in ("ACCOUNTI_DB", "ACCOUNTI_GESELLSCHAFT", "ACCOUNTI_SYSTEM_DB"):
+        monkeypatch.delenv(name, raising=False)
+    url, konfig, s = umgebung
+    frei(s, "2026-10", "anna")
+    s.commit()
+    eigen = tmp_path / "eigen.yaml"
+    eigen.write_text(
+        "elster:\n  voranmeldungszeitraum: monat\n  vier_augen: false\n"
+        "einstellungen:\n  quelle: datei\n",
+        encoding="utf-8",
+    )
+
+    def stand(datei):
+        r = runner.invoke(
+            app,
+            ["fristen", "--ab", "2026-11-20", "--json"]
+            + ["--db", url, "--config", str(datei)],
+        )
+        assert r.exit_code == 0, r.output
+        (oktober,) = [d for d in json.loads(r.output) if d["zeitraum"] == "2026-10"]
+        return oktober["stand"]
+
+    assert stand(eigen) == "freigegeben"  # ohne Version: der Schalter ist aus
+    r = runner.invoke(
+        app,
+        ["einstellungen", "setzen", "elster.vier_augen", "true", "--grund", "K"]
+        + ["--db", url, "--config", str(konfig)],
+    )
+    assert r.exit_code == 0, r.output
+    assert stand(eigen) == "vorbereitet"
+    assert stand(konfig) == "vorbereitet"
+
+
 def test_json_nennt_meldeweg(umgebung):
     """D6b: Ohne Geschichte keine überfälligen, ``meldeweg`` false — mit Hinweis im
     Textmodus."""
