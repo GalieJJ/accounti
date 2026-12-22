@@ -73,6 +73,16 @@ GLEICHLAUF: dict[tuple[str, str], str | Bestand | Ausnahme] = {
     ("POST", "/buchungen/{buchung_id:uuid}/stornieren"): (
         "tests/test_akzeptanz_web.py::test_akzeptanz_1_freigegebene_buchung_per_storno"
     ),
+    # Baustein 10c P2, Schritt 11 (AK62)
+    ("POST", "/aufgaben/{nr}/erledigen"): (
+        "tests/test_api_aufgaben.py::test_ak62_erledigen_wie_cli"
+    ),
+    ("POST", "/aufgaben/{nr}/zuweisen"): (
+        "tests/test_api_aufgaben.py::test_ak62_mir_zuweisen_wie_cli"
+    ),
+    ("POST", "/aufgaben/{nr}/kommentieren"): (
+        "tests/test_api_aufgaben.py::test_ak62_kommentieren_wie_cli"
+    ),
 }
 
 BESTAND = "Bestand"  # GET-Seite aus 10a/10b: ganze Seite auch mit HX-Request
@@ -130,6 +140,19 @@ HTMX_FORMEN: dict[tuple[str, str], tuple[str, str]] = {
     # Baustein 10c P2
     ("GET", "/steuern/fristen"): ("fragment", "neue Seite: Block inhalt"),
     ("GET", "/aufgaben"): ("fragment", "neue Seite: Block inhalt"),
+    ("GET", "/aufgaben/{nr}"): ("fragment", "neue Seite: Block inhalt"),
+    ("POST", "/aufgaben/{nr}/erledigen"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
+    ("POST", "/aufgaben/{nr}/zuweisen"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
+    ("POST", "/aufgaben/{nr}/kommentieren"): (
+        "fragment",
+        "Detail der Aufgabe; ohne htmx 303",
+    ),
 }
 
 

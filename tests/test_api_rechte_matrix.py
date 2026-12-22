@@ -69,6 +69,11 @@ SEITEN: dict[tuple[str, str], object] = {
     # Baustein 10c P2 (Schritt 9): Steuern und Aufgaben
     ("GET", "/steuern/fristen"): Recht.LESEN,
     ("GET", "/aufgaben"): Recht.LESEN,
+    # Schritt 11: Detail und Aktionen der Aufgaben — jede Rolle außer betrachter (D12)
+    ("GET", "/aufgaben/{nr}"): Recht.LESEN,
+    ("POST", "/aufgaben/{nr}/erledigen"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
+    ("POST", "/aufgaben/{nr}/zuweisen"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
+    ("POST", "/aufgaben/{nr}/kommentieren"): EinesVon(frozenset(Recht) - {Recht.LESEN}),
 }
 # Endpunkte mit frischem Einmalcode — nur für sie zieht ``anfrage()`` einen der zehn
 # Wiederherstellungscodes der Person (sonst gingen sie bei vielen Endpunkten aus)
@@ -155,6 +160,18 @@ def stand_in(welt, buchung_id: str) -> str:  # noqa: ANN001
     return wert
 
 
+def aufgabe_version(welt) -> int:
+    """Version der Aufgabe Nr. 1 — die erste erlaubte Anfrage schreibt wirklich und
+    scheitert nicht schon an der Version (Plan P2, Schritt 11)."""
+    from accounti.db.repo_aufgaben import lade_aufgabe
+
+    engine, fabrik = session_factory(welt.umgebung.db["a"])
+    with fabrik() as s:
+        version = lade_aufgabe(s, 1).version
+    engine.dispose()
+    return version
+
+
 def laufstatus(welt) -> str:
     engine, fabrik = session_factory(welt.umgebung.db["a"])
     with fabrik() as s:
@@ -203,6 +220,8 @@ def anfrage(welt, client, rolle, methode, pfad, kopf=None):
         )
     if pfad.endswith("/deaktivieren"):
         daten["grund"] = "Prüfung der Rechte"
+    if pfad.startswith("/aufgaben/{nr}/"):
+        daten.update(text="Prüfung der Rechte", version=str(aufgabe_version(welt)))
     beleg = d["bild"] if "/seite/" in pfad else d["beleg"]
     pfad = (
         pfad.replace("{nr}", "1")

@@ -1813,7 +1813,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 11 — `/aufgaben` mit Filtern, Detail und Aktionen (A10, AK62)
 
-- [ ] *Tests* `tests/test_api_aufgaben.py` (neu; Aufgaben über die Fachfunktionen, Personen per
+- [x] *Tests* `tests/test_api_aufgaben.py` (neu; Aufgaben über die Fachfunktionen, Personen per
   `webwelt`, `aufgaben.rollen` in der Konfiguration):
   - `::test_ak62_filter_gleich_cli[an-mich|an-meine-rolle|unzugewiesen|alle|ueberfaellig]` —
     Nummern aus dem HTML gleich `accounti aufgaben liste --filter F --person jan --stichtag …
@@ -1839,7 +1839,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_detail_verlauf_und_formulare_nur_mit_recht`
   - `::test_htmx_fragment_und_ohne_js_303` (A115, AK23-Muster)
   - `::test_stiller_link_freigaben_nur_mit_freigaberecht` (LA1)
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `api/seiten/aufgaben.py`: GET-Liste, GET-Detail, drei POSTs nach D11, D11b und D12.
   - Der Schreibweg läuft über `run_in_threadpool` mit `geprueft_als(a.benutzer.name)` (Muster
     `api/seiten/freigaben.py:228–233`).
@@ -1854,7 +1854,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     `/aufgaben/{nr}/…`. Aufgabe Nr. 1 gibt es seit Schritt 9 (T7). Die Matrix verlangt bei
     Recht weiter nur „nicht 401/403“. `version` kommt aus der Fachdatenbank, damit die erste
     erlaubte Anfrage wirklich schreibt und nicht schon an der Version scheitert.
-- [ ] Prüfblock mit `tests/test_api_aufgaben.py tests/test_api_rechte_matrix.py
+- [x] Prüfblock mit `tests/test_api_aufgaben.py tests/test_api_rechte_matrix.py
   tests/test_api_vollstaendigkeit.py tests/test_api_bestand_design.py tests/test_cli_aufgaben.py`;
   `mypy src/`. Commit „Oberfläche P2: Aufgabenliste im Browser“.
 
@@ -3237,6 +3237,88 @@ Mutationsnachweis (Mutation zurückgenommen, Datei danach gleich).
     mit `test_api_geruest`, `test_i18n_katalog`, `test_design_token`, `test_cli_fristen`:
     211 passed. Nachbarn `test_api_navigation`, `test_komponenten`, `test_api_rechte_matrix`,
     `test_i18n`: 103 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 11
+
+- **Gebaut:**
+  - `api/seiten/aufgaben.py`:
+    - `GET /aufgaben?filter=&art=`: `liste`/`zaehle_filter` für `a.benutzer.name` mit
+      `aufgaben.rollen` der Gesellschaft und `heute = dienste.uhr().date()`; je Eintrag das
+      Objekt aus `beschreibe` und die Tage bis zur Fälligkeit (`Eintrag`).
+    - `GET /aufgaben/{nr}`: Detail mit Objektlink (`objektlink`), Verlauf
+      (`lade_kommentare`), den Formularen je Recht und der Meldung aus `?erledigt=`.
+    - `POST /aufgaben/{nr}/erledigen|zuweisen|kommentieren` über `_aktion` in der
+      Reihenfolge von D11b: Recht (403, `verweigert` mit allen Rechten außer `LESEN`),
+      `ascii_zahl` (404), `lade_aufgabe` (404), `version` (409 „Inzwischen geändert“),
+      Vorbedingung (403/409/422), dann die Fachfunktion in `im_namen(a)` mit `jetzt` der
+      Uhr; ein übriger `AufgabenError` → 409 (aus `AufgabeVeraltetError` wieder
+      „Inzwischen geändert“). Mit htmx das Detail als Fragment, sonst 303 auf
+      `/aufgaben/{nr}?erledigt=…`.
+    - `ART_TEXT` (sechs Arten: die fünf Prüfläufe und `rueckfrage`), `STATUS_TEXT`,
+      `PRIORITAET_TEXT`, `VERLAUF_TEXT`, `FILTER_TEXT`, `LEER_TEXT`, `ERLEDIGT`.
+  - Vorlagen `aufgaben.html` (Seitenkopf mit Satz aus GD 3.3, stiller Link „Freigaben (n)“,
+    Filterpillen, Meldezeile der Art mit „Alle Arten“, Tabelle mit Zeilenkopf, Fußtext,
+    leer je Filter) und `aufgabe.html` (`#aufgabe`: Kopf „Nr. · Art“, h1, `angaben`,
+    Abschnitt „Bearbeiten“ mit „Mir zuweisen“ und „Erledigt …“ im `aufklapper`, Verlauf mit
+    Kommentarformular; Fehlerliste bei 422).
+  - `db/repo_zahlung.laufnummer(s, id)` für den Link auf einen Zahlungslauf.
+  - `i18n/en.yaml`: 43 Einträge; der Platzhaltertext aus Schritt 9 entfällt. Kein CSS
+    (38 249 Byte).
+  - Listen: `SEITEN` (GET `LESEN`, drei POSTs `EinesVon(≠ LESEN)`), `anfrage()` mit `text`
+    und `version` aus der Fachdatenbank (`aufgabe_version`), `GLEICHLAUF` (die drei
+    `test_ak62_…_wie_cli`), `HTMX_FORMEN` (GET-Detail „neue Seite“, POSTs „Detail der
+    Aufgabe; ohne htmx 303“), `UMGESTELLT` `/aufgaben/{nr}`, `LEERE_LISTEN["/aufgaben"]`,
+    dazu `FEHLERFAELLE["/aufgaben/{nr}"]` (422 mit Fehlerliste und `aria-invalid`).
+- **Abweichungen:**
+  - W42 (D12, T18) Der Plan nennt für `::test_beleg_fehlt_erledigen_nur_mit_buchen` die
+    Rolle `freigeber` als die mit 403. Sie hat aber `buchung_freigeben`
+    (`models/auth.py:70–76`) und darf nach D12 „Beleg fehlt“ erledigen. Der Test nimmt den
+    `verwalter` (ohne `buchen` und `buchung_freigeben`); der Freigeber und der Buchhalter
+    erledigen. Die 403-Seite nennt `buchhalter` und `freigeber`.
+  - W43 (D11b) Innerhalb der Vorbedingungen steht das Recht des Belegprinzips (403) vorn,
+    vor „nicht aktiv“ und der Begründung: Wer nicht darf, erfährt nichts über den Inhalt.
+    „Nicht aktiv → 409“ gilt für Erledigen und Zuweisen; Kommentieren bleibt an einer
+    erledigten Aufgabe möglich wie in der CLI (`kommentiere` prüft keinen Status, AK62).
+    Das Detail einer erledigten Aufgabe zeigt darum nur das Kommentarformular. Die Version
+    prüfen alle drei Aktionen (D11b 4).
+  - W44 (A108, AK53) Die 422 ist keine Fehlerseite, sondern das Detail mit Fehlerliste, dem
+    Feld mit `aria-invalid` und offenem „Erledigt …“ (wie die Arbeitsfläche); die Eingabe
+    bleibt. 409 und 403 bleiben Fehlerseiten bzw. -fragmente.
+  - W45 (LA1, D14) Der stille Link nimmt den Eintrag „Freigaben“ der Navigation aus
+    `geruest.bereiche`: dasselbe Recht wie die Navigation und ihre Zahl (D14: Läufe plus
+    bereite USt-VA), ohne zweite Zählung; fehlt die Zahl (Fragment ohne Zähler, Zähler zu
+    langsam), steht „Freigaben“ ohne Zahl.
+  - W46 (A115) Die Formulare tauschen `#aufgabe` (`hx-swap="outerHTML"`), nicht `#inhalt`:
+    Brotkrumen, `#status` und `#netzhinweis` stehen in `main#inhalt` außerhalb des Blocks
+    und gingen beim Tausch des Inhalts verloren.
+  - W47 (D11) Objektlinks: Für den Zahlungslauf braucht der Link die Nummer
+    (`repo_zahlung.laufnummer`); die Anker `#lauf-{nr}` bringt Schritt 13. Buchung und
+    Beleg sind nur mit einer UUID verlinkt (sonst Text, kein toter Link).
+  - W48 (D28-Grenze) Titel, `beschreibe()` und die Ereignisse im Verlauf („angelegt von
+    system; zuständig: @buchhaltung“, „erledigt von jan“) bleiben deutsch wie in der CLI;
+    die Seite übersetzt Arten, Stand, Filter, Beschriftungen und Meldungen. „Zuständig“
+    zeigt „Rolle buchhaltung“ bzw. „unzugewiesen“ (A10) statt `@buchhaltung`/„gemeinsam“
+    der CLI.
+  - W49 Ein unbekannter Wert von `?filter=` gilt als „alle“ (kein 4xx, wie `?ansicht=` in
+    `/pruefen`); `?art=` ist frei, eine unbekannte Art ergibt die leere Liste mit
+    Meldezeile und „Alle Arten“.
+  - W50 „Mir zuweisen“ fehlt, wenn die Aufgabe schon der Person gehört (keine Wirkung);
+    den Abschnitt „Bearbeiten“ gibt es nur mit Zuweisen oder Erledigen.
+- **Tests:**
+  - `test_api_aufgaben.py` (30, neu): die 19 aus dem Plan (Filter fünfmal, leer je Filter
+    fünfmal) und `::test_ohne_filter_alle`, `::test_zeilen_mit_art_objekt_zustaendig_faellig_stand`,
+    `::test_englisch_ohne_deutsche_texte_der_oberflaeche`. Rot vor der Umsetzung: 28 failed
+    im Verhalten (404, keine Tabelle, Platzhalter); grün schon vorher
+    `::test_leer_je_filter[alle]` (Platzhalter aus Schritt 9) und
+    `::test_nr_nicht_ascii_oder_zu_gross_404` (ohne Route) — Mutationsbeweis: `_nummer`
+    ohne `ascii_zahl` (`int(nr)`) ergibt 500 für `/aufgaben/abc`, der Test wird rot.
+  - Prüfblock `test_api_rechte_matrix`, `test_api_vollstaendigkeit`,
+    `test_api_bestand_design`: 142 passed (vor den Listen rot: Matrix, Gleichlauf,
+    htmx-Formen, Browserprobe). Nachbarn `test_api_aufgaben`, `test_cli_aufgaben`,
+    `test_i18n_katalog`, `test_api_navigation`, `test_uebersicht`, `test_cli_uebersicht`,
+    `test_aufgaben_liste`, `test_api_app`, `test_komponenten`, `test_api_geruest`:
+    251 passed.
   - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---

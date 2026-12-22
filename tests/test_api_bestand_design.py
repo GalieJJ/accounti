@@ -44,6 +44,7 @@ UMGESTELLT: list[str] = [
     # P2 (Schritt 9: Leerzustand; Inhalte in Schritt 10/11)
     "/steuern/fristen",
     "/aufgaben",
+    "/aufgaben/{nr}",  # Schritt 11
 ]
 
 # Seiten mit Codefeld (A109) und der Hauptaktion je Seite (AK49 I12): Text des Knopfs
@@ -60,6 +61,7 @@ LEERE_LISTEN = {
     "/freigaben": ["/freigaben"],
     "/pruefen": ["/pruefen", "/pruefen?ansicht=zurueckgestellt"],
     "/pruefen/regeln": ["/pruefen/regeln"],
+    "/aufgaben": ["/aufgaben", "/aufgaben?filter=an-mich"],
 }
 LEERE = {
     # leeres Element ohne Kinder in HTML
@@ -354,9 +356,23 @@ def _fehlerfall_buchung(tmp_path) -> tuple[str, str, list[str]]:  # noqa: ANN001
     return r.text, "grund-s", ['value="2026-10-02"']
 
 
+def _fehlerfall_aufgabe(tmp_path) -> tuple[str, str, list[str]]:  # noqa: ANN001
+    """„Beleg fehlt“ (Nr. 1) ohne Begründung erledigen → 422 mit Link auf
+    ``#erledigen-text`` (Plan P2, Schritt 11)."""
+    from tests.test_api_aufgaben import _personen, _post, _welt
+
+    with pytest.MonkeyPatch.context() as mp:
+        billige_hashes(mp)
+        w = _personen(_welt(tmp_path / "aufgaben"))
+        r = _post(w, w.angemeldet("jan"), 1, "erledigen", text="  ")
+    assert r.status_code == 422, r.text
+    return r.text, "erledigen-text", ['name="version" value="']
+
+
 FEHLERFAELLE = {
     "/pruefen/{buchung_id:uuid}": _fehlerfall_arbeitsflaeche,
     "/buchungen/{buchung_id:uuid}": _fehlerfall_buchung,
+    "/aufgaben/{nr}": _fehlerfall_aufgabe,
 }
 
 

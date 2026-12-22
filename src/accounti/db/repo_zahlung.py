@@ -150,6 +150,13 @@ def lade_lauf(session: Session, nr: int) -> Zahlungslauf:
     return _lauf(session, _lauf_zeile(session, nr))
 
 
+def laufnummer(session: Session, lauf_id: str) -> int | None:
+    """Nummer des Laufs mit dieser ID, sonst ``None`` — für den Link einer Aufgabe am
+    Objekt ``zahlungslauf`` (Baustein 10c P2, D11)."""
+    nr = session.scalar(select(ZahlungslaufRow.nr).where(ZahlungslaufRow.id == lauf_id))
+    return int(nr) if nr is not None else None
+
+
 def lade_laeufe(
     session: Session, status: Iterable[LaufStatus] | None = None
 ) -> list[Zahlungslauf]:

@@ -1,0 +1,39 @@
+{#- Aufgabe (/aufgaben/{nr}, Spec 10c A10, A108; Plan P2 D11, D11b, D12; GD 3.3/3.4).
+    Kopf „Nr. · Art“, Titel als h1, Angaben (Objekt mit Link, Zuständig, Fällig, Stand),
+    die Aktionen nur mit Recht (Mir zuweisen, Erledigen im <details>, Kommentieren) und
+    der Verlauf (N9). Die Formulare schicken mit htmx und ersetzen #aufgabe ganz
+    (Fehler 409/422 ebenso); ohne JS 303 auf diese Seite. -#}
+{% extends "basis.html" %}
+{% block titel %}{{ titel }}{% endblock %}
+{% block inhalt %}
+{% import "_komponenten.html" as k with context %}
+{%- set a = e.aufgabe -%}
+{%- set feld_id = {"erledigen": "erledigen-text", "kommentieren": "kommentar-text"} -%}
+<div class="seite" id="aufgabe">
+<div class="seitenkopf"><div><p class="neben">{{ _("Nr. %(nr)s · %(art)s", nr=a.nr, art=_(art_text[a.art]) if a.art in art_text else a.art) }}</p><h1>{{ a.titel }}</h1></div></div>
+{% if aktion_meldung %}{% call k.hinweis("ok", neu=true) %}{{ _(aktion_meldung) }}{% endcall %}{% endif %}
+{% if feldfehler %}{{ k.fehlerliste([("text", feldfehler.text)], {"text": feld_id[fehlerform]}) }}{% endif %}
+{% call k.angaben() %}
+{%- call k.angabe(_("Objekt")) %}{% if objektlink %}<a href="{{ objektlink }}">{{ e.objekt }}</a>{% else %}{{ e.objekt }}{% endif %}{% endcall %}
+{%- call k.angabe(_("Zuständig")) %}{{ e.zustaendig | uebersetzt }}{% endcall %}
+{%- call k.angabe(_("Fällig")) %}{% if a.faellig_am %}<time datetime="{{ a.faellig_am.isoformat() }}">{{ a.faellig_am | datum }}</time>{% if e.ueberfaellig %} {{ k.status("fehler", _("überfällig")) }} {{ ngettext("seit %(num)s Tag", "seit %(num)s Tagen", -e.tage) }}{% elif e.heute %} {{ k.status("warn", _("heute fällig")) }}{% endif %}{% else %}—{% endif %}{% endcall %}
+{%- call k.angabe(_("Stand")) %}{% set art_s, wort = status_text[a.status.value] %}{{ k.status(art_s, _(wort)) }}{% if a.prioritaet.value in prioritaet_text %} · {{ _(prioritaet_text[a.prioritaet.value]) }}{% endif %}{% endcall %}
+{% endcall %}
+{% if a.beschreibung %}<p>{{ a.beschreibung }}</p>{% endif %}
+{% if darf_zuweisen or darf_erledigen %}
+<section class="abschnitt" aria-labelledby="aktionen-titel"><h2 id="aktionen-titel">{{ _("Bearbeiten") }}</h2>
+{% if darf_zuweisen %}<form class="knopfreihe" method="post" action="/aufgaben/{{ a.nr }}/zuweisen" hx-post="/aufgaben/{{ a.nr }}/zuweisen" hx-target="#aufgabe" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ a.version }}">{{ k.knopf(_("Mir zuweisen"), art="sekundaer") }}</form>{% endif %}
+{% if darf_erledigen %}{% call k.aufklapper(_("Erledigt …"), offen=fehlerform == "erledigen") %}<form class="formular" method="post" action="/aufgaben/{{ a.nr }}/erledigen" hx-post="/aufgaben/{{ a.nr }}/erledigen" hx-target="#aufgabe" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ a.version }}">
+{{ k.textfeld("text", _("Begründung"), wert=eingaben.get("text", "") if fehlerform == "erledigen" else "", hilfe=_("Pflicht bei „Beleg fehlt“: Die Begründung steht im Verlauf und in der Prüfung der Vollständigkeit.") if begruendung_noetig else _("Freiwillig; steht im Verlauf."), fehler=feldfehler.text if fehlerform == "erledigen" else none, pflicht=begruendung_noetig, id="erledigen-text") }}
+<div class="knopfreihe">{{ k.knopf(_("Als erledigt melden"), art="sekundaer") }}</div></form>{% endcall %}{% endif %}
+</section>
+{% endif %}
+<section class="abschnitt" aria-labelledby="verlauf-titel"><h2 id="verlauf-titel">{{ _("Verlauf") }}</h2>
+{%- set eintraege = [] %}{% for v in verlauf %}{% set _n = eintraege.append((v.art.value, v.autor ~ " · " ~ _(verlauf_text[v.art.value]), (v.erstellt_am.date() | datum) ~ " " ~ v.erstellt_am.strftime("%H:%M"), v.text)) %}{% endfor %}
+{{ k.verlauf(eintraege) }}
+{% if darf_kommentieren %}<form class="formular" method="post" action="/aufgaben/{{ a.nr }}/kommentieren" hx-post="/aufgaben/{{ a.nr }}/kommentieren" hx-target="#aufgabe" hx-swap="outerHTML" hx-disabled-elt="find button"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ a.version }}">
+{{ k.textfeld("text", _("Kommentar"), wert=eingaben.get("text", "") if fehlerform == "kommentieren" else "", fehler=feldfehler.text if fehlerform == "kommentieren" else none, pflicht=true, id="kommentar-text") }}
+<div class="knopfreihe">{{ k.knopf(_("Kommentieren"), art="sekundaer") }}</div></form>{% endif %}
+</section>
+</div>
+{% endblock %}
