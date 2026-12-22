@@ -615,3 +615,205 @@ def test_dezember_2026_kz39_und_faelligkeit_trotz_quartal_2027(tmp_path):
     ustva = Meldeart.USTVA
     assert _faellig(_ak31_uebermittlung(ustva, "2026-12"), einst) == date(2027, 2, 10)
     assert _faellig(_ak31_uebermittlung(ustva, "2027-Q1"), einst) == date(2027, 4, 12)
+
+
+# --- P2 Schritt 5: eine Vorbereitung für CLI und Browser (D8, B1, B22, T2, T10) ------
+
+
+def _konfig(tmp_path):
+    """Die Konfiguration aus ``umgebung`` (Fixture ``db``) — vollständig, mit Mandant
+    und ``elster``; ``lade_vorbereitung`` lädt alles selbst."""
+    return str(tmp_path / "accounti.yaml")
+
+
+def _pruefung(v):
+    return [b for b in v.befunde if b.regel == "pruefung"]
+
+
+def test_lade_vorbereitung_mit_pruefregeln(db, tmp_path):
+    """Mit Prüfregeln: Befunde aus Baustein 7 erscheinen; ohne (``pruefregeln=False``)
+    der Hinweis „hier nicht gelaufen“ wie bisher."""
+    from accounti.elster.ustva import lade_vorbereitung
+
+    make_session, _, _ = db
+    with make_session() as s:
+        mit = lade_vorbereitung(s, AUGUST, _konfig(tmp_path), heute=date(2026, 10, 20))
+        ohne = lade_vorbereitung(
+            s, AUGUST, _konfig(tmp_path), heute=date(2026, 10, 20), pruefregeln=False
+        )
+    texte = [b.text for b in _pruefung(mit)]
+    assert any(t.startswith("Prüfbefund steuerschluessel_konto:") for t in texte)
+    assert any("accounti pruefen --period 2026-08" in t for t in texte)
+    assert not any("hier nicht gelaufen" in t for t in texte)
+    (hinweis,) = _pruefung(ohne)
+    assert hinweis.schweregrad.value == "hinweis"
+    assert "Prüfregeln (Baustein 7) hier nicht gelaufen" in hinweis.text
+
+
+def test_lade_vorbereitung_gleich_lauf_vorbereiten(db, tmp_path):
+    """Der CLI-Weg (``accounti ustva --json``) und die Fachfunktion ergeben dieselben
+    Kennziffern und Befunde."""
+    import json
+
+    from typer.testing import CliRunner
+
+    from accounti.cli import app
+    from accounti.elster.ustva import lade_vorbereitung
+
+    make_session, _, _ = db
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    r = CliRunner().invoke(
+        app,
+        ["ustva", "--period", "2026-08", "--stichtag", "2026-10-20", "--json"]
+        + ["--db", url, "--config", _konfig(tmp_path)],
+    )
+    assert r.exit_code == 0, r.output
+    cli = json.loads(r.output)
+    with make_session() as s:
+        v = lade_vorbereitung(s, AUGUST, _konfig(tmp_path), heute=date(2026, 10, 20))
+    werte = {str(kz): str(w) for kz, w in v.voranmeldung.formularwerte().items()}
+    assert cli["kennziffern"] == werte
+    befunde = [
+        {"regel": b.regel, "schweregrad": b.schweregrad.value, "text": b.text}
+        for b in v.befunde
+    ]
+    assert cli["befunde"] == befunde
+    assert cli["freigabe_gesperrt"] is v.gesperrt
+
+
+def test_pruefregel_fehler_wird_warnung_und_sperrt_nicht(db, tmp_path):
+    """B22, T3: Ein Fehler der Prüfregeln (hier ``steuerschluessel_konto``) wird zur
+    Warnung — die Freigabe bleibt möglich und speichert ihn in den Hinweisen."""
+    import json
+
+    from accounti.elster.ustva import lade_vorbereitung
+
+    make_session, _, _ = db
+    with make_session() as s:
+        v = lade_vorbereitung(s, AUGUST, _konfig(tmp_path), heute=date(2026, 10, 20))
+        (b,) = [
+            x for x in _pruefung(v) if x.text.startswith("Prüfbefund steuerschluessel")
+        ]
+        assert b.schweregrad.value == "warnung"
+        assert not v.gesperrt
+        f = gib_frei(s, v, "Erika Muster", jetzt=JETZT, vier_augen=False)
+        s.commit()
+    assert f"warnung: {b.text}" in json.loads(f.hinweise)
+
+
+def _zaehle_daten(monkeypatch):
+    import accounti.elster.ustva as ustva
+
+    geladen = []
+
+    class Gezaehlt(ustva._Daten):
+        def __init__(self, *args, **kwargs):
+            geladen.append(1)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(ustva, "_Daten", Gezaehlt)
+    return geladen
+
+
+def _zaehle_abfragen(make_session):
+    """Abfragen auf ``buchungssaetze`` je Sitzung (Abfragezähler)."""
+    from sqlalchemy import event
+
+    abfragen = []
+
+    def merke(conn, cursor, statement, *args):
+        if "FROM buchungssaetze" in statement:
+            abfragen.append(statement)
+
+    s = make_session()
+    event.listen(s.get_bind(), "before_cursor_execute", merke)
+    return (
+        s,
+        abfragen,
+        lambda: event.remove(s.get_bind(), "before_cursor_execute", merke),
+    )
+
+
+def test_vorbereitungen_laedt_grunddaten_einmal(db, tmp_path, monkeypatch):
+    """T2: zwei Zeiträume, die Grunddaten (``_Daten``: alle Buchungen, Kontakte,
+    Posten) einmal geladen — das Ergebnis gleich zwei Einzelaufrufen."""
+    from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+    from accounti.elster.ustva import lade_vorbereitung, vorbereitungen
+
+    make_session, _, _ = db
+    juli = Zeitraum.lies("2026-07")
+    heute = date(2026, 10, 20)
+    konfig = _konfig(tmp_path)
+    with make_session() as s:
+        einzeln = {
+            z: lade_vorbereitung(s, z, konfig, heute=heute, pruefregeln=False)
+            for z in (juli, AUGUST)
+        }
+    geladen = _zaehle_daten(monkeypatch)
+    s, abfragen, ende = _zaehle_abfragen(make_session)
+    try:
+        lade_vorbereitung(s, AUGUST, konfig, heute=heute, pruefregeln=False)
+        eine = len(abfragen)
+        abfragen.clear()
+        geladen.clear()
+        beide = vorbereitungen(
+            s, [juli, AUGUST], konfig, heute=heute, pruefregeln=False
+        )
+        zwei = len(abfragen)
+    finally:
+        ende()
+        s.close()
+    assert geladen == [1]
+    # je Zeitraum fragt die Vorbereitung selbst nichts mehr aus ``buchungssaetze``
+    assert zwei == eine
+    assert list(beide) == [juli, AUGUST]
+    for z, v in beide.items():
+        assert inhalt_hash(ustva_inhalt(v)) == inhalt_hash(ustva_inhalt(einzeln[z]))
+        assert v.befunde == einzeln[z].befunde
+        assert v.gesperrt == einzeln[z].gesperrt
+
+
+def test_ohne_pruefregeln_gleicher_hash_gleiche_sperre(db, tmp_path):
+    """``pruefregeln=False`` (die Proben im Browser) ergibt dieselben Kennziffern,
+    denselben Werte-Hash und dieselbe Sperre — auch im laufenden Monat."""
+    from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+    from accounti.elster.ustva import lade_vorbereitung
+
+    make_session, _, _ = db
+    with make_session() as s:
+        for heute in (date(2026, 10, 20), date(2026, 8, 31)):
+            mit = lade_vorbereitung(s, AUGUST, _konfig(tmp_path), heute=heute)
+            ohne = lade_vorbereitung(
+                s, AUGUST, _konfig(tmp_path), heute=heute, pruefregeln=False
+            )
+            assert ohne.voranmeldung.formularwerte() == mit.voranmeldung.formularwerte()
+            assert inhalt_hash(ustva_inhalt(ohne)) == inhalt_hash(ustva_inhalt(mit))
+            assert ohne.gesperrt == mit.gesperrt
+            assert mit.gesperrt is (heute == date(2026, 8, 31))
+
+
+def test_pruef_befunde_mit_heute(db, tmp_path, monkeypatch):
+    """T10: Stichtag der Prüfregeln ist ``heute`` — nicht ``date.today()``."""
+    import accounti.pruefung.regeln as regeln
+    from accounti.elster.ustva import lade_vorbereitung
+
+    make_session, einstellungen, _ = db
+    stichtage = []
+    echt = regeln.fuehre_regeln_aus
+
+    def merke(k, *args, **kwargs):
+        stichtage.append(k.stichtag)
+        return echt(k, *args, **kwargs)
+
+    monkeypatch.setattr(regeln, "fuehre_regeln_aus", merke)
+    with make_session() as s:
+        bereite_vor(
+            s,
+            AUGUST,
+            buchhaltung=Buchhaltung(),
+            einstellungen=einstellungen,
+            konfiguration=_konfig(tmp_path),
+            heute=date(2026, 10, 20),
+        )
+        lade_vorbereitung(s, AUGUST, _konfig(tmp_path), heute=date(2026, 9, 15))
+    assert stichtage == [date(2026, 10, 20), date(2026, 9, 15)]

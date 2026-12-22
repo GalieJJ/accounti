@@ -55,6 +55,11 @@ class FreigabeError(RuntimeError):
     """Die Freigabe ist so nicht möglich."""
 
 
+class InhaltGeaendertError(FreigabeError):
+    """Die Werte sind nicht mehr die gesehenen (``gesehen``, A126) — nichts
+    geschrieben."""
+
+
 # Vermerk in den Hinweisen einer Freigabe mit Vier-Augen-Prinzip (A125). Gesehene
 # Befunde stehen dort als „<schweregrad>: <text>“ — kein Befund beginnt so.
 VIER_AUGEN = "vier_augen: "
@@ -164,12 +169,24 @@ def gib_frei(
     jetzt: datetime | None = None,
     *,
     vier_augen: bool,
+    gesehen: str | None = None,
 ) -> Freigabe:
-    """Gibt die Voranmeldung frei; Fehler-Befunde sperren die Freigabe."""
+    """Gibt die Voranmeldung frei; Fehler-Befunde sperren die Freigabe.
+
+    ``gesehen``: der Werte-Hash, den die freigebende Person gesehen hat (``ustva
+    --json``, die Karte im Browser). Weicht er von den Werten jetzt ab, folgt
+    ``InhaltGeaendertError`` vor jedem Schreiben (A126, P2 D9)."""
+    daten = ustva_inhalt(v)
+    if gesehen is not None and inhalt_hash(daten) != gesehen:
+        raise InhaltGeaendertError(
+            f"Umsatzsteuer-Voranmeldung {v.zeitraum} hat sich seit der Anzeige "
+            "geändert — bitte neu anzeigen (accounti ustva --period "
+            f"{v.zeitraum}) und erneut prüfen"
+        )
     return speichere(
         session,
         Meldeart.USTVA,
-        ustva_inhalt(v),
+        daten,
         von,
         v.befunde,
         jetzt,
@@ -194,7 +211,9 @@ def speichere(
     fehler = [b.text for b in befunde if b.schweregrad is Schweregrad.FEHLER]
     if fehler:
         raise FreigabeError(f"Freigabe gesperrt: {'; '.join(fehler)}")
-    gesehen = [
+    # die gesehenen Hinweise und Warnungen — nicht zu verwechseln mit dem gesehenen
+    # Werte-Hash (``gib_frei(gesehen=)``)
+    hinweise_gesehen = [
         f"{b.schweregrad.value}: {b.text}"
         for b in befunde
         if b.schweregrad is not Schweregrad.FEHLER
@@ -207,7 +226,7 @@ def speichere(
             raise FreigabeError(
                 f"{von.strip()} hat bereits freigegeben — {ZWEITE_FEHLT}"
             )
-        gesehen.append(ZWEITE_PERSON if bisher else ERSTE_FREIGABE)
+        hinweise_gesehen.append(ZWEITE_PERSON if bisher else ERSTE_FREIGABE)
     freigabe = Freigabe(
         zeitpunkt=jetzt or datetime.now(),
         art=art,
@@ -215,7 +234,7 @@ def speichere(
         inhalt_hash=inhalt_hash(daten),
         werte=json.dumps(daten["werte"], ensure_ascii=False),
         freigegeben_von=von.strip(),
-        hinweise=json.dumps(gesehen, ensure_ascii=False),
+        hinweise=json.dumps(hinweise_gesehen, ensure_ascii=False),
     )
     speichere_freigabe(session, freigabe)
     return freigabe

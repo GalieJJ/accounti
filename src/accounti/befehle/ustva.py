@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, NoReturn
 
 import typer
@@ -64,21 +64,16 @@ class Lauf:
     einstellungen: ElsterEinstellungen
     ustid_max_alter_tage: int
     oss: bool
+    heute: date | None = None  # nur lesend (``ustva --stichtag``), sonst heute
 
     def vorbereiten(self, s: Session, test: bool = False) -> Vorbereitung:
         """Kennziffern und Befunde — mit den Prüfregeln aus Baustein 7 über den
-        Zeitraum; ``test``: Testmodus (laufender Zeitraum nur eine Warnung)."""
-        from accounti.elster.ustva import bereite_vor
+        Zeitraum; ``test``: Testmodus (laufender Zeitraum nur eine Warnung). Dieselbe
+        Vorbereitung wie im Browser (``lade_vorbereitung``, P2 D8)."""
+        from accounti.elster.ustva import lade_vorbereitung
 
-        return bereite_vor(
-            s,
-            self.zeitraum,
-            buchhaltung=self.buchhaltung,
-            einstellungen=self.einstellungen,
-            ustid_max_alter_tage=self.ustid_max_alter_tage,
-            oss_aktiv=self.oss,
-            konfiguration=self.config,
-            test=test,
+        return lade_vorbereitung(
+            s, self.zeitraum, self.config, test=test, heute=self.heute
         )
 
 
@@ -88,8 +83,11 @@ def ende(fehler: object, kode: int = 2) -> NoReturn:
 
 
 @contextmanager
-def sitzung(period: str | None, db: str, config: str) -> Iterator[tuple[Session, Lauf]]:
-    """Konfiguration laden und eine Datenbanksitzung öffnen — oder klar beenden."""
+def sitzung(
+    period: str | None, db: str, config: str, heute: date | None = None
+) -> Iterator[tuple[Session, Lauf]]:
+    """Konfiguration laden und eine Datenbanksitzung öffnen — oder klar beenden.
+    ``heute`` nur für lesende Befehle (``ustva --stichtag``, P2 D23)."""
     from accounti.db import init_db, session_factory
     from accounti.elster.konfiguration import lade_elster, lade_oss
     from accounti.konfiguration import (
@@ -110,6 +108,7 @@ def sitzung(period: str | None, db: str, config: str) -> Iterator[tuple[Session,
             einstellungen=lade_elster(config),
             ustid_max_alter_tage=lade_ustid_pruefung(config).max_alter_tage,
             oss=lade_oss(config, zeitraum.von),  # OSS im Quartal des Zeitraums
+            heute=heute,
         )
     except (ZeitraumError, KonfigurationError) as fehler:
         ende(fehler)
@@ -122,8 +121,10 @@ def sitzung(period: str | None, db: str, config: str) -> Iterator[tuple[Session,
         engine.dispose()
 
 
-def vorbereitung(period: str | None, db: str, config: str) -> Vorbereitung:
-    with sitzung(period, db, config) as (s, lauf):
+def vorbereitung(
+    period: str | None, db: str, config: str, heute: date | None = None
+) -> Vorbereitung:
+    with sitzung(period, db, config, heute) as (s, lauf):
         return lauf.vorbereiten(s)
 
 
@@ -193,10 +194,14 @@ def zeige_kennziffern(v: Vorbereitung) -> None:
 
 
 def als_json(v: Vorbereitung) -> str:
+    from accounti.elster.freigabe import inhalt_hash, ustva_inhalt
+
     va = v.voranmeldung
     return json.dumps(
         {
             "zeitraum": str(v.zeitraum),
+            # was ``ustva freigeben --gesehen`` und die Freigabe-Karte abgleichen
+            "werte_hash": inhalt_hash(ustva_inhalt(v)),
             "kennziffern": {str(kz): str(w) for kz, w in va.formularwerte().items()},
             "umsatzsteuer": str(va.umsatzsteuer),
             "vorsteuer": str(va.vorsteuer),
@@ -211,18 +216,38 @@ def als_json(v: Vorbereitung) -> str:
     )
 
 
+def _stichtag(text: str) -> date:
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        ende(f"--stichtag {text!r}: bitte als JJJJ-MM-TT angeben")
+
+
 @befehl.callback(invoke_without_command=True)
 def ustva(
     ctx: typer.Context,
     period: str | None = PERIOD_OPTION,
     json_ausgabe: bool = typer.Option(False, "--json", help="Maschinenlesbar"),
+    stichtag: str | None = typer.Option(
+        None,
+        "--stichtag",
+        help="Stichtag JJJJ-MM-TT der Anzeige (Standard: heute) — nur lesend, nicht "
+        "für freigeben/uebermitteln",
+    ),
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
     """Kennziffern (Vordruck 2026) und Plausibilisierung eines Zeitraums."""
     if ctx.invoked_subcommand is not None:
+        if stichtag is not None:
+            # D23: sonst ließe sich ein laufender Monat freigeben (zeitraum_laufend)
+            ende(
+                f"--stichtag gilt nur für die Anzeige (accounti ustva --period …), "
+                f"nicht für {ctx.invoked_subcommand}"
+            )
         return
-    v = vorbereitung(period, db, config)
+    heute = _stichtag(stichtag) if stichtag is not None else None
+    v = vorbereitung(period, db, config, heute)
     if json_ausgabe:
         typer.echo(als_json(v))
         return
@@ -307,6 +332,12 @@ def zeige_freigabe(stand: FreigabeStand, person: str, zusatz: str = "") -> bool:
 def freigeben(
     period: str | None = PERIOD_OPTION,
     von: str | None = typer.Option(None, "--von", help=VON_HILFE),
+    gesehen: str | None = typer.Option(
+        None,
+        "--gesehen",
+        help="Werte-Hash, den du geprüft hast (accounti ustva --json: werte_hash) — "
+        "weichen die Werte jetzt ab, wird nichts freigegeben",
+    ),
     db: str = DB_OPTION,
     config: str = KONFIG_OPTION,
 ) -> None:
@@ -337,7 +368,7 @@ def freigeben(
             try:
                 v = lauf.vorbereiten(s)
                 try:
-                    gib_frei(s, v, kandidat, vier_augen=vier_augen)
+                    gib_frei(s, v, kandidat, vier_augen=vier_augen, gesehen=gesehen)
                 except FreigabeError as fehler:
                     zeige_befunde(v.befunde)
                     ende(fehler, 1)
@@ -364,7 +395,7 @@ def freigeben(
         try:
             # derselbe Schalter wie für die Person (oben gelesen) — schaltet ihn
             # jemand dazwischen ein, zählt diese Freigabe ohne Vermerk nicht
-            f = gib_frei(s, v, person, vier_augen=vier_augen)
+            f = gib_frei(s, v, person, vier_augen=vier_augen, gesehen=gesehen)
         except FreigabeError as fehler:
             ende(fehler, 1)
         s.commit()

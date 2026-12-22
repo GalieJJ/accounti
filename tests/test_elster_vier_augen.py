@@ -772,3 +772,85 @@ def test_verfahrensdoku_nennt_den_schalter(tmp_path):
     assert f"{steuer}Vier-Augen-Prinzip ja" in mit
     assert "zwei Freigaben derselben Werte von zwei Personen" in mit
     assert "--von zählt nicht als Person" in mit
+
+
+# ---------------------------------------------------------------------------
+# Gesehener Inhalt (P2 Schritt 5, D9, A126): ``gib_frei(gesehen=)``
+# ---------------------------------------------------------------------------
+
+
+def test_gib_frei_mit_gesehen_gleich(db):
+    """Stimmt der gesehene Werte-Hash, gibt ``gib_frei`` wie bisher frei — mit und
+    ohne Schalter."""
+    from accounti.elster.freigabe import inhalt_hash
+
+    make_session, einstellungen, _ = db
+    with make_session() as s:
+        v = vorbereiten(s, einstellungen)
+        werte_hash = inhalt_hash(ustva_inhalt(v))
+        f = gib_frei(s, v, "anna", jetzt=JETZT, vier_augen=True, gesehen=werte_hash)
+        s.commit()
+        g = gib_frei(
+            s, vorbereiten(s, einstellungen), "Erika", vier_augen=False,
+            gesehen=werte_hash,
+        )  # fmt: skip
+        s.commit()
+        assert [x.inhalt_hash for x in lade_freigaben(s)] == [werte_hash] * 2
+    assert f.inhalt_hash == g.inhalt_hash == werte_hash
+
+
+@pytest.mark.parametrize("vier_augen", [False, True])
+def test_gib_frei_mit_gesehen_abweichend_schreibt_nichts(db, vier_augen):
+    """Weicht der gesehene Hash ab (eine Buchung kam dazu), folgt
+    ``InhaltGeaendertError`` — vor jedem Schreiben: keine Zeile in
+    ``steuermeldung_freigaben``, auch keine erste Freigabe unter dem Schalter."""
+    from accounti.elster.freigabe import InhaltGeaendertError, inhalt_hash
+
+    make_session, einstellungen, _ = db
+    with make_session() as s:
+        gesehen = inhalt_hash(ustva_inhalt(vorbereiten(s, einstellungen)))
+        speichere_buchung(s, buchung("4930", "70001", "10.00", 9, "1.90"))
+        s.commit()
+        v = vorbereiten(s, einstellungen)
+        assert inhalt_hash(ustva_inhalt(v)) != gesehen
+        with pytest.raises(InhaltGeaendertError, match="geändert") as fehler:
+            gib_frei(s, v, "anna", jetzt=JETZT, vier_augen=vier_augen, gesehen=gesehen)
+        assert isinstance(fehler.value, FreigabeError)
+        s.commit()
+        assert lade_freigaben(s) == []
+        # ohne ``gesehen`` (CLI ohne --gesehen) wie bisher
+        gib_frei(s, v, "anna", jetzt=JETZT, vier_augen=vier_augen)
+        s.commit()
+        assert len(lade_freigaben(s)) == 1
+
+
+def test_speichere_hinweise_unveraendert(db, tmp_path):
+    """Die Umbenennung der Hinweisliste (``hinweise_gesehen``) ändert die
+    gespeicherten ``hinweise`` nicht: alle Befunde außer Fehlern als
+    „schweregrad: text“, in der Reihenfolge der Vorbereitung, dazu der Vermerk."""
+    from datetime import date
+
+    from accounti.elster.ustva import bereite_vor
+    from accounti.konfiguration import Buchhaltung
+    from tests.test_elster_ustva import AUGUST
+
+    make_session, einstellungen, _ = db
+    with make_session() as s:
+        v = bereite_vor(
+            s,
+            AUGUST,
+            buchhaltung=Buchhaltung(),
+            einstellungen=einstellungen,
+            konfiguration=str(tmp_path / "accounti.yaml"),  # mit Prüfregeln
+            heute=date(2026, 10, 20),
+        )
+        erwartet = [f"{b.schweregrad.value}: {b.text}" for b in v.befunde]
+        assert erwartet and any(h.startswith("warnung: ") for h in erwartet)
+        ohne = gib_frei(s, v, "Erika", jetzt=JETZT, vier_augen=False)
+        mit = gib_frei(s, v, "anna", jetzt=JETZT, vier_augen=True)
+        s.commit()
+    assert json.loads(ohne.hinweise) == erwartet
+    assert json.loads(mit.hinweise) == [
+        *erwartet,
+        "vier_augen: erste Freigabe – eine zweite Person muss freigeben",
+    ]

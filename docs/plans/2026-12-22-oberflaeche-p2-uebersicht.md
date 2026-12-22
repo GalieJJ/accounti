@@ -1546,7 +1546,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 5 — USt-VA: eine Vorbereitung, `gesehen`, Werte-Hash in der CLI (A126, B1, B2)
 
-- [ ] *Tests* `tests/test_elster_ustva.py` (erweitert):
+- [x] *Tests* `tests/test_elster_ustva.py` (erweitert):
   - `::test_lade_vorbereitung_mit_pruefregeln` — Befund aus einer Prüfregel erscheint; ohne
     Konfiguration der Hinweis „nicht gelaufen“ wie bisher (`elster/ustva.py:358–370`)
   - `::test_lade_vorbereitung_gleich_lauf_vorbereiten` — CLI-Weg und Fachfunktion ergeben dieselben
@@ -1558,20 +1558,20 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     Kennziffern, denselben Hash und dasselbe `freigabe_gesperrt`
   - `::test_pruef_befunde_mit_heute` (T10) — Stichtag der Prüfregeln ist `heute`, nicht
     `date.today()`
-- [ ] *Tests* `tests/test_elster_vier_augen.py` bzw. `tests/test_elster_protokoll.py` (erweitert):
+- [x] *Tests* `tests/test_elster_vier_augen.py` bzw. `tests/test_elster_protokoll.py` (erweitert):
   - `::test_gib_frei_mit_gesehen_gleich`
   - `::test_gib_frei_mit_gesehen_abweichend_schreibt_nichts` — `InhaltGeaendertError`, keine
     Zeile in `steuermeldung_freigaben`
   - `::test_speichere_hinweise_unveraendert` — die umbenannte Variable ändert keine gespeicherten
     `hinweise`
-- [ ] *Tests* `tests/test_cli_ustva.py` (erweitert):
+- [x] *Tests* `tests/test_cli_ustva.py` (erweitert):
   - `::test_json_mit_werte_hash` — gleich `inhalt_hash(ustva_inhalt(v))`
   - `::test_stichtag_lesend` (T10) — `accounti ustva --stichtag 2026-10-20 --period 2026-09
     --json` ergibt Befunde wie die Fachfunktion mit `heute=20.10.2026`
   - `::test_freigeben_hat_keinen_stichtag` — Exit 2 bei `ustva freigeben --stichtag`
   - `::test_freigeben_mit_gesehen_abweichend_exit_1_ohne_code`
   - `::test_freigeben_mit_gesehen_gleich`
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `lade_vorbereitung` und `vorbereitungen` in `elster/ustva.py` (D8); `bereite_vor` bekommt
     `daten=`, `pruef_befunde` bekommt `heute=` (:267). `Lauf.vorbereiten`
     (`befehle/ustva.py:68–82`) ruft `lade_vorbereitung` mit `heute`; Option `--stichtag` am
@@ -1580,7 +1580,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `als_json` + `werte_hash`; Option `--gesehen` in `freigeben` (:307), geprüft in `probe` und
     beim Schreiben.
   - Das Web stellt noch nicht um (Schritt 13).
-- [ ] Prüfblock mit den Dateien plus `tests/test_elster_vier_augen_schalter.py`; `mypy src/`.
+- [x] Prüfblock mit den Dateien plus `tests/test_elster_vier_augen_schalter.py`; `mypy src/`.
   Commit „Oberfläche P2: USt-VA – gemeinsame Vorbereitung und gesehener Inhalt“.
 
 ### Schritt 6 — Stand eines Zahlungslaufs, älteste Buchung zur Prüfung
@@ -2831,6 +2831,53 @@ Mutationsnachweis (Mutation zurückgenommen, `git diff` leer; Skript
   `_erinnerung`, `_benachrichtigung`, `test_cli_nachfordern`): 631 passed, mit und ohne
   `GITHUB_ACTIONS=true`.
 - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
+
+### Schritt 5
+
+- **Gebaut:**
+  - `elster/ustva.py`: `lade_vorbereitung` und `vorbereitungen` (D8). Beide laden
+    Buchhaltung, Elster und USt-IdNr.-Prüfung über die private `_Grundlage`, OSS je Zeitraum
+    (Quartal), und rufen `bereite_vor(…, konfiguration=str(pfad) if pruefregeln else None,
+    test, heute, daten=)`. `bereite_vor` hat `daten: _Daten | None = None`, `pruef_befunde`
+    hat `heute` (Stichtag der Prüfregeln, sonst `date.today()`).
+  - `elster/freigabe.py`: `InhaltGeaendertError(FreigabeError)`; `gib_frei(…, gesehen=)`
+    prüft vor `speichere`, also vor jedem Schreiben und vor der Fehler-Sperre. Die lokale
+    Liste in `speichere` heißt `hinweise_gesehen`.
+  - `befehle/ustva.py`: `Lauf.heute`, `Lauf.vorbereiten` ruft `lade_vorbereitung`;
+    `ustva --stichtag` (Callback, nur lesend); `als_json` mit `werte_hash`;
+    `ustva freigeben --gesehen HASH` (Probe vor dem Einmalcode und Schreiben).
+- **Abweichungen:**
+  - W14: `ustva --stichtag X freigeben …` (Option des Callbacks **vor** dem Unterbefehl)
+    nahm Typer an und überging sie still. Jetzt endet das mit Exit 2 und der Meldung
+    „--stichtag gilt nur für die Anzeige …“ (D23: kein Stichtag für schreibende Befehle;
+    auch nicht für `pruefen`, das der Plan nicht nennt). Ein ungültiges Datum ist ebenfalls
+    Exit 2 (wie `fristen --ab`).
+  - W15: `Lauf` behält seine geladenen Felder (`buchhaltung`, `einstellungen`, …): `sitzung`
+    lädt sie weiter vorab, damit ein Konfigurationsfehler sauber mit Exit 2 endet, und
+    `uebermitteln`/`dauerfrist` nutzen sie. `lade_vorbereitung` lädt die Konfiguration
+    deshalb ein zweites Mal (kleine YAML-Last, dafür eine Vorbereitung für CLI und Web).
+  - `InhaltGeaendertError` nennt den Zeitraum und `accounti ustva --period …` zum neuen
+    Anzeigen; ein leerer `gesehen` (`""`) zählt als abweichend, nur `None` heißt „nicht
+    geprüft“ (CLI ohne `--gesehen` wie bisher).
+- **Tests:**
+  - `test_elster_ustva.py`: 30 passed, davon 6 neu. Rot gesehen: 5 mit `ImportError`
+    (`lade_vorbereitung` fehlte); `test_pruef_befunde_mit_heute` zusätzlich im Verhalten
+    (Mutant `date.today()` statt `heute` rot). `test_vorbereitungen_laedt_grunddaten_einmal`
+    zählt `_Daten` (genau einmal) und die Abfragen auf `buchungssaetze` (zwei Zeiträume so
+    viele wie einer); Mutant `daten=None` rot.
+  - `test_elster_vier_augen.py`: 31 passed, davon 4 neu (der Abweichungs-Test für beide
+    Schalterstellungen). Rot: `TypeError` (`gesehen`), `ImportError`
+    (`InhaltGeaendertError`); Mutant `if False:` statt des Abgleichs: 3 rot.
+    `test_speichere_hinweise_unveraendert` ist eine reine Testlücke (grün vor der
+    Umbenennung); Mutant „nur Hinweise statt aller Nicht-Fehler“ rot.
+  - `test_cli_ustva.py`: 25 passed, davon 5 neu. Rot im Verhalten: `KeyError: werte_hash`,
+    `--stichtag`/`--gesehen` unbekannt (Exit 2 statt 0), „--stichtag“ nicht gemeldet.
+  - Prüfblock mit Nachbarn (`test_elster_ustva`, `_vier_augen`, `_protokoll`,
+    `_vier_augen_schalter`, `_dauerfrist`, `_jahreswechsel`, `_zahllast`, `test_cli_ustva`,
+    `test_cli_zm`, `test_cli_rechte_freigaben`, `test_cli_elster`): 172 passed;
+    `test_api_web_nachpruefung`, `test_api_einstellungsstand`, `test_integrationen_lauf`:
+    94 passed.
+  - `ruff check`, `ruff format --check`, `mypy src/` (venv, 2.5, 2.5 mit 3.11) grün.
 
 ---
 

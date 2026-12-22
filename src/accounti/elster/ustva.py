@@ -8,7 +8,7 @@ und plausibilisieren (``steuer.plausibilitaet``) — mit den Daten aus der Daten
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -48,12 +48,14 @@ from accounti.elster.konfiguration import (
     ElsterEinstellungen,
     KonfigurationError,
     bereiche,
+    lade_elster,
     lade_mandant,
+    lade_oss,
 )
 from accounti.elster.protokoll import neuer_eintrag, protokolliere
 from accounti.elster.steuernummer import SteuernummerError, elster_steuernummer
 from accounti.elster.uebermittlung import Ergebnis, Uebermittler, UebermittlungError
-from accounti.konfiguration import Buchhaltung
+from accounti.konfiguration import Buchhaltung, lade_buchhaltung, lade_ustid_pruefung
 from accounti.kontakte.ustid import Bewertung, aktuelle_bestaetigung
 from accounti.models import Buchungssatz, Kontakt
 from accounti.models.elster import Meldeart, Modus, Uebermittlung
@@ -247,10 +249,12 @@ def pruef_befunde(
     zeitraum: Zeitraum,
     buchhaltung: Buchhaltung,
     konfiguration: str | Path,
+    heute: date | None = None,
 ) -> list[Befund]:
     """Prüfregeln aus Baustein 7 über den Zeitraum: ihre Fehler als Warnung (gesehen
     haben, nicht sperren — die Voranmeldung sperrt nur, was ihre Werte betrifft), der
-    Rest als ein Hinweis mit der Zahl."""
+    Rest als ein Hinweis mit der Zahl. Stichtag der Regeln ist ``heute`` (die Uhr des
+    Aufrufers, P2 T10), sonst das Tagesdatum."""
     from accounti.konfiguration import lade_eigene_firma
     from accounti.models.pruefung import Schwere
     from accounti.pruefung.einstellungen import lade_pruefung
@@ -264,7 +268,7 @@ def pruef_befunde(
             session,
             einstellungen,
             buchhaltung,
-            date.today(),
+            heute or date.today(),
             zeitraum.von,
             zeitraum.bis,
             firma=lade_eigene_firma(konfiguration),
@@ -338,6 +342,7 @@ def bereite_vor(
     konfiguration: str | Path | None = None,
     test: bool = False,
     heute: date | None = None,
+    daten: _Daten | None = None,
 ) -> Vorbereitung:
     """Kennziffern und Befunde eines Voranmeldungszeitraums.
 
@@ -345,9 +350,11 @@ def bereite_vor(
     berichtigte (Kz 10) — sie tritt neben die alte; weichen die Buchungen von der
     abgegebenen ab, sagt es ``abgegeben_abweichend``. Mit ``konfiguration`` laufen
     die Prüfregeln aus Baustein 7 über den Zeitraum mit. ``test``: ein noch nicht
-    abgelaufener Zeitraum ist nur eine Warnung (Testmodus).
+    abgelaufener Zeitraum ist nur eine Warnung (Testmodus). ``daten``: einmal geladene
+    Grunddaten für mehrere Zeiträume (``vorbereitungen``), sonst frisch geladen.
     """
-    daten = _Daten(session, buchhaltung, einstellungen)
+    if daten is None:
+        daten = _Daten(session, buchhaltung, einstellungen)
     e = daten.ermittle(zeitraum)
     e.voranmeldung.berichtigt = abgegeben(session, Meldeart.USTVA, str(zeitraum))
     svz_befunde = _sondervorauszahlung(session, e, einstellungen)
@@ -358,7 +365,7 @@ def bereite_vor(
     befunde = _zeitraum_befunde(zeitraum, einstellungen, heute, test) + svz_befunde
     weitere = abgabe_befunde(session, e) + marktplatz_befunde(session, zeitraum)
     if konfiguration is not None:
-        weitere += pruef_befunde(session, zeitraum, buchhaltung, konfiguration)
+        weitere += pruef_befunde(session, zeitraum, buchhaltung, konfiguration, heute)
     else:
         weitere.append(
             Befund(
@@ -385,6 +392,100 @@ def bereite_vor(
     )
     rang = {Schweregrad.FEHLER: 0, Schweregrad.WARNUNG: 1, Schweregrad.HINWEIS: 2}
     return Vorbereitung(zeitraum, e, sorted(befunde, key=lambda b: rang[b.schweregrad]))
+
+
+@dataclass(frozen=True)
+class _Grundlage:
+    """Die Konfiguration einer Vorbereitung — für alle Zeiträume dieselbe."""
+
+    buchhaltung: Buchhaltung
+    einstellungen: ElsterEinstellungen
+    ustid_max_alter_tage: int
+
+    @classmethod
+    def lade(cls, pfad: str | Path) -> _Grundlage:
+        return cls(
+            lade_buchhaltung(pfad),
+            lade_elster(pfad),
+            lade_ustid_pruefung(pfad).max_alter_tage,
+        )
+
+
+def _vorbereite(
+    session: Session,
+    zeitraum: Zeitraum,
+    pfad: str | Path,
+    grundlage: _Grundlage,
+    *,
+    test: bool,
+    heute: date | None,
+    pruefregeln: bool,
+    daten: _Daten | None = None,
+) -> Vorbereitung:
+    return bereite_vor(
+        session,
+        zeitraum,
+        buchhaltung=grundlage.buchhaltung,
+        einstellungen=grundlage.einstellungen,
+        ustid_max_alter_tage=grundlage.ustid_max_alter_tage,
+        oss_aktiv=lade_oss(pfad, zeitraum.von),  # OSS im Quartal des Zeitraums
+        konfiguration=str(pfad) if pruefregeln else None,
+        test=test,
+        heute=heute,
+        daten=daten,
+    )
+
+
+def lade_vorbereitung(
+    session: Session,
+    zeitraum: Zeitraum,
+    pfad: str | Path,
+    *,
+    test: bool = False,
+    heute: date | None = None,
+    pruefregeln: bool = True,
+) -> Vorbereitung:
+    """Die eine Vorbereitung für CLI und Browser (P2 D8): Buchhaltung, Elster,
+    USt-IdNr.-Prüfung und OSS des Quartals aus ``pfad``; mit ``pruefregeln`` laufen
+    die Prüfregeln (Baustein 7) mit — ihre Fehler werden Warnungen und sperren nie
+    (B22), daher ändert ``pruefregeln=False`` weder Werte noch Sperre. ``heute`` gilt
+    bis in die Prüfregeln (T10)."""
+    return _vorbereite(
+        session,
+        zeitraum,
+        pfad,
+        _Grundlage.lade(pfad),
+        test=test,
+        heute=heute,
+        pruefregeln=pruefregeln,
+    )
+
+
+def vorbereitungen(
+    session: Session,
+    zeitraeume: Sequence[Zeitraum],
+    pfad: str | Path,
+    *,
+    heute: date,
+    pruefregeln: bool = True,
+) -> dict[Zeitraum, Vorbereitung]:
+    """Wie ``lade_vorbereitung`` für mehrere Zeiträume — Konfiguration und
+    Grunddaten (alle Buchungen, Kontakte, Posten) einmal geladen (P2 T2)."""
+    grundlage = _Grundlage.lade(pfad)
+    daten = _Daten(session, grundlage.buchhaltung, grundlage.einstellungen)
+    return {
+        z: _vorbereite(
+            session,
+            z,
+            pfad,
+            grundlage,
+            test=False,
+            heute=heute,
+            pruefregeln=pruefregeln,
+            daten=daten,
+        )
+        for z in zeitraeume
+    }
 
 
 def letzte_betraege(session: Session, art: Meldeart) -> dict[str, Decimal]:
