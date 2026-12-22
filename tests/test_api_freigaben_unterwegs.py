@@ -890,3 +890,27 @@ def test_uebersicht_eine_zahlung_in_der_einzahl(lwelt):
         s.commit()
     html = _main(lwelt.angemeldet("freigeber").get("/").text)
     assert "1 payment · execution" in html and "1 payments" not in html
+
+
+def test_angaben_der_karten_bleiben_paare_auf_dem_handy(lwelt, uwelt):
+    """N1/AK101 (Schritt 17): Mit grobem Zeiger lag „Zahlungslauf freigeben“ bei
+    390 × 844 px 6 px unter der unteren Leiste, weil die Angaben unter 40rem
+    untereinander stehen (dt über dd, 240 px für vier Zeilen). Auf den Karten von
+    /freigaben bleiben sie Paare (dt | dd): die Werte sind kurz (Datum, Zahl, Name,
+    Stand)."""
+    from tests.design_hilfe import css, selektoren, stilregeln
+
+    lauf = _karte(_main(lwelt.angemeldet("freigeber").get("/freigaben").text), "lauf-1")
+    assert '<dl class="angaben angaben-paare">' in lauf
+    uwelt.gemeldet("2026-07")  # Meldeweg über accounti (D6b)
+    seite = uwelt.angemeldet("chef").get("/freigaben").text
+    ustva = _karte(_main(seite), "ustva-2026-08")
+    assert '<dl class="angaben angaben-paare">' in ustva
+    schmal = {}
+    for s in stilregeln(css()):
+        if "not all and (min-width: 40rem)" in " ".join(s.medien):
+            for selektor in selektoren(s.regel.kopf):
+                schmal.setdefault(selektor, {}).update(dict(s.regel.deklarationen))
+    assert schmal[".angaben-paare"]["grid-template-columns"].startswith("fit-content(")
+    assert schmal[".angaben-paare"]["gap"] != "0"
+    assert schmal[".angaben-paare dd"]["margin-bottom"] == "0"

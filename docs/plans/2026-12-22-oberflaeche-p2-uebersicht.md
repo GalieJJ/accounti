@@ -2103,7 +2103,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 17 — Browserprobe, Handy und Bildvergleich (AK1, AK2, AK63, AK101)
 
-- [ ] **Welt:** `tests/browserprobe_welt.py` erweitern (Test
+- [x] **Welt:** `tests/browserprobe_welt.py` erweitern (Test
   `tests/test_browserprobe_welt.py::test_p2_welt`):
   - vorbereitete USt-VA (Buchungen im Vormonat, Elster-Abschnitt);
   - Zahlungslauf im Entwurf mit 12 Zahlungen und langen Verwendungszwecken;
@@ -2111,7 +2111,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - Bankkonto mit altem Abruf;
   - zweite Gesellschaft mit Rolle;
   - ZM-Zeitraum gesetzt.
-- [ ] **Probe** über `begrenzt`, nur Chromium (Firefox läuft beim Nutzer, wie in P1):
+- [x] **Probe** über `begrenzt`, nur Chromium (Firefox läuft beim Nutzer, wie in P1):
   `node scripts/browserprobe/probe.mjs --welt …/probe.json --seiten
   /,/steuern/fristen,/aufgaben,/aufgaben/1,/freigaben --breiten 1440,390,320 --themen
   hell,dunkel --bilder --ablaeufe`. Geprüft wird:
@@ -2123,18 +2123,18 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
     - Nach Prüfung C (C-3, W78) auch **ohne** Lauf (erste USt-VA-Karte) messen, beides mit
       grobem Zeiger (`hasTouch`, wie `probe.mjs`) und gegen die Oberkante der unteren Leiste.
       Stand 9eb654a…a0582be: mit Lauf und grobem Zeiger liegt der Knopf bei 742–786, also
-      6 px unter der Leiste (780; feiner Zeiger 722–766) — offen (N1, siehe „Prüfung des
-      Abschnitts C“).
+      6 px unter der Leiste (780; feiner Zeiger 722–766) — N1, siehe „Prüfung des
+      Abschnitts C“; gelöst in Schritt 17 (W92: Angaben als Paare, Knopf 622–666).
   - AK63 (Teil Handy): Hauptaktion jeder Karte auf `/` bei 390 px volle Breite, ≥ 44 px, für
     Knopf **und** Navigationslink (D2a, F7).
   - AK55/A106: Klickziele ≥ 24 px, mit grobem Zeiger 44 px; Filterpillen und Gesellschaftsknöpfe.
-- [ ] **Bildvergleich** `--vergleich scripts/browserprobe/ergebnisse/leinwand` gegen Main,
+- [x] **Bildvergleich** `--vergleich scripts/browserprobe/ergebnisse/leinwand` gegen Main,
   Handy-Uebersicht, Aufgaben, Handy-Aufgaben, Freigaben, Handy-Freigaben, Handy-Mehr.
   - Die Bilder kommen in den PR.
   - Abweichungen nur mit Verweis auf LA1–LA31.
   - `/steuern/fristen` hat keine Fläche und ist vom Bildvergleich ausgenommen (LA30).
   - Kein Pixelvergleich als Abbruchgrund (S:1976–1977).
-- [ ] **AK43, Teil 1 — Tastatur auf dem Server** (F8; wie P1): ein Playwright-Ablauf in
+- [x] **AK43, Teil 1 — Tastatur auf dem Server** (F8; wie P1): ein Playwright-Ablauf in
   `--ablaeufe`, nur Tastatur (Tab, Umschalt+Tab, Enter, Leertaste, Escape), in der Welt:
   - eine Aufgabe erledigen, zuweisen, kommentieren;
   - einen Lauf freigeben (Einmalcode aus `probe.json`);
@@ -2144,15 +2144,15 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
   Geprüft: jedes Ziel erreichbar, Fokus sichtbar (`:focus-visible`), keine Falle, Reihenfolge
   wie im Bild. Das Protokoll (Schritte, Fokusziele) kommt in den PR.
-- [ ] **AK43, Teil 2 — Bildschirmleser bei der Person** (F8): NVDA mit Firefox und VoiceOver auf
+- [x] **AK43, Teil 2 — Bildschirmleser bei der Person** (F8): NVDA mit Firefox und VoiceOver auf
   iOS laufen nicht auf dem Server. Der PR enthält dafür eine Checkliste (dieselben Abläufe;
   Überschriften, Landmarken, Namen der Knöpfe, Ansage von 409/422 über `role="alert"`, Stand
   „1 von 2“) und vermerkt AK43 als **offen bis zur Handprüfung**. So hielt es auch P1.
-- [ ] **A43 ist etwas anderes** (Herkunft sichtbar, S:884; in P2 die Meldezeile „Abweichung
+- [x] **A43 ist etwas anderes** (Herkunft sichtbar, S:884; in P2 die Meldezeile „Abweichung
   Datei ↔ Datenbank“, D18). Fassung 1 vermischte A43 und AK43 (F8). Beide stehen jetzt getrennt
   in der Spec-Rückverfolgung. AK43 deckt für P2 Übersicht, Fristen, Aufgaben und Freigabe mit
   Code ab (S:1677–1679 nennt die Übersicht ausdrücklich).
-- [ ] Commit „Oberfläche P2: Browserprobe der P2-Seiten“ (nur die Welt und Skripte; keine Bilder
+- [x] Commit „Oberfläche P2: Browserprobe der P2-Seiten“ (nur die Welt und Skripte; keine Bilder
   im Repo, wie P1).
 
 ### Schritt 18 — Doku
@@ -3605,7 +3605,7 @@ Datei danach gleich, per SHA-256 geprüft).
     Deutsch und Englisch unterscheiden nur 1 und den Rest; so macht es die Prüfen-Karte
     schon.
 - **Neu beobachtet, offen:**
-  - N1 (AK101, Schritt 17) Mit Lauf und **grobem** Zeiger (`hasTouch`, wie `probe.mjs` bei
+  - N1 (AK101, Schritt 17; **gelöst** in Schritt 17, W92) Mit Lauf und **grobem** Zeiger (`hasTouch`, wie `probe.mjs` bei
     390 px) liegt „Zahlungslauf freigeben“ bei 742–786, 6 px unter der Oberkante der
     unteren Leiste (780). Die Prüfung maß mit feinem Zeiger (722–766). Mehr Höhe hat das
     Codefeld: Der Link „Wiederherstellungscode verwenden“ bekommt mit grobem Zeiger 44 px
@@ -3795,6 +3795,105 @@ Datei danach gleich, per SHA-256 geprüft).
   Ohne Schalter: 1 passed, 6 skipped. `::test_marker_last_nur_mit_schalter` war vor dem
   Eintrag in `pyproject.toml` rot (`'last'` nicht registriert). `ruff` grün; keine Änderung
   unter `src/`.
+
+### Schritt 17
+
+- **Gebaut:**
+  - `tests/browserprobe_welt.py`: `P2_KONFIGURATION` (Elster SH mit Finanzamt,
+    `zm_zeitraum: monat`, Aufgabenrollen) und `_p2_bestand`: 3 geprüfte Buchungen im
+    Vormonat (bereite USt-VA), 11 Gläubiger mit langen Rechnungsnummern und Skonto (Lauf
+    mit 12 Zahlungen), 5 Aufgaben für alle Filter (an jan, an die Rolle `buchhaltung`,
+    unzugewiesen und überfällig, „Beleg fehlt“ an fritz, Rückfrage), Hausbank mit Abruf vor
+    12 Tagen, eine Buchung zur Prüfung und ein Lauf in Gesellschaft b, `fritz` dort
+    Freigeber. Test `tests/test_browserprobe_welt.py::test_p2_welt` (rot gesehen: keine
+    Buchung im Vormonat).
+  - `scripts/browserprobe/probe.mjs`: Abläufe `ak101` (390 × 844, `hasTouch`, als fritz, mit
+    und nach AK43 ohne Lauf; gemessen gegen die Oberkante der unteren Leiste), `ak63handy`
+    (Hauptaktion jeder Karte auf `/` volle Breite, ≥ 44 px) und `ak43p2` (nur Tastatur);
+    `VERGLEICH` um Freigaben (1440), Aufgaben (1440) und Handy-Aufgaben ergänzt, Sätze der
+    P1-Einträge auf P2 nachgeführt, je mit LA-Verweis.
+  - `accounti.css`: Klickziele der P2-Listen (AK55/A106) — Zahl am Ende einer
+    Kartenzeile und Titel in der Zeilenüberschrift der Aufgabenliste ≥ 1,5rem, mit grobem
+    Zeiger 2,75rem; `a.kennzahl-wert` mit grobem Zeiger 2,75rem hoch und breit.
+    `.angaben-paare` (neu, `angaben(paare=true)` in `freigaben.html`) hält die Angaben der
+    Freigabe-Karten auch unter 40rem als Paare.
+- **N1 gelöst** (W92): Mit grobem Zeiger lag „Zahlungslauf freigeben“ bei 742–786 unter der
+  Leiste (780). Die Angaben (Ausführung, Zahlungen, Angelegt von, Stand) standen schmal
+  untereinander, 240 px für vier kurze Werte; als Paare sind es 4 Zeilen. Jetzt 622–666 mit
+  Lauf, 657–701 ohne Lauf (erste USt-VA-Karte). Nicht gewählt: den Link
+  „Wiederherstellungscode verwenden“ kleiner machen (A106 verlangt 44 px) oder den Satz
+  zur Prüfsumme kürzen (GD D8). Test
+  `test_api_freigaben_unterwegs.py::test_angaben_der_karten_bleiben_paare_auf_dem_handy`
+  (rot gesehen).
+- **Probe** (Chromium, `begrenzt`, Welt auf 127.0.0.1:8475, frisch): `--seiten
+  /,/steuern/fristen,/aufgaben,/aufgaben/1,/freigaben --breiten 1440,390,320 --themen
+  hell,dunkel --bilder --ablaeufe --vergleich …/leinwand`: 168 Messungen. AK1 100/100,
+  AK2 (axe) 100/100, AK5, Abschnitte, Seite, AK52, AK56, Bewegung ohne Befund. Abläufe
+  AK7, AK8 (9), AK45, AK53, AK54, Rückweg, AK63 (Handy, 4 Aktionen), AK43 (19 Schritte),
+  AK101 mit und ohne Lauf grün. Befunde nur `ziele_grob` „a 3 27×44“ (Kennzahl „3“ der
+  Prüfen-Karte, 10× auf `/` bei 390) — behoben (Breite), Nachlauf `/` und `/freigaben` bei
+  390 und 320, hell und dunkel: 40 Messungen, 0 Befunde.
+  - Erster Lauf (vor den Änderungen dieses Schritts): 42 Befunde — Zahlen der Kartenzeilen
+    10 × 24 px, Aufgabentitel 19 px hoch (AK55), AK101 mit Lauf (N1), AK43 brach ab
+    (`waitForLoadState` kehrte vor dem POST zurück, siehe W93).
+- **Bildvergleich:** `ergebnisse/2026-12-22-vergleich/2026-12-22-vergleich.html` (nicht im
+  Repo, wie P1; die Bilder kommen in den PR). Die Referenzen Freigaben, Aufgaben und
+  Handy-Aufgaben fehlten im Ordner `leinwand` und wurden mit `leinwand.mjs --nur
+  Freigaben,Aufgaben,Handy-Aufgaben` erzeugt (ohne Netz). Abweichungen nur wie in LA1–LA31;
+  `/steuern/fristen` ausgenommen (LA30). Gesehen: Main/Handy-Übersicht mit Karten nach
+  Stufe (LA20), Pillen ohne Zahl (LA5), „Alle Fristen“ als Hauptaktion (LA26);
+  Handy-Freigaben mit Codefeld und Knopf je Karte (LA14), Angaben als Paare.
+- **AK43, Teil 1 — Protokoll** (Ablauf `ak43p2`, als „alle“, 1440 px; je Schritt Ziel per
+  Tab erreicht, `:focus-visible`, Umschalt+Tab verlässt das Ziel und Tab kehrt zurück):
+  1. `/`: „Beträge verbergen“ (37 Tabs) → Enter → Beträge verborgen; „Beträge zeigen“
+     (37) → Enter → wieder sichtbar.
+  2. `/aufgaben/3`: „Mir zuweisen“ (12) → Enter; Kommentarfeld (14), Text; „Kommentieren“
+     (1) → Enter; Aufklapper „Erledigt …“ (13) → Enter; Begründung (1), Text; „Als
+     erledigt melden“ (1) → Enter → Kommentar im Verlauf, kein Erledigen-Formular mehr.
+  3. `/freigaben`: Codefeld des Laufs (13), Code; „Zahlungslauf freigeben“ (1) → Enter →
+     Ergebnis.
+  4. `/freigaben`: Codefeld der USt-VA (13), Code; „Voranmeldung freigeben“ (1) → Enter →
+     Ergebnis.
+  5. `/`: „1 zu prüfen“ in „In anderen Gesellschaften“, Zeile b (35) → Enter → Gesellschaft
+     b, `/pruefen`.
+
+  Reihenfolge wie im Bild (Inhalt nach Kopf und Seitenleiste); keine Falle.
+- **AK43, Teil 2 — Checkliste für die Handprüfung** (NVDA + Firefox, VoiceOver iOS; offen bis
+  zur Prüfung durch die Person, wie P1):
+  - [ ] Übersicht: h1 Begrüßung, Landmarke `main`, Abschnitt „Heute zu tun“ als Überschrift;
+        jede Karte mit h3, Stufe als Text („überfällig“, „Achtung“), Zahlen als Links mit
+        Ziel („an mich 1“); „Beträge verbergen“ als Knopf mit Namen.
+  - [ ] Steuern › Fristen: Tabellenkopf und Zeilenüberschriften angesagt, Stand und
+        „überfällig seit …“ je Zeile, Meldezeile ohne Meldeweg.
+  - [ ] Aufgaben: Filter als Links mit aktuellem Zustand, Titel als Zeilenüberschrift;
+        Detail: „Mir zuweisen“, „Kommentieren“, Aufklapper „Erledigt …“ (auf/zu
+        angesagt), Fehler 422 der Begründung über `role="alert"` und am Feld.
+  - [ ] Freigaben: Karte mit h3, Angaben als Beschreibungsliste, Aufklapper „Zahlungen
+        ansehen“/„Kennziffern ansehen“, Codefeld mit Beschriftung und Hilfe, Knopf
+        „Zahlungslauf freigeben“/„Voranmeldung freigeben“; Stand „1 von 2“ als Text;
+        409 (Werte geändert, Code verbraucht) über `role="alert"` angesagt.
+  - [ ] Gesellschaft über die Zahl wechseln: Knopf „1 zu prüfen“ mit Gesellschaft im
+        Zusammenhang (Zeile), danach Kopf mit neuer Gesellschaft.
+  - [ ] VoiceOver iOS: `/freigaben` bei 390 px, Codefeld mit Ziffernblock, Knopf im ersten
+        Bild erreichbar (AK101).
+- **Abweichungen:**
+  - W92 N1 durch Paare statt untereinander gelöst (oben). `.angaben-paare` gilt nur für
+    `freigaben.html`; andere Seiten behalten die schmale Form aus P1.
+  - W93 In `ak43p2` wartet ein Schritt nach Enter auf die Antwort des POST
+    (`waitForResponse`), nicht auf `waitForLoadState`: Das kehrt sofort zurück, wenn der
+    Zustand schon erreicht ist, und htmx-Formulare laden die Seite nicht neu. „Beträge
+    verbergen“ läuft zuerst, weil der Schalter nur steht, solange `/` Beträge zeigt
+    (offener Lauf). Escape und Leertaste kommen im Ablauf nicht vor: Kein P2-Ziel braucht
+    sie (Aufklapper öffnet mit Enter).
+  - W94 Der Plan verlangt die Klickziele „Filterpillen und Gesellschaftsknöpfe“; die
+    Probe fand stattdessen die Zahlen der Kartenzeilen, die Titel der Aufgabenliste und
+    die Kennzahl als zu klein — Filter und Gesellschaftsknöpfe waren schon groß genug
+    (P1-Bausteine). Test `test_api_p2_querschnitt.py::test_zielgroessen_der_p2_links`
+    (rot gesehen).
+- **Tests:** `test_browserprobe_welt.py` 4 passed; `test_api_freigaben_unterwegs.py` +1,
+  `test_api_p2_querschnitt.py` +1; Nachbarn der Stilregeln und Vorlagen (14 Dateien) 492
+  passed, danach (Paare, Kennzahl) 8 Dateien 276 passed und 69 passed. `ruff`, `mypy` ×3
+  grün. Server und Browser beendet (eigene PIDs).
 
 ---
 

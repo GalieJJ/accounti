@@ -49,7 +49,7 @@
 <h2 class="etikett" id="laeufe-titel">{{ _("Zahlungsläufe") }}</h2>
 {% for l in d.laeufe %}{% set lauf = l.lauf %}
 {% call k.karte(_("Zahlungslauf %(nr)s", nr=lauf.nr), summe=lauf.summe, ebene=3, id="lauf-" ~ lauf.nr) %}
-{% call k.angaben() %}{% call k.angabe(_("Ausführung")) %}{{ lauf.ausfuehrung | datum }}{% endcall %}{% call k.angabe(_("Zahlungen")) %}{{ lauf.zahlungen | length }}{% endcall %}{% call k.angabe(_("Angelegt von")) %}{{ lauf.erstellt_von }}{% endcall %}{% call k.angabe(_("Stand")) %}{% if l.ersteller_ich %}{{ _("angelegt von Ihnen – freigeben muss eine andere Person") }}{% elif l.stand and l.stand.fehlt_zweite and l.stand.personen %}{{ _("wartet auf eine zweite Person (freigegeben von %(personen)s)", personen=l.stand.personen[0]) }}{% else %}{{ k.status("neutral", _("offen")) }}{% endif %}{% endcall %}{% endcall %}
+{% call k.angaben(paare=true) %}{% call k.angabe(_("Ausführung")) %}{{ lauf.ausfuehrung | datum }}{% endcall %}{% call k.angabe(_("Zahlungen")) %}{{ lauf.zahlungen | length }}{% endcall %}{% call k.angabe(_("Angelegt von")) %}{{ lauf.erstellt_von }}{% endcall %}{% call k.angabe(_("Stand")) %}{% if l.ersteller_ich %}{{ _("angelegt von Ihnen – freigeben muss eine andere Person") }}{% elif l.stand and l.stand.fehlt_zweite and l.stand.personen %}{{ _("wartet auf eine zweite Person (freigegeben von %(personen)s)", personen=l.stand.personen[0]) }}{% else %}{{ k.status("neutral", _("offen")) }}{% endif %}{% endcall %}{% endcall %}
 {% call k.aufklapper(_("Zahlungen ansehen"), art="karte") %}
 {% call k.tabelle(_("Zahlungen in Lauf %(nr)s — freigegeben wird genau dieser Inhalt", nr=lauf.nr), [Spalte(_("Empfänger")), Spalte("IBAN"), Spalte(_("Betrag"), zahl=true), Spalte(_("Verwendungszweck"))], in_karte=true) %}
 {% for z in lauf.zahlungen %}{% call k.zeile() %}{% call k.zelle(_("Empfänger")) %}{{ z.empfaenger }}{% endcall %}{% call k.zelle("IBAN") %}<span class="iban">{{ z.iban | iban }}</span>{% endcall %}{% call k.zelle(_("Betrag"), zahl=true) %}{{ k.betrag(z.betrag) }}{% endcall %}{% call k.zelle(_("Verwendungszweck")) %}{{ z.verwendungszweck }}{% endcall %}{% endcall %}{% endfor %}
@@ -81,7 +81,7 @@
 {% else %}
 {% for m in d.karten %}
 {% call k.karte(ustva_titel(m), summe=m.v.voranmeldung.kz83, ebene=3, id="ustva-" ~ m.zeitraum) %}
-{% call k.angaben() %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% call k.angabe(_("Stand")) %}{{ stand(m) }}{% endcall %}{% endcall %}
+{% call k.angaben(paare=true) %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% call k.angabe(_("Stand")) %}{{ stand(m) }}{% endcall %}{% endcall %}
 {% if m.erste_abweichend %}<p class="neben">{{ _("laut Freigabe vom %(datum)s von %(person)s: Zahllast %(betrag)s", datum=m.info.freigabe_am.date() | datum, person=m.wartet, betrag=m.info.zahllast | betrag_anzeige) }}</p>{% endif %}
 {{ mit_werten(m) }}
 {% endcall %}
@@ -118,7 +118,7 @@
 {% for m in d.freigegeben %}
 {%- set dauer = m.eintrag is not none and m.eintrag.frist.art == "Sondervorauszahlung" -%}
 {% call k.karte(_("Dauerfristverlängerung %(zeitraum)s", zeitraum=m.zeitraum) if dauer else ustva_titel(m), ebene=3, id=("dauerfrist-" if dauer else "ustva-") ~ m.zeitraum) %}
-{% call k.angaben() %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% if m.info.freigabe_am and not dauer %}{% call k.angabe(_("Zahllast laut Freigabe vom %(datum)s", datum=m.info.freigabe_am.date() | datum)) %}{{ m.info.zahllast | betrag_anzeige }}{% endcall %}{% endif %}{% call k.angabe(_("Freigegeben von")) %}{{ m.info.personen | join(", ") }}{% endcall %}{% endcall %}
+{% call k.angaben(paare=true) %}{% if m.eintrag %}{% call k.angabe(_("Frist")) %}{{ frist(m.eintrag) }}{% endcall %}{% endif %}{% if m.info.freigabe_am and not dauer %}{% call k.angabe(_("Zahllast laut Freigabe vom %(datum)s", datum=m.info.freigabe_am.date() | datum)) %}{{ m.info.zahllast | betrag_anzeige }}{% endcall %}{% endif %}{% call k.angabe(_("Freigegeben von")) %}{{ m.info.personen | join(", ") }}{% endcall %}{% endcall %}
 {% if dauer %}
 <p class="neben">{{ _("übermitteln in der Befehlszeile:") }} <code>accounti ustva dauerfrist --jahr {{ m.zeitraum }} --uebermitteln</code></p>
 {% elif m.veraltet %}

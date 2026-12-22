@@ -128,8 +128,8 @@ knopf knopf-{{ {"primaer": "primaer", "sekundaer": "sekundaer", "still": "still"
 {%- endmacro %}
 
 {#- Angaben (Aufruf) als Beschreibungsliste; angabe(label) (Aufruf) je Zeile. -#}
-{% macro angaben(klein=false) -%}
-<dl class="angaben{% if klein %} angaben-klein{% endif %}">{{ caller() }}</dl>
+{% macro angaben(klein=false, paare=false) -%}
+<dl class="angaben{% if klein %} angaben-klein{% endif %}{% if paare %} angaben-paare{% endif %}">{{ caller() }}</dl>
 {%- endmacro %}
 
 {% macro angabe(label) -%}

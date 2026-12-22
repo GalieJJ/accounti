@@ -428,3 +428,34 @@ def test_protokoll_ohne_personenbezug_p2(tmp_path, protokoll):
         assert marke not in text_, marke
     assert "GET /aufgaben/{nr} 200" in text_, text_[-2000:]
     assert "POST /aufgaben/{nr}/kommentieren 303" in text_  # … das Protokoll nicht
+
+
+def test_zielgroessen_der_p2_links():
+    """AK55/A106 (Schritt 17, Browserprobe): Die Zahl am Ende einer Kartenzeile der
+    Übersicht (``1``, ``4.489,10 €``) und der Titel-Link in der Zeilenüberschrift der
+    Aufgabenliste waren 10 × 24 bzw. 19 px hoch. Sie sind mindestens 1,5rem groß, mit
+    grobem Zeiger 2,75rem hoch — ebenso eine Kennzahl als Link („3“ war 27 × 40 px)."""
+    from tests.design_hilfe import css, selektoren, stilregeln
+
+    def werte(selektor: str, grob: bool) -> dict[str, str]:
+        gefunden: dict[str, str] = {}
+        for s in stilregeln(css()):
+            medien = " ".join(s.medien)
+            if grob != ("pointer: coarse" in medien) or "min-width: 40rem" in medien:
+                continue
+            if selektor in selektoren(s.regel.kopf):
+                gefunden.update(dict(s.regel.deklarationen))
+        return gefunden
+
+    zahl = ".karte-liste > li > a:last-child"
+    titel = ".tabelle th > .hauptzeile > a"
+    for selektor in (zahl, titel):
+        fein = werte(selektor, grob=False)
+        assert _rem(fein.get("min-height")) >= 1.5, (selektor, fein)
+        assert fein.get("display") == "inline-flex", (selektor, fein)
+    assert _rem(werte(zahl, grob=False).get("min-width")) >= 1.5
+    for selektor in (zahl, titel, "a.kennzahl-wert"):
+        grob = werte(selektor, grob=True)
+        assert _rem(grob.get("min-height")) >= 2.75, (selektor, grob)
+    for selektor in (zahl, "a.kennzahl-wert"):  # kurze Zahlen: auch die Breite
+        assert _rem(werte(selektor, grob=True).get("min-width")) >= 2.75, selektor

@@ -190,6 +190,15 @@ a.kennzahl-wert{color:inherit}
 .karte-fuss .knopf{width:100%;min-height:3rem}
 .karte-fuss .karte-aktion{display:flex;align-items:center;width:100%;min-height:2.75rem}
 }
+/* Klickziele der P2-Listen (AK55/A106, Schritt 17): Zahl am Ende einer Kartenzeile, Titel
+   in der Zeilenüberschrift einer Tabelle — mindestens 24 px, mit grobem Zeiger 44 px */
+.karte-liste > li > a:last-child{display:inline-flex;align-items:center;justify-content:flex-end;min-width:1.5rem;min-height:1.5rem}
+.tabelle th > .hauptzeile > a{display:inline-flex;align-items:center;min-height:1.5rem}
+@media (pointer: coarse) {
+.karte-liste > li > a:last-child{min-width:2.75rem;min-height:2.75rem}
+.tabelle th > .hauptzeile > a, a.kennzahl-wert{display:inline-flex;align-items:center;min-height:2.75rem}
+a.kennzahl-wert{min-width:2.75rem}
+}
 /* Verlauf (P2) */
 .verlauf{display:flex;flex-direction:column;gap:var(--a-2)}
 .verlauf > li{padding:var(--a-2) var(--a-3);background-color:var(--flaeche-2);border-left:3px solid var(--linie-stark)}
@@ -246,6 +255,9 @@ a.kennzahl-wert{color:inherit}
 @media not all and (min-width: 40rem) {
 .angaben{grid-template-columns:minmax(0, 1fr);gap:0}
 .angaben dd{margin-bottom:var(--a-3)}
+/* Karten auf /freigaben: kurze Werte, Paare auch schmal — Knopf im ersten Bild (N1, AK101) */
+.angaben-paare{grid-template-columns:fit-content(9rem) minmax(0, 1fr);gap:var(--a-2) var(--a-4)}
+.angaben-paare dd{margin-bottom:0}
 }
 /* Betrag */
 .betrag{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.25}
