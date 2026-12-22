@@ -656,3 +656,69 @@ def test_zaehlkontext_nur_wenn_gezaehlt_wird(welt, monkeypatch):
     aufrufe.clear()
     assert client.get("/gesellschaft").status_code == 200
     assert sorted(aufrufe) == ["a", "b"]  # je Gesellschaft einmal, das Gerüst nicht
+
+
+def test_zaehlquelle_wartet_kurz_und_eigen(welt):
+    """Prüfung B, B5 (D14, T5): Die Zählquelle wartet auf eine gesperrte SQLite-Datei
+    nur ``ZAEHLER_QUELLE_WARTEN`` — kürzer als die Quelle der Anfragen — und ist eine
+    eigene, behaltene Quelle je Datenbank."""
+    import sqlite3
+    import time
+
+    from accounti.api.dienste import QUELLE_WARTEN, ZAEHLER_QUELLE_WARTEN
+
+    assert ZAEHLER_QUELLE_WARTEN < QUELLE_WARTEN
+    quelle = welt.dienste.zaehlquelle("a")
+    assert welt.dienste.zaehlquelle("a") is quelle
+    assert quelle is not welt.dienste.quelle("a")
+    datei = welt.umgebung.db["a"].removeprefix("sqlite:///")
+    sperre = sqlite3.connect(datei, isolation_level=None)
+    sperre.execute("BEGIN EXCLUSIVE")
+    try:
+        beginn = time.monotonic()
+        ergebnis = quelle.schnappschuss()
+        dauer = time.monotonic() - beginn
+    finally:
+        sperre.rollback()
+        sperre.close()
+    assert ergebnis.fehler and "locked" in ergebnis.fehler, ergebnis.fehler
+    assert dauer < ZAEHLER_QUELLE_WARTEN + 1, dauer
+
+
+def test_schliesse_gibt_alle_quellen_frei(welt, monkeypatch):
+    """Prüfung B, B5: ``Dienste.schliesse`` gibt die Quellen der Anfragen **und** die
+    Zählquellen frei (ihre behaltenen Engines)."""
+    from accounti.einstellungen.leser import DatenbankQuelle
+
+    geschlossen: list[object] = []
+    echt = DatenbankQuelle.schliesse
+
+    def merke(self) -> None:  # noqa: ANN001
+        geschlossen.append(self)
+        echt(self)
+
+    monkeypatch.setattr(DatenbankQuelle, "schliesse", merke)
+    quellen = [
+        welt.dienste.quelle("a"),
+        welt.dienste.zaehlquelle("a"),
+        welt.dienste.zaehlquelle("b"),
+    ]
+    welt.dienste.schliesse()
+    assert all(any(q is g for g in geschlossen) for q in quellen), geschlossen
+    assert welt.dienste.zaehlquelle("a") is not quellen[1]  # danach eine neue
+
+
+def test_registrierte_ziele_nur_navigation_und_get():
+    """Prüfung B, B5 (D3, A16): Ziele der Übersicht sind die Pfade der Navigation und
+    der GET-Endpunkte — ein reiner POST-Pfad ist kein Ziel (ein Link darauf liefe ins
+    Leere)."""
+    from accounti.api.registry import Endpunkt, registrierte_ziele
+
+    punkte = [Navigationspunkt(N_("A"), "/a", Bereich.AUFGABEN, "check")]
+    endpunkte = [
+        Endpunkt("GET", "/liste", "m"),
+        Endpunkt("POST", "/liste", "m"),
+        Endpunkt("POST", "/nur-post", "m"),
+        Endpunkt("GET", "/aufgaben/{nr}", "m"),
+    ]
+    assert registrierte_ziele(punkte, endpunkte) == {"/a", "/liste", "/aufgaben/{nr}"}

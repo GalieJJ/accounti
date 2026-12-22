@@ -101,6 +101,10 @@ def test_ak9_karten_je_rolle(welt, rolle):
         assert aktionen[Kartenart.FREIGABE] == Hauptaktion(
             "Freigaben ansehen", "/freigaben", "primaer"
         )
+        # ohne BUCHEN, mit BUCHUNG_FREIGEBEN (Prüfung B, B5; Plan Z. 243, AK9)
+        assert aktionen[Kartenart.PRUEFEN] == Hauptaktion(
+            "Prüfen starten", "/pruefen", "primaer"
+        )
     if rolle is Rolle.BUCHHALTER:
         assert aktionen[Kartenart.PRUEFEN] == Hauptaktion(
             "Prüfen starten", "/pruefen", "primaer"
@@ -574,6 +578,56 @@ def test_aufgaben_karte_vier_filter_und_drei_rueckfragen(welt):
     assert all(
         e.ziel is not None and e.ziel.startswith("/aufgaben/") for e in rueckfragen
     )
+
+
+def test_rueckfrage_nur_offen_ist_neu(welt):
+    """Prüfung B, B5 (D11a „offen und jung“): Eine Rückfrage in Arbeit oder wartend
+    steht nicht mehr als „neue Rückfrage“ auf der Karte."""
+    from sqlalchemy import text
+
+    from accounti.models.aufgaben import AufgabenStatus
+
+    aufgabe(welt, "Anruf", zustaendig="anna")
+    nummern = {
+        status: aufgabe(
+            welt,
+            f"Frage {status.value}",
+            art="rueckfrage",
+            typ="beleg",
+            zustaendig="anna",
+            erstellt=datetime(2026, 11, 10 + i, 8, 0),
+        )
+        for i, status in enumerate(
+            [AufgabenStatus.OFFEN, AufgabenStatus.IN_ARBEIT, AufgabenStatus.WARTET]
+        )
+    }
+    for status, nr in nummern.items():
+        welt.mit(
+            lambda s, status=status, nr=nr: s.execute(
+                text("UPDATE aufgaben SET status = :st WHERE nr = :nr"),
+                {"st": status.value, "nr": nr},
+            )
+        )
+    k = karte(welt.lade(), Kartenart.AUFGABEN)
+    neu = [e.titel for e in k.eintraege if e.neben == "neue Rückfrage"]
+    assert neu == ["Frage offen"]
+
+
+def test_stufe_bald_bis_einschliesslich_sieben_tage(welt):
+    """Prüfung B, B5 (A14): „bald“ heißt in höchstens sieben Tagen — heute + 7 ist
+    bald, heute + 8 nicht mehr; auch auf der Karte."""
+    from accounti.uebersicht import BALD_TAGE, stufe_zum
+
+    assert BALD_TAGE == 7
+    assert stufe_zum(HEUTE - timedelta(days=1), HEUTE) is Stufe.UEBERFAELLIG
+    assert stufe_zum(HEUTE, HEUTE) is Stufe.HEUTE
+    assert stufe_zum(HEUTE + timedelta(days=7), HEUTE) is Stufe.BALD
+    assert stufe_zum(HEUTE + timedelta(days=8), HEUTE) is Stufe.UEBRIG
+    assert stufe_zum(None, HEUTE) is Stufe.UEBRIG
+    aufgabe(welt, "in acht Tagen", zustaendig="anna", faellig=HEUTE + timedelta(8))
+    assert karte(welt.lade(), Kartenart.AUFGABEN).stufe is Stufe.UEBRIG
+    aufgabe(welt, "in sieben Tagen", zustaendig="anna", faellig=HEUTE + timedelta(7))
+    assert karte(welt.lade(), Kartenart.AUFGABEN).stufe is Stufe.BALD
 
 
 def test_aufgaben_stufe_aus_fruehester_faelligkeit(welt):

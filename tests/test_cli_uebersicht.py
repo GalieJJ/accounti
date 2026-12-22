@@ -261,6 +261,41 @@ def test_andere_haengender_freigaben_zaehler_ist_nicht_nichts_offen(
     assert "Beta Rahmen KG: Zahlen unvollständig" in ausgabe
 
 
+def test_andere_zaehlquelle_wartet_kurz(tmp_path, monkeypatch):
+    """Prüfung B, B5 (D14, T5): Die Einstellungen-Quelle der Zähler anderer
+    Gesellschaften wartet auf eine gesperrte SQLite-Datei nur kurz
+    (``ZAEHLER_QUELLE_WARTEN``), nicht die 30 s der CLI."""
+    import sqlite3
+    import time
+
+    import accounti.api.geruest as geruest
+    from accounti.api.dienste import ZAEHLER_QUELLE_WARTEN
+
+    u = _registry(tmp_path, monkeypatch)
+    echt = geruest.zaehle_andere
+    quellen = []
+
+    async def merke(lesezugriff, punkte, gesellschaften, rechte_je, kontext_fuer):  # noqa: ANN001, ANN202
+        gesellschaften = list(gesellschaften)
+        quellen.extend(kontext_fuer(g).quelle for g in gesellschaften)
+        return await echt(lesezugriff, punkte, gesellschaften, rechte_je, kontext_fuer)
+
+    monkeypatch.setattr(geruest, "zaehle_andere", merke)
+    als_json(uebersicht(u.db["a"], u.config["a"], "--json"))
+    (quelle,) = quellen
+    sperre = sqlite3.connect(tmp_path / "b.db", isolation_level=None)
+    sperre.execute("BEGIN EXCLUSIVE")
+    try:
+        beginn = time.monotonic()
+        ergebnis = quelle.schnappschuss()
+        dauer = time.monotonic() - beginn
+    finally:
+        sperre.rollback()
+        sperre.close()
+    assert ergebnis.fehler and "locked" in ergebnis.fehler, ergebnis.fehler
+    assert dauer < ZAEHLER_QUELLE_WARTEN + 1, dauer
+
+
 def test_andere_fehlende_datei_bleibt_fehlend(tmp_path, monkeypatch):
     """T11: die fehlende SQLite-Datei einer anderen Gesellschaft entsteht nicht."""
     u = _registry(tmp_path, monkeypatch)
@@ -296,6 +331,9 @@ def test_andere_ohne_rolle_nicht(tmp_path, monkeypatch):
     assert d["andere_gesellschaften"] == []
     d = als_json(uebersicht(u.db["a"], u.config["a"], "--json", "--person", "bea"))
     assert [g["kuerzel"] for g in d["andere_gesellschaften"]] == ["b"]
+    # Prüfung B, B5: eine unbekannte Person bekommt keine (nicht die Rechte von --rolle)
+    d = als_json(uebersicht(u.db["a"], u.config["a"], "--json", "--person", "niemand"))
+    assert d["andere_gesellschaften"] == []
 
 
 def test_einstellungen_nicht_lesbar_exit_0(welt: Welt, tmp_path, monkeypatch):

@@ -773,6 +773,24 @@ def test_vorbereitungen_laedt_grunddaten_einmal(db, tmp_path, monkeypatch):
         assert v.gesperrt == einzeln[z].gesperrt
 
 
+def test_vorbereitungen_mit_heute(db, tmp_path):
+    """Prüfung B, B5 (D8, T10): ``vorbereitungen`` prüft mit ``heute`` — nicht mit
+    ``date.today()``: am 31.08. ist August gesperrt (laufend), am 20.10. nicht."""
+    from accounti.elster.ustva import vorbereitungen
+
+    make_session, _, _ = db
+    with make_session() as s:
+        laufend = vorbereitungen(
+            s, [AUGUST], _konfig(tmp_path), heute=date(2026, 8, 31), pruefregeln=False
+        )[AUGUST]
+        vorbei = vorbereitungen(
+            s, [AUGUST], _konfig(tmp_path), heute=date(2026, 10, 20), pruefregeln=False
+        )[AUGUST]
+    assert laufend.gesperrt
+    assert "zeitraum_laufend" in [b.regel for b in laufend.befunde]
+    assert "zeitraum_laufend" not in [b.regel for b in vorbei.befunde]
+
+
 def test_ohne_pruefregeln_gleicher_hash_gleiche_sperre(db, tmp_path):
     """``pruefregeln=False`` (die Proben im Browser) ergibt dieselben Kennziffern,
     denselben Werte-Hash und dieselbe Sperre — auch im laufenden Monat."""
