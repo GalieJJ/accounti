@@ -1,7 +1,9 @@
 """CLI ``accounti aufgaben`` — Liste, Zuweisung, Rückfragen, Prüfläufe, Übersicht."""
 
+import json
 from datetime import date
 
+import click
 import pytest
 from typer.testing import CliRunner
 
@@ -253,3 +255,141 @@ aufgaben:
         assert len(server.nachrichten) == 1
     finally:
         server.stoppe()
+
+
+# ---------------------------------------------------------------------------
+# Baustein 10c P2, Schritt 4: --filter, --person, --stichtag, --json (A10, AK62)
+# ---------------------------------------------------------------------------
+
+JSON_FELDER = {
+    "nr",
+    "art",
+    "titel",
+    "zustaendig",
+    "rolle",
+    "faellig_am",
+    "status",
+    "prioritaet",
+    "objekt",
+    "version",
+}
+
+
+@pytest.fixture
+def liste_welt(umgebung):
+    """Die sieben Aufgaben aus ``test_aufgaben_liste`` (#6 erledigt) und Rollen in
+    der Konfiguration; ``ACCOUNTI_BENUTZER`` ist jan."""
+    from tests.test_aufgaben_liste import EINSTELLUNGEN, lege_an
+
+    url, config, _ = umgebung
+    engine, factory = session_factory(url)
+    with factory() as s:
+        lege_an(s, EINSTELLUNGEN)
+    engine.dispose()
+    with open(config, "w", encoding="utf-8") as datei:
+        datei.write(
+            "aufgaben:\n  rollen:\n    buchhaltung: [jan, eva]\n    steuer: [eva]\n"
+        )
+    return umgebung
+
+
+def _liste_json(umgebung, *args, stichtag="2026-11-20"):
+    r = _run(umgebung, "liste", "--stichtag", stichtag, "--json", *args)
+    assert r.exit_code == 0, r.output
+    return json.loads(r.output)
+
+
+def _klar(ergebnis):
+    """Ausgabe ohne Farben (``GITHUB_ACTIONS=true``) und Zeilenumbrüche."""
+    return " ".join(click.unstyle(ergebnis.output).split())
+
+
+def _nrn(daten):
+    return [d["nr"] for d in daten]
+
+
+@pytest.mark.parametrize(
+    ("filter", "erwartet"),
+    [
+        ("an-mich", [7, 1]),
+        ("an-meine-rolle", [2]),
+        ("unzugewiesen", [3]),
+        ("alle", [4, 2, 3, 7, 1, 5]),
+        ("ueberfaellig", [4, 2]),
+    ],
+)
+def test_liste_filter_json(liste_welt, filter, erwartet):
+    daten = _liste_json(liste_welt, "--filter", filter)
+    assert _nrn(daten) == erwartet
+    assert all(set(d) == JSON_FELDER for d in daten)
+    erste = daten[0]
+    assert erste["objekt"].startswith("beleg:")
+    assert erste["status"] in ("offen", "in_arbeit", "wartet")
+    assert erste["prioritaet"] in ("niedrig", "normal", "hoch")
+    assert isinstance(erste["version"], int)
+    assert date.fromisoformat(erste["faellig_am"])
+
+
+def test_liste_json_felder(liste_welt):
+    (sieben,) = [
+        d for d in _liste_json(liste_welt, "--filter", "an-mich") if d["nr"] == 7
+    ]
+    assert sieben == {
+        "nr": 7,
+        "art": "kontierung_pruefen",
+        "titel": "Aufgabe g",
+        "zustaendig": "jan",
+        "rolle": None,
+        "faellig_am": "2026-11-25",
+        "status": "offen",
+        "prioritaet": "hoch",
+        "objekt": "beleg:g",
+        "version": sieben["version"],
+    }
+    (zwei,) = _liste_json(liste_welt, "--filter", "an-meine-rolle")
+    assert (zwei["zustaendig"], zwei["rolle"]) == (None, "buchhaltung")
+
+
+def test_alte_optionen_gleichbedeutend(liste_welt):
+    """``--zustaendig ich`` = an-mich ∪ an-meine-rolle; ``--unzugewiesen`` =
+    unzugewiesen; ohne Option = alle — Ausgabe und Reihenfolge gleich."""
+    ich = _liste_json(liste_welt, "--zustaendig", "ich")
+    mich = _liste_json(liste_welt, "--filter", "an-mich")
+    rolle = _liste_json(liste_welt, "--filter", "an-meine-rolle")
+    assert sorted(_nrn(ich)) == sorted(_nrn(mich) + _nrn(rolle))
+    assert _nrn(ich) == [2, 7, 1]
+    assert _liste_json(liste_welt, "--unzugewiesen") == _liste_json(
+        liste_welt, "--filter", "unzugewiesen"
+    )
+    assert _liste_json(liste_welt) == _liste_json(liste_welt, "--filter", "alle")
+    # Text der alten Optionen wie bisher
+    r = _run(liste_welt, "liste", "--zustaendig", "eva")
+    assert r.exit_code == 0, r.output
+    assert "1 Aufgabe in der gemeinsamen Liste" in _klar(r)
+    assert "accounti aufgaben liste --unzugewiesen" in _klar(r)
+    r = _run(liste_welt, "liste", "--alle", "--zustaendig", "jan")
+    assert "erledigt" in _klar(r)  # #6 bleibt mit --alle sichtbar
+
+
+@pytest.mark.parametrize(
+    "alt", [["--zustaendig", "ich"], ["--unzugewiesen"], ["--faellig"], ["--alle"]]
+)
+def test_filter_mit_alter_option_ist_fehler(liste_welt, alt):
+    r = _run(liste_welt, "liste", "--filter", "an-mich", *alt)
+    assert r.exit_code == 2
+    assert "--filter" in _klar(r)
+
+
+def test_person_option_statt_wer_bin_ich(liste_welt):
+    assert _nrn(_liste_json(liste_welt, "--filter", "an-mich", "--person", "bert")) == [
+        4
+    ]
+    eva = _liste_json(liste_welt, "--filter", "an-meine-rolle", "--person", "eva")
+    assert _nrn(eva) == [2, 5]
+    r = _run(liste_welt, "liste", "--filter", "an-mich", "--person", "eva")
+    assert r.exit_code == 0, r.output
+    assert "Keine Aufgaben für eva" in _klar(r)
+    assert "accounti aufgaben liste --filter unzugewiesen" in _klar(r)
+    # --stichtag verschiebt „überfällig“
+    spaeter = _liste_json(liste_welt, "--filter", "ueberfaellig", stichtag="2026-11-21")
+    assert _nrn(spaeter) == [4, 2, 3]

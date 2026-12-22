@@ -1520,7 +1520,7 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
 
 ### Schritt 4 — Aufgabenliste als Fachfunktion, CLI mit Filtern und JSON (A10, AK62)
 
-- [ ] *Tests* `tests/test_aufgaben_liste.py` (neu; Aufgaben über `aufgaben/erzeugung.py`, Rollen
+- [x] *Tests* `tests/test_aufgaben_liste.py` (neu; Aufgaben über `aufgaben/erzeugung.py`, Rollen
   über `AufgabenEinstellungen.rollen`):
   - `::test_an_mich_nur_direkt_zugewiesene`
   - `::test_an_meine_rolle_ueber_aufgaben_rollen`
@@ -1530,18 +1530,18 @@ accounti ustva freigeben --period P [--gesehen HASH]   # ohne --stichtag
   - `::test_art_schraenkt_jeden_filter_ein`
   - `::test_sortierung_wie_bisher` — Fälligkeit, Priorität, Nr
   - `::test_zaehle_filter_gleich_laenge_der_listen`
-- [ ] *Tests* `tests/test_cli_aufgaben.py` (Bestand :52–230 grün; dazu):
+- [x] *Tests* `tests/test_cli_aufgaben.py` (Bestand :52–230 grün; dazu):
   - `::test_liste_filter_json` — je Filter; JSON-Felder `nr, art, titel, zustaendig, rolle,
     faellig_am, status, prioritaet, objekt, version`
   - `::test_alte_optionen_gleichbedeutend`: `--zustaendig ich` = Vereinigung von `an-mich` und
     `an-meine-rolle`; `--unzugewiesen` = `unzugewiesen`
   - `::test_filter_mit_alter_option_ist_fehler` — Exit 2
   - `::test_person_option_statt_wer_bin_ich`
-- [ ] **Umsetzung:**
+- [x] **Umsetzung:**
   - `aufgaben/liste.py` mit `Filter`, `liste`, `zaehle_filter`.
   - `befehle/aufgaben.py:112–179`: neue Optionen `--filter`, `--person`, `--stichtag`, `--json`;
     die Filterlogik aus :138–148 ruft `liste`. Die Ausgabe bleibt für die alten Optionen gleich.
-- [ ] Prüfblock mit beiden Dateien; `mypy src/`. Commit „Oberfläche P2: Aufgabenliste als
+- [x] Prüfblock mit beiden Dateien; `mypy src/`. Commit „Oberfläche P2: Aufgabenliste als
   Fachfunktion, CLI-Filter und JSON“.
 
 ### Schritt 5 — USt-VA: eine Vorbereitung, `gesehen`, Werte-Hash in der CLI (A126, B1, B2)
@@ -2732,6 +2732,50 @@ nannte „Oberfläche P2: “).
     - Davor scheiterten sie nur an „No such option“.
   - Prüfblock: `test_cli_fristen`, `test_cli_einstellungsquelle`, `test_steuer_fristen`,
     `test_steuer_fristenliste`, `test_erweiterungen`, `test_cli_gesellschaft` — 111 passed.
+
+### Schritt 4
+
+- **Gebaut:**
+  - `aufgaben/liste.py` mit `Filter`, `liste`, `zaehle_filter` sowie den Bausteinen
+    `trifft` (die Prüfung eines Filters ohne Status) und `sortiert`.
+  - `aufgaben liste` hat neu `--filter`, `--person`, `--stichtag` und `--json`.
+- **Abweichungen:**
+  - W12: Die alten Optionen (`--zustaendig`, `--unzugewiesen`, `--faellig`) rufen nicht
+    `liste`, sondern dieselben Prüfungen `trifft` und `sortiert`.
+    - Grund: `liste` zeigt nur aktive Aufgaben (D11). Mit `--alle` filtern die alten
+      Optionen aber auch erledigte und hinfällige, und ihre Ausgabe soll gleich bleiben.
+    - `--zustaendig X` = `an-mich` ∪ `an-meine-rolle` für X (gleich `ist_zustaendig`).
+    - `--unzugewiesen` = `trifft(…, UNZUGEWIESEN)`.
+    - Ohne Option = `--filter alle`.
+    - Der Test `test_alte_optionen_gleichbedeutend` vergleicht die JSON-Ausgaben.
+  - Siehe W9 aus Schritt 0:
+    - `--filter` mit `--zustaendig`, `--unzugewiesen`, `--faellig` oder `--alle` endet
+      mit Exit 2;
+    - ein unbekannter Filter endet mit Exit 2 und nennt die Werte;
+    - `--json` geht mit beiden Formen.
+  - `--filter` ist ein Text mit eigener Prüfung, kein Typer-Enum. So lädt das Modul
+    `befehle/aufgaben.py` die Fachmodule weiter erst beim Aufruf.
+  - `--person` ersetzt `wer_bin_ich` für die Filter und für `--zustaendig ich`.
+  - `--stichtag` gilt für `ueberfaellig`, für `--faellig` (bisher immer heute) und für
+    die rote Fälligkeit in der Tabelle.
+  - JSON:
+    - `objekt` ist `"typ:id"` (wie `Objekt.aus_text`);
+    - `faellig_am` ist ISO-Datum oder `null`;
+    - `status` und `prioritaet` sind die Enum-Werte.
+  - Der Hinweis auf die gemeinsame Liste nennt in der neuen Form
+    `--filter unzugewiesen`, in der alten weiter `--unzugewiesen`.
+  - Zusätzlicher Test: `test_liste_json_felder` (alle Felder einer Aufgabe).
+- **Tests:**
+  - `test_aufgaben_liste.py`: 12 passed.
+    - Rot gesehen gegen ein Gerüst mit `Filter` und leeren Funktionen: alle Prüfungen
+      scheiterten im Verhalten.
+  - `test_cli_aufgaben.py`: 22 passed, davon 10 aus dem Bestand.
+    - Rot gesehen gegen ein Gerüst mit den neuen Optionen und altem Rumpf: 12 failed
+      (kein JSON, kein Exit 2).
+  - Prüfblock mit Nachbarn:
+    - `test_cli_aufgaben`, `test_aufgaben_liste`, `test_aufgaben_zustaendigkeit`,
+      `_erzeugung`, `_einstellungen`, `_repository`, `_erinnerung`: 96 passed;
+    - `test_aufgaben_benachrichtigung`, `test_cli_nachfordern`: 55 passed.
 
 ---
 
